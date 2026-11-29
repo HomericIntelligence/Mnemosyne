@@ -1,9 +1,9 @@
 ---
 name: tolerant-reader-cross-version-records
-description: "Choose strict or tolerant parsing or path-level versioning for a record that a writer persists or publishes and a reader of another release parses. Use when a client command fails with a strict-schema error such as extra inputs are not permitted after a service adds one optional field, when a new record removes required fields that deployed readers still expect, or when a current reader can select either a predecessor path or a versioned path and must use the versioned record."
+description: "Choose strict or tolerant parsing or path-level versioning for a record that a writer persists or publishes and a reader of another release parses. Use when a client command fails with a strict-schema error such as extra inputs are not permitted after a service adds one optional field, when a new record removes required fields that deployed readers still expect, when a current reader can select either a predecessor path or a versioned path and must use the versioned record, or when a selected relative path is stored in a generated consumer that later runs from another working directory."
 category: architecture
 date: 2026-11-04
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 tags:
   - schema-evolution
@@ -24,7 +24,7 @@ tags:
 | ------- | ------- |
 | **Date** | 2026-11-04 |
 | **Objective** | Stop an additive or breaking record change from breaking older readers, and make current readers select the versioned record while a predecessor projection remains. |
-| **Outcome** | Successful. Tolerant parsing handles additive fields. Path-level versioning keeps the predecessor shape at the original path for older strict readers. Every current reader resolves the predecessor path or its alias to the versioned sibling, and keeps the predecessor path when no versioned record exists. |
+| **Outcome** | Successful. Tolerant parsing handles additive fields. Path-level versioning keeps the predecessor shape at the original path for older strict readers. Every current reader resolves the predecessor path or its alias to the versioned sibling, keeps the predecessor path when no versioned record exists, and anchors a selected path before a deferred consumer stores it. |
 
 ## When to Use
 
@@ -32,6 +32,7 @@ tags:
 - The failure started after a service added one optional field.
 - A new writer removes required fields or adds fields that a strict older reader forbids, and that reader is already deployed and cannot be rebuilt before the writer rolls out.
 - A current reader accepts the predecessor path, a symlink alias, or a relative name, and both the predecessor projection and the versioned record exist. The reader must resolve to the versioned record before it selects identity, credentials, or endpoint state.
+- A selected record path is stored in a generated helper, plugin, refresher, or scheduled job. That consumer can run later from a different working directory.
 - You design or review a model that reads a persisted or published record. The writer and the reader ship on different schedules.
 
 Do not use this entry for a record that has one release owner for both sides, or for input from an untrusted caller that must fail closed.
@@ -51,6 +52,7 @@ predecessor path or alias
   -> resolve one symlink level
   -> prefer a regular versioned sibling beside the target
   -> else keep the predecessor path
+  -> anchor the selected path before a deferred consumer stores it
 ```
 
 ### Suggested Approach
@@ -76,10 +78,11 @@ Apply these rules at every current reader boundary:
 1. Treat the predecessor path, its symlink alias, and a bare relative name as selectors for the same logical record.
 2. Resolve a selected predecessor path to a regular versioned sibling beside the predecessor target when that sibling exists. Resolve one symlink level without a canonical-path utility that the host may not provide.
 3. Keep the selected predecessor path when the versioned sibling is absent. This preserves a predecessor-only deployment.
-4. Apply the selection before selector conflict checks and after every lazy path assignment, including refresh and fallback writers.
-5. Compare the resolved paths in conflict guards. Equivalent predecessor and versioned selectors must agree. An unrelated path must still fail before side effects.
-6. Do not infer identity from a cluster, environment, status record, or the only available credential profile. Selection changes the path. Identity still comes from the selected record.
-7. Test every reader boundary with both records, the alias, a custom name, a predecessor-only deployment, and unchanged predecessor bytes.
+4. Anchor a selected path that can outlive the reader process. Make it absolute, or resolve it at read time against a stable base. A filename rewrite that keeps a relative path is not a stable canonical value. Generated helpers, plugins, refreshers, and scheduled jobs are deferred consumers.
+5. Apply the selection and the anchor before selector conflict checks and after every lazy path assignment, including refresh and fallback writers. Apply the anchor before a deferred consumer stores the path.
+6. Compare the resolved paths in conflict guards. Equivalent predecessor and versioned selectors must agree. An unrelated path must still fail before side effects.
+7. Do not infer identity from a cluster, environment, status record, or the only available credential profile. Selection changes the path. Identity still comes from the selected record.
+8. Test every reader boundary with both records, the alias, a custom name, a predecessor-only deployment, and unchanged predecessor bytes. Execute each generated consumer from a working directory other than the selection directory.
 
 ## Failed Attempts
 
@@ -91,6 +94,7 @@ Apply these rules at every current reader boundary:
 | Publish a breaking record at the original path | Replace the record with a new schema and expect older strict readers to adapt. | Missing required fields and forbidden extra fields make the deployed client fail at startup. | Keep a predecessor projection at the original path and publish the new schema under a versioned path. |
 | Writer-side projection only | Keep the predecessor path for old readers and assume current readers will find the versioned path. | Current readers still selected the predecessor path, read a record without the current identity field, and failed with an empty selector. | Path-level versioning needs a reader-side selector that prefers the versioned sibling at every boundary. |
 | Resolve only absolute selectors | Canonicalize an absolute predecessor path but leave a symlink alias or a bare relative name unchanged. | A reader that selected the name from the record directory still read the predecessor record and missed the versioned sibling. | Resolve the symlink target and guard the no-directory case. Test the bare relative form. |
+| Persist the relative target | Resolve a bare relative predecessor name to the versioned sibling and store that relative path in a generated helper, plugin, or refresher. | The consumer ran later from another directory, could not open the record, and selected an empty identity. | A path selector is not complete until its stored value is stable outside the selecting process's working directory. Anchor the path or resolve it at read time. |
 
 ## Results & Parameters
 
@@ -106,8 +110,9 @@ breaking_change_with_deployed_strict_reader:
 current_reader_selection:
   predecessor_path: resolve_versioned_sibling
   symlink_alias: resolve_target_then_sibling
-  bare_relative_name: keep_relative_target
+  bare_relative_name: resolve_then_anchor
   versioned_sibling_absent: keep_predecessor
+  deferred_consumer_path: anchor_before_persist
   conflict_check: compare_resolved_paths
   lazy_assignment: resolve_again
 ```
@@ -117,6 +122,7 @@ current_reader_selection:
 - A new optional field in the record no longer breaks a rebuilt reader.
 - The unknown-field test passes and known fields are unchanged.
 - Every current reader selects the versioned record when it exists, including from the predecessor path, a symlink alias, and a bare relative name.
+- A generated consumer that stores the selected path runs correctly from another working directory.
 - A predecessor-only deployment keeps the predecessor path.
 - The predecessor projection keeps its bytes and remains valid for older strict readers.
 - The report names the older readers that still fail.
@@ -128,6 +134,7 @@ current_reader_selection:
 | Anonymized service and client | A client status command rejected a record after one optional field was added. | The read model changed to ignore unknown fields. |
 | Anonymized deployed service | A new publisher replaced a discovery record with a schema that removed required fields and added fields forbidden by a deployed strict reader. | The original path kept the predecessor projection and a versioned path carried the new schema. |
 | Anonymized multi-reader setup | Dual public records, a root alias, and a schema-2 credential profile keyed by deployment identity. | Current readers selected the predecessor path and failed with an empty identity. The reader-side resolver preferred the versioned sibling at every boundary, including the alias and a bare relative name. The predecessor bytes stayed unchanged. |
+| Anonymized generated consumer | A reader selected a bare relative predecessor name at install time and stored the resolved versioned path in a generated helper. | The helper worked from the selection directory but failed from another directory with an empty identity. The observed failure adds the anchor requirement to the reader-side resolver. |
 
 ## References
 

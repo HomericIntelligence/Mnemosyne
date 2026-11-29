@@ -48,3 +48,20 @@ the old path, its alias, and a bare relative name to the versioned sibling
 before it reads identity. A writer-side projection alone leaves current readers
 on the predecessor record. A reader-side resolver alone cannot help deployed
 strict readers that cannot be rebuilt.
+
+## Deferred consumer path stability
+
+The reader-side repair resolved a bare relative predecessor name to the
+versioned sibling, but it kept the result relative. The install-time path worked
+because the process ran in the directory that held the name. A generated
+credential helper then stored that relative path. A later invocation from
+another working directory could not open the record and resolved an empty
+identity. A generated plugin with the same stored path fell back to the
+deployment and endpoint from install time.
+
+A path rewrite is not a stable canonical value when it keeps the selecting
+process's working directory. A reader that writes a path into a generated
+helper, plugin, refresher, or scheduled job must store an absolute path, or
+resolve the path at read time against a stable base. The behavior test must
+execute the generated consumer from a different working directory. A test that
+runs only in the selection directory does not show this failure.
