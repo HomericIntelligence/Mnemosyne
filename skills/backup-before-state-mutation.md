@@ -1,10 +1,10 @@
 ---
 name: backup-before-state-mutation
 license: BSD-3-Clause
-description: "Never mutate shared persistent state without a verified restorable snapshot of the affected scope first; when a full dump is impractical, snapshot exactly the mutation's effect surface with a manifest and restore instructions. Use before database writes, bulk deletes, revocations, or migrations, especially when full-backup tooling or volume makes naive dumps infeasible. Also use when a delete is justified by a claim that the data already lives in another location: verify that copy's coverage before deleting the original."
+description: "Never mutate shared persistent state without a verified restorable snapshot of the affected scope first; when a full dump is impractical, snapshot exactly the mutation's effect surface with a manifest and restore instructions. Use before database writes, bulk deletes, revocations, or migrations, especially when full-backup tooling or volume makes naive dumps infeasible. Also use when a delete is justified by a claim that the data already lives in another location: verify that copy's coverage before deleting the original. For a reusable cache, identify the canonical copy and verify each duplicate by content identity and active-use checks before deletion."
 category: architecture
 date: 2026-10-23
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 tags:
 - backup
@@ -70,6 +70,19 @@ A statement that data is "already backed up elsewhere" is a claim, not a snapsho
 4. If coverage is not confirmed, delete only the items that need no copy (rebuildable caches, build outputs, duplicates of data that remains). Keep the unconfirmed original. Report what you checked, what you found, and ask for the true location or an explicit "delete anyway".
 5. Run a bulk delete on a slow shared filesystem as a background job with a log, and confirm its end marker before you report freed space.
 
+### Reclaim duplicate cache copies
+
+A cache can contain one canonical reusable copy and several per-run copies. Treat the canonical copy as the original. Delete a per-run copy only after all checks pass:
+
+1. Identify the canonical copy from the cache's reuse path or configuration. Do not infer it from directory age or size.
+2. Compare immutable content: file size and the digest of a stable index, manifest, or data file. A matching directory name does not prove a duplicate.
+3. Check the filesystem identity: `st_dev` and `st_ino` must be different, and the link count must be 1. Hardlinks and reflinks do not free their apparent size when you remove one name.
+4. Check active use: no process has the copy as its current directory, open file, or memory map, and no scheduler job references it. A recent write is also a keep signal.
+5. Preview the exact paths and the bytes to reclaim. Delete only the verified copies. Keep the canonical copy and every recent or active copy.
+6. Verify that the canonical copy remains and that each target is gone.
+
+Use an explicit age gate when age is part of the decision. `find -mtime +1` matches entries older than 48 hours, not 24 hours. Use `-mmin` for a precise window, or `-mtime +0` for more than 24 hours, and make the log text agree with the expression.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -77,6 +90,9 @@ A statement that data is "already backed up elsewhere" is a claim, not a snapsho
 | Full-dump plan | Default first plan: take a complete dump before a targeted single-row revocation | No platform dump client existed on the access nodes, and the datastore volume (~0.4 TB) was ~99% history tables outside the mutation path; a full dump would have been the slowest, most fragile, least restorable option | Feasibility of the naive plan must be checked before promising it; volume dominated by unrelated history is itself the scoping signal |
 | Unverified write path | First snapshot run crashed mid-write (text/binary mode mismatch in the compression writer) | Caught only because verification ran before the mutation; had the crash happened silently, the gate would have existed on paper with a corrupt snapshot behind it | Run verification as part of the gate, and re-run the whole snapshot from scratch rather than resuming a partial dump into the same directory |
 | Trusting a stated backup | User said old logs were "in the archive directory"; first search looked for one filename there | A filename search found nothing because the archive used a different layout, and a broad content search timed out; the archive's date folders ended months before the originals' dates | Compare date range and counts of the claimed copy first; keep the original until coverage is confirmed |
+| Stale duplicate inventory | Used an earlier directory listing and assumed a large duplicate still existed | A fresh check found that the path was already gone, so the deletion pass had no target | Re-enumerate and check each path immediately before deletion. Keep the canonical copy |
+| Estimating reclaim from apparent size | Counted each cache copy at its full logical size and summed the directories | Hardlinked or reflinked copies share storage; removing one name frees much less than its apparent size | Check device, inode, and link count before you state the reclaim. Measure after deletion |
+| Using `-mtime +1` for a 24-hour gate | Set a 24-hour age gate with `find -mtime +1` and labeled skipped entries as "modified within 24 hours" | `-mtime +1` matches entries older than 48 hours, so entries 43 to 47 hours old were skipped | Use `-mmin +1440` for 24 hours, or `-mtime +0` for more than 24 hours, and make the label match the expression |
 
 ## Results & Parameters
 
@@ -88,6 +104,11 @@ verify:     archive integrity check + live-parity spot check (row counts / file 
 manifest:   timestamp, purpose, per-object counts, excluded scopes, restore commands, snapshot id
 coupling:   mutation log references snapshot id; restore log references mutation id
 exclusions: allowed only when justified by volume/irrelevance, and must be listed explicitly
+cache_canonical:  path reused by future runs
+cache_duplicate:  equal content size and equal index or manifest digest
+cache_identity:   distinct device and inode; link count 1
+cache_active:     no cwd, fd, mmap, scheduler, or recent-write reference
+cache_age_gate:   -mmin +1440 for 24 hours; -mtime +0 for more than 24 hours
 ```
 
 ### Expected Output
@@ -95,14 +116,20 @@ exclusions: allowed only when justified by volume/irrelevance, and must be liste
 - Every irreversible mutation has a same-day verified snapshot whose scope provably covers the mutation.
 - A revert can be executed from the snapshot directory alone (manifest + restore commands), without rediscovering procedure.
 - Zero skipped backups due to dump cost; procedure time stays in the seconds-to-minutes range.
+- Only verified duplicate cache copies are gone; the canonical copy remains.
+- The reclaim estimate accounts for shared storage, and the result is measured after deletion.
 
 ## Verified On
 
 | Project | Context | Details |
 | --------- | --------- | --------- |
 | Internal model-serving platform | Production rollout: standing "backup before any DB change" rule adopted mid-operation; snapshot engineered and verified before a credential revocation | [notes.md](backup-before-state-mutation.notes.md) |
+| Private shared-filesystem cache | One canonical dataset cache and several per-run copies; the copies had equal content identity and no active users | Several copies were deleted; the canonical cache remained. See [notes](backup-before-state-mutation.notes.md#duplicate-cache-copy-evidence). |
 
 ## References
 
 - Neighbor in the mutation-safety family (post-mutation unknown-outcome reconciliation): [reconcile-before-retry-mutation-status-loss.md](reconcile-before-retry-mutation-status-loss.md)
 - Destructive local recovery gating (client-side mirror of this gate): [destructive-reset-requires-explicit-rejection.md](destructive-reset-requires-explicit-rejection.md)
+- Repair a bulk delete that fails with permission denied: [rm-permission-denied-owner-readonly-repair.md](rm-permission-denied-owner-readonly-repair.md)
+- Automated eviction with a quarantine rename: [sealed-tree-eviction-quarantine-commit-point.md](sealed-tree-eviction-quarantine-commit-point.md)
+- Stable directory identity fields: [directory-identity-check-stable-stat-fields.md](directory-identity-check-stable-stat-fields.md)

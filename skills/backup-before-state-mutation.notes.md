@@ -84,3 +84,11 @@ and proof directories, a merged worktree, old job folders) were deleted; the
 unconfirmed originals (about 8 GB) were kept and the user was asked for the
 real copy location. The home directory fell from about 230 GB to 68 GB.
 The large delete ran as a background job with a log file and an end marker.
+
+## Duplicate cache copy evidence
+
+A space cleanup found one canonical dataset cache and several per-run copies under a temporary root. The copies had the same data file size and the same index digest. Each copy had a different inode and a link count of 1. No process used the copies as a current directory, open file, or memory map. No scheduler job referenced them. No file in the copies had changed in the previous two hours. Five copies were deleted. The canonical cache remained. One large duplicate from an earlier report was already gone when checked. Recheck each target before deletion.
+
+The first age gate used `find -mtime +1`, but its log said "modified within 24 hours". Entries that were 43 to 47 hours old were skipped because `-mtime +1` means older than 48 hours. The gate changed to `-mtime +0` for more than 24 hours. A later pass removed the remaining verified copies.
+
+Limit: this evidence covers rebuildable cache copies. Do not use it to delete the only copy of unique data. Verify the canonical copy before deletion, and keep any active or recent copy.
