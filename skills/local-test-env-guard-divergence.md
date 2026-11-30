@@ -1,11 +1,11 @@
 ---
 name: local-test-env-guard-divergence
-description: "Attribute environment-sensitive validation failures to the shell before you search for a code regression. Use when an ownership-, mode-, or ancestor-permission-sensitive check is red in a developer shell but green in CI (or the inverse): a divergent umask, a shared or group-writable TMPDIR, an unsynchronized virtual environment, or an ambient environment variable is a first-class suspect."
+description: "Attribute environment-sensitive validation failures to the shell before you search for a code regression. Use when an ownership-, mode-, or ancestor-permission-sensitive check is red in a developer shell but green in CI (or the inverse): a divergent umask, a shared or group-writable TMPDIR, an unsynchronized virtual environment, or an ambient environment variable is a first-class suspect. Also use it when CI is unavailable and a full local test profile must stand in as the gate: a fixed runner uid, a host-only path, an ignored temporary root, a linked-worktree layout, or load flakes can each explain a red test without a code defect."
 category: debugging
 date: 2026-10-29
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
-tags: [ci-parity, umask, tmpdir, permissions, test-environment, attribution, venv]
+tags: [ci-parity, umask, tmpdir, permissions, test-environment, attribution, venv, user-namespace, local-gate]
 ---
 
 # Local Test Environment Guard Divergence
@@ -31,7 +31,9 @@ Use this skill when a test or a guard fails in a developer shell and:
 - the run relied on an implicitly selected interpreter, a tool runner, or an
   inherited temporary directory; or
 - the failure appears after a runner or sync change, and imports report
-  `ModuleNotFoundError` for code that is present in the tree.
+  `ModuleNotFoundError` for code that is present in the tree; or
+- CI is unavailable (budget, outage) and the full local profile is the gate, so
+  every red test needs a classified cause and a passing rerun, not a guess.
 
 ## Verified Workflow
 
@@ -43,6 +45,7 @@ before you attribute a failure to code:
 ```bash
 umask 022                              # match the CI process umask
 export TMPDIR=$(mktemp -d)            # private, owner-only temporary root
+                                      # (not when a child ignores TMPDIR: see below)
 chmod 700 "$TMPDIR"
 env -i PATH=... HOME="$HOME" bash -c '<test command>'
 ```
@@ -82,6 +85,42 @@ stat -c '%a %u' <ancestor>            # examine writable bits on the chain
    ancestor is outside your writable scope, use
    [`local-test-env-involuntary-ancestor`](./local-test-env-involuntary-ancestor.md).
 
+### Emulate CI when the host differs
+
+Use this branch when a full local profile is the gate and some tests stay red
+for a host reason that the quick reference does not remove.
+
+1. Run the whole profile once in the plain environment. List the failing test
+   identifiers. Rerun each failing test alone at the unmodified base revision.
+   A failure that also fails there is a host or base failure, not a regression.
+2. Rerun only the failing files, one file group at a time, in an unprivileged
+   private namespace. The namespace changes only that process tree.
+
+```bash
+# a test asserts a fixed runner uid/gid (for example 1001 on hosted runners)
+unshare --user --map-user=1001 --map-group=1001 -- <test command>
+
+# a test reads a path that only this host has (a shared mount CI lacks)
+unshare -Urm bash -c 'mount -t tmpfs none <host-only-path> && \
+  exec unshare --user --map-user=1001 --map-group=1001 -- <test command>'
+```
+
+3. Keep the default `TMPDIR` for code that starts a child with a fixed
+   environment. That child ignores `TMPDIR`, rebuilds its paths under the
+   default, and exits non-zero without output. A custom `TMPDIR` then makes
+   dozens of unrelated tests fail. Use a short `TMPDIR` only for a failure that
+   names a socket path longer than the platform limit (about 100 bytes).
+4. Code that walks parent directories for a repository marker directory fails
+   in a linked worktree placed outside the repository tree, because the marker
+   is a file there. Test from a real clone, or a worktree under the repository.
+5. A test with a deadline or a staging build can fail at 8 parallel shards on one
+   small node and pass at 4. Lower the parallelism and rerun the failing shard
+   alone once before you count a failure.
+6. Test the exact tree that you promote. A merge commit whose tree equals the
+   promoted head is enough. Record the command, the source revision, the
+   per-shard counts, and every host-only failure with its passing rerun on the
+   review record.
+
 Do not change a guard to make an environment-conformant failure silent, and do
 not commit a code change that an environment artifact produced. Keep the
 environment fix in the run wrapper, not in the product, unless the repository
@@ -93,6 +132,10 @@ itself documents such a wrapper.
 | --------- | ---------------- | --------------- | ---------------- |
 | Attempt 1 | Attributed a locally red guard test to a recent code change and prepared a code bisect. | The test was red at the pristine base revision in the same shell; CI was green at the same revision. | Establish the local baseline first: re-run the failing test at the unmodified base before any bisect, so the environment and the code side are separated by evidence. |
 | Attempt 2 | Ran the test with the repository's tool runner and expected the project environment. | The runner fell back to a global executable in a fresh tree; the import of the project failed with `ModuleNotFoundError`. | Sync the project environment explicitly the first time, then call the runner with sync disabled; verify the interpreter reports the project path. |
+| Attempt 3 | Set a short custom temporary root for a whole database test suite. | The staging child used a fixed environment, ignored the variable, and exited silently; 74 tests failed with no message. | Keep the default `TMPDIR` for suites that spawn such children. Read the child's output before you blame the code. |
+| Attempt 4 | Ran the whole profile in a user namespace with a replaced account database. | About 15 new mode and group failures appeared in every shard; the namespace was not a faithful CI. | Run the plain profile first. Use a namespace only for the failing files, and never replace the account files for a whole run. |
+| Attempt 5 | Tested a candidate from a linked worktree under a scratch directory. | A command that searches parents for a repository directory found none; four tests failed with a non-JSON message. | Test from a real clone, then rerun the failing tests. |
+| Attempt 6 | Ran 8 database shards at once on a small allocation. | Six staging tests failed on deadlines and passed alone; 4 shards at once had no failure. | Lower the parallelism before you investigate the code. |
 
 ## Results & Parameters
 
@@ -103,6 +146,9 @@ itself documents such a wrapper.
 | `umask` | `022` | Default CI umask: created files are `0644` and directories are `0755`. Common developer shells use `002`, which adds group-write bits (`0664`, `0775`) and trips `mode & 0o022` style guards. |
 | `TMPDIR` | `$HOME`-owned or newly-created directory, mode `0700` | A team-shared or network-mounted temporary root can be group-writable (`1775`) or carry an unexpected setgid bit, and trips ancestor chain guards. |
 | environment | `env -i` with explicit `PATH`, `HOME`, `TMPDIR` | Prevents inherited variables and runner state from producing a second, hidden divergence. |
+| `unshare --user --map-user=U --map-group=G` | `U`/`G` = the uid/gid that the test asserts | Unprivileged. Makes a test that asserts a fixed runner account pass without a host change. Use per failing file. |
+| `unshare -Urm` plus an empty `tmpfs` | over a path that only this host has | Hides host-only state that CI lacks. Needs a nested `--map-user` to return to the runner uid. |
+| parallel shards per small node | 4 (8 caused deadline failures) | Lower parallelism first; rerun a failing shard alone once before you count it. |
 
 ### Verification
 
@@ -121,3 +167,10 @@ check on the temporary chain. Both were green in CI at the same source
 revision, and the developer shell showed the same red result at the pristine
 base revision. Environment-matching removed the divergence without a product
 change.
+
+A later amendment came from a full local profile that replaced an unavailable CI
+(a budget block): about 21,000 root tests and 680 database tests. After the
+plain run, the 43 root failures and 74 database failures all traced to the host
+(runner uid, a host-only mount, an ignored temporary root, a linked-worktree
+layout). Each passed in the matching emulation or after the setting was
+corrected; six load flakes passed alone. No product change was needed.
