@@ -74,11 +74,27 @@ separate intervention. Treating the aggregate as an independent defect produced 
 that found nothing. Read the aggregate's dependency list first, then fix only the named failing
 dependency job.
 
+### `unverified_email` with a good local signature
+
+A required provenance check failed with `invalid_signature` for a commit whose local `%G?` was `G`.
+The REST verification record named `unverified_email` and `verified:false`. The signing key was
+correct and registered; the fault was the commit email. A repository-local `user.email` value had
+overridden the correct global identity, so the author, committer, and sign-off all carried an
+unattributable placeholder address.
+
+The repair re-signed the single introduced commit with an explicit verified identity and
+`--reset-author`, then force-pushed with lease. A commit hook had restored the working tree after
+the first amend, so the intended file was staged again before the final amend. The provenance gate
+then passed and REST reported `verified:true, reason:valid`. The durable preflight is
+`git config --show-origin --get user.email`; `git config --global` is not proof of the effective
+identity.
+
 ## Compaction Disposition
 
 - Kept in main: all diagnostic states, key/identity parameters, complete-range rewrite, content
   preservation, force-with-lease scope, PR-head proof, sibling recovery boundary, the
   in-place `unknown_key` repair, object-level unsigned classification, the sole-commit amend
-  boundary, and the aggregate-gate cascade reading.
+  boundary, the email-attribution classification and config-origin preflight, and the
+  aggregate-gate cascade reading.
 - Moved here: repository-specific PRs, incident chronology, and fleet statistics.
 - Archived only: exhaustive status-code tables, command transcripts, and repeated examples.
