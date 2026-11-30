@@ -1,7 +1,7 @@
 ---
 name: identify-before-cancelling-scheduler-steps
 license: BSD-3-Clause
-description: "Attribute each apparently orphaned scheduler step or process to its owner before you cancel it, and prove the data path after the cleanup. Use when old-looking steps in a shared allocation block a new launch (for example accelerator memory that stays in use), or when a front-door health check stays green after a cleanup."
+description: "Attribute each apparently orphaned scheduler step or process to its owner before you cancel it, and prove the data path after the cleanup. Use when old-looking steps in a shared allocation block a new launch (for example accelerator memory that stays in use), when a terminal record's cleanup can target a same-name job of another deployment or a newer record, or when a front-door health check stays green after a cleanup."
 category: debugging
 date: 2026-11-25
 version: "1.0.0"
@@ -32,6 +32,7 @@ tags:
 - A new launch fails because an older process holds a scarce resource (accelerator memory, a port), and the same allocation lists old-looking steps or processes.
 - You are about to cancel steps, kill processes, or delete job records because they look stale, orphaned, or "left over".
 - Several steps have the same generic name (for example the name of a shell), so the name does not show which component owns them.
+- A terminal record must cancel its scheduler job, and the job name can be shared by another deployment or a newer record.
 - A cleanup is done and the service front door or proxy still reports healthy.
 - A supervisor log repeats one recovery warning (for example "hand off to a fresh generation") with no new progress.
 
@@ -57,6 +58,7 @@ cat /proc/<pid>/cgroup                          # which step owns the holder pid
 4. **Probe the data path after the cleanup.** A front door can stay healthy while the router behind it is dead. Check, in this order: the listener port of each component on its node, the router readiness endpoint with its worker count, and one real request. The check passes only when the worker count equals the expected count.
 5. **Read the recovery loop.** If a supervisor repeats one recovery warning, recovery has failed. Read the first distinct error before the repeats. A recovery path can be blocked by an unrelated identity check.
 6. **Restore through the owner's path.** If a component died, restart it with the supported restart verb. Do not start it by hand, because a hand start skips the records that the restart verb writes.
+7. **Bind a terminal-record cleanup to the exact job id.** A terminal status does not stop a running allocation: a daemon that reads a terminal stamp degrades and keeps its replicas. Cancel the job in any non-terminal state, queued or running. Use the job id recorded for that record, and confirm that the staged identity still names the record. Do not cancel by name: another deployment or a newer record can hold the same name.
 
 ### Decision table
 
@@ -65,6 +67,8 @@ cat /proc/<pid>/cgroup                          # which step owns the holder pid
 | Step started with the service start, generic name, parent alive | Treat as a component. Do not cancel. |
 | Step owns a pid that holds the blocked resource, and its launching unit has ended | Orphan. Cancel that one step. |
 | Step is old, but nothing proves who owns it | Leave it. Find the owner first. |
+| A terminal record names a job, and the name can be shared by another deployment or a newer record | Use the recorded exact job id. Confirm that the staged identity still names the record. Cancel queued or running. Do not cancel by name. |
+| The job for a terminal record is queued or running | The daemon does not drain on a terminal stamp. Cancel the job in any non-terminal state. |
 | Front door healthy, router port closed or worker count low | Outage. The cleanup or another change broke a component. |
 
 ## Failed Attempts
@@ -72,6 +76,7 @@ cat /proc/<pid>/cgroup                          # which step owns the holder pid
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
 | --------- | ---------------- | --------------- | ---------------- |
 | Cancel by age and name | Cancelled several old steps with a generic name, because a launch failed on a busy accelerator. | One step was the router of the running service, started with it. The router died and every replica failed to register. | Attribute each step first. Generic names and age do not show ownership. |
+| Cancel a terminal record's job by name | Queried the queue by name and cancelled every non-terminal row. | A peer deployment or a newer record can share the name, so the queue row does not show which record owns it. | Use the exact job id recorded for the terminal record, and confirm that the staged identity still names it. |
 | Front-door health as proof | Treated a healthy proxy response after the cleanup as proof that the service worked. | The proxy ran in a different process from the dead router, so it stayed healthy for hours. | Probe the router listener, worker count, and a real request. |
 | Wait for the supervisor | Assumed the supervisor would restart the killed component. | The restart path was blocked by an identity check, and the supervisor repeated one warning hundreds of times. | A repeated recovery warning means recovery has failed. Read the first distinct error. |
 
