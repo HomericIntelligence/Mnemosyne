@@ -68,12 +68,12 @@ Do not use this for a content difference. If the tree of the release tip differs
 
 ## Failed Attempts
 
-| Attempt | Result |
-| ------- | ------- |
-| Merge the promotion pull request as is | Not possible: the host reports conflicts. |
-| Rebuild a merge branch with a resolution commit | The promotion policy refused the branch shape. |
-| Force push or reset the release branch | Not allowed from an agent lane. |
-| Take the author line from local git config | The config held a placeholder identity. Copy the identity of the existing signed commits. |
+| Attempt | What Was Tried | Why It Failed | Lesson Learned |
+| --------- | ---------------- | --------------- | ---------------- |
+| Merge as is | Merge the promotion pull request without a change | The host reported conflicts: the merge base was an old integration commit | Conflicts come from the tip topology, not from the pull request |
+| Resolution branch | Rebuild a merge branch that carries a resolution | The promotion policy refused that branch shape | Keep the promotion head equal to the integration commit |
+| Force push | Reset or force the release branch | Not allowed from an agent lane | Use one fast-forward bridge commit |
+| Local identity | Take the author line from local git config | The config held a placeholder identity | Copy the identity of the existing signed commits |
 
 ## Results & Parameters
 
