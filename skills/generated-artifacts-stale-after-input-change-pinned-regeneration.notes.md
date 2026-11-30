@@ -99,3 +99,48 @@ a second red master run.
 Captured from one CI-repair session in a Python benchmark-telemetry repository. Repository,
 organization, project, path, host, and pull-request identifiers are withheld per the privacy
 policy; tool names and public version numbers are retained because they change execution.
+
+A second case came from a weekly report pipeline session in a different repository. It supplied
+the no-gate reproduction step and the per-report exclusion list. It is recorded below without
+identifiers.
+
+## No-gate case: a one-off figure script is not the source of truth
+
+The report commits 15 figures, one PDF, and the figure generator. Ten figures were revised by a
+temporary script that was never committed. The committed generator still used a six-color palette
+with solid lines, a two-series area chart, and a registry of 17 figures.
+
+A clean run of the committed generator reproduced the old visuals. It also emitted the two figures
+that the report had excluded. The revised images existed only as files, so the next pipeline run
+would revert them. A reviewer found this and blocked the change.
+
+Repair steps:
+
+1. Port every rendering rule from the temporary script into the committed generator: a unique
+   color, marker, line style, and bar hatch for each series; stacked per-model bars where the
+   report shows a model mix; log axes where the report says log; the same population filter that
+   the prose states.
+2. Add a report-level exclusion list. Keep the legacy figures registered for older reports, and
+   skip them only for the report that omits them.
+3. Regenerate, then copy the report directory to an empty temporary directory and run the
+   generator there. Compare each output with the committed file.
+
+Generalized verification pattern:
+
+```bash
+tmp="$(mktemp -d)"
+cp -a <report-dir> "$tmp/report"
+<generator> --report-dir "$tmp/report"
+for file in "$tmp/report/assets"/*; do
+  cmp "$file" "<report-dir>/assets/$(basename "$file")"
+done
+```
+
+Observed result: the clean run produced 15 figures and skipped 3. All 15 PNGs were byte-identical
+to the committed assets. A run without the exclusion list produced 17 figures, so the older
+report kept its registered figures. The test suite stayed at 16 passing tests.
+
+The same review found a prose label that named one cluster while the mean pooled rows from a
+second cluster whose rows were zero. The figure already filtered to the named cluster, so the
+figure and the sentence disagreed. The repair filtered the rows where the statistic is computed.
+A generator must apply the same population filter that the label states.
