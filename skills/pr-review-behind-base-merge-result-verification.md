@@ -1,12 +1,12 @@
 ---
 name: pr-review-behind-base-merge-result-verification
-description: "Verify the merge result of a pull request that is behind its target before a terminal verdict. Use when the branch delta passes on its own base, the target advanced past the branch base, or the review must bind integrated behavior such as strict configuration loading, registries, or test inventories."
+description: "Verify the merge result of a pull request that is behind its target before a terminal verdict. Use when the branch delta passes on its own base, the target advanced past the branch base, the branch already contains a target-refresh merge commit, or the review must bind integrated behavior such as strict configuration loading, registries, or test inventories."
 category: tooling
 date: 2026-11-01
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 verification: verified-live
-tags: [pr-review, merge-result, stale-branch, base-drift, worktree, strict-loader, registry, terminal-verdict]
+tags: [pr-review, merge-result, stale-branch, base-drift, base-refresh, merge-tree, byte-identity, worktree, strict-loader, registry, terminal-verdict]
 ---
 
 # PR Review Behind Base: Verify the Merge Result
@@ -54,6 +54,31 @@ git -C <merge-path> status --short         # conflicts are findings
 git worktree remove <merge-path>
 ```
 
+### Base-Refresh Merge Commit Audit
+
+Use this branch when the branch already contains an author-created merge commit
+that brings the target into the reviewed branch.
+
+1. Bind the merge commit's parents: the prior reviewed head and the new target
+   tip.
+2. Prove the merge result is reproducible from those parents:
+   `git merge-tree --write-tree <prior-head> <target>` must equal
+   `git rev-parse HEAD^{tree}`. A different tree means manual conflict
+   resolution; switch to `pr-rebase-conflict-resolution-patterns`.
+3. Prove the merge changed only target-side content.
+   `git diff --name-status <prior-head>..HEAD` must list only paths added or
+   changed by the target advance, and each listed path must match the target
+   blob exactly: `git diff --quiet <target>..HEAD -- <path>`.
+4. Prove the reviewed delta is unchanged. Every path outside the target-side
+   set must be byte-identical between `<prior-head>` and `HEAD`;
+   `git diff <prior-head>..HEAD -- <reviewed-path>` must be empty.
+5. Re-run the whole applicable call path on the new head: focused tests, the
+   full applicable suite, exact-head CI, and a fresh independent review. A
+   clean merge and green CI do not prove the reviewed delta survived.
+6. Treat any difference in the merge tree, a target-side file, or a reviewed
+   file as a finding. Do not accept the refresh from file counts, a
+   conflict-free status, or a green run alone.
+
 ### Suggested Approach
 
 1. **Bind the revisions.** Record the exact target commit and head commit. A
@@ -82,6 +107,7 @@ git worktree remove <merge-path>
 | Verify the branch delta only | Checked the branch code, tests, and documentation against the branch base, and issued a pass verdict | The target had removed a configuration field that the branch still passed. The strict loader rejected the merged configuration, and the failure appeared only in the merged tree | Branch-internal consistency does not exercise composed behavior. Verify the merge result before a terminal verdict |
 | Read both endpoint trees to predict integration | Compared the branch files and the target files at the two endpoints | Tree comparison does not run the merged code. The loader failure needed execution to appear | Run the focused checks against the merged tree |
 | Compare the branch inventory against the branch registry | Checked the new test module against the registry as it exists on the branch | The target advanced the inventory contract, so the merged tree held a module that no merged registry row covered | Enumerate registries and inventories from the merged tree |
+| Accept a clean base-refresh merge on file counts | Saw a conflict-free merge, a plausible change count, and green CI | A clean merge can still rewrite or drop reviewed content; neither counts nor CI prove that every reviewed path kept its blob | Reproduce the merge tree and byte-compare both the target-side and reviewed path sets before the verdict |
 
 ## Results & Parameters
 
@@ -112,6 +138,7 @@ verdict_rule: branch-internal evidence and merge-result evidence must both suppo
 | Project | Context | Details |
 | ------- | ------- | ------- |
 | private repository | Terminal reviews of behind-base pull requests | General pattern only. Do not record internal identifiers. See [notes](pr-review-behind-base-merge-result-verification.notes.md). |
+| private review-driven repository | An already-pushed base-refresh merge: 13 target-side paths byte-identical to the target, every reviewed path unchanged, merge tree reproduced, 3,047-test suite and nine-job exact-head CI green, fresh GO | [notes](pr-review-behind-base-merge-result-verification.notes.md) |
 
 ## References
 

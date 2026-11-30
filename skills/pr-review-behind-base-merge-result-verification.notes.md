@@ -44,3 +44,24 @@ omitted under the privacy rules.
   Merge gates stay governed by repository policy.
 - Forge mergeability is a signal, not behavior evidence. Use it to decide
   whether to materialize a merge; do not read it as a verdict.
+
+## Base-refresh merge commit audit (2026-11-30)
+
+A reviewed branch was refreshed by an author-created merge of a five-commit
+target advance. The prior reviewed head and the target tip were the merge
+parents. Verification against the pushed merge head:
+
+- `git merge-tree --write-tree <prior-head> <target>` reproduced the committed
+  merge tree exactly.
+- The first-parent diff contained 13 paths. Every path was byte-identical to
+  the target, and `git diff <prior-head>..HEAD` touched only those target-side
+  paths.
+- Every path outside that target-side set was byte-identical between the prior
+  reviewed head and the merge head.
+- The full non-cluster suite passed 3,047 tests with 19 skips, and exact-head
+  CI passed all nine jobs.
+- A fresh independent review returned GO for the new head.
+
+This branch audits an already-pushed refresh. It differs from the reviewer-side
+materialization above, which creates a disposable merge worktree before a
+verdict.
