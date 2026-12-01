@@ -190,3 +190,70 @@ against the default branch and could not merge.
   adjacent and pending: one adds a queue-start leftover-branch classification
   (zero-ahead merge-state check — pre-drive, not mid-drive), one amends the
   resume-yield entry for a different case. None conflicts with this entry.
+
+## Peer-reported closed-unmerged artifact (2026-12-01)
+
+Environment: an isolated delivery repository under parallel agent sessions. A
+peer session sent a cross-session report: one PR was "blocked" because it
+lacked an owner-applied state label, so its gate check failed and every other
+check stayed skipped behind it. The peer asked the receiving session to apply
+the label.
+
+### What the live forge showed
+
+- `state`: CLOSED. `mergeable`: CONFLICTING. `mergedAt`: null.
+- `closedAt`: four days before the report, with a close comment naming an
+  unrelated replacement PR.
+- The replacement PR: MERGED at a merge commit, having implemented the
+  accepted plan revision for the tracked issue.
+- The tracked issue: CLOSED at the same minute as the replacement merge.
+- The default branch still carried the delivered test file.
+
+So the peer's premise was true when written and false when received. The
+artifact was superseded, not blocked.
+
+### How the premise was missed at first
+
+The first read of the peer's PR number used `mergeable` and the check list.
+Those fields were consistent with an open but failing gate, so the receiving
+session surfaced the unblock command to its owner. The read did not include
+`state`, `closedAt`, or `mergedAt`. `mergeable: MERGEABLE` and a failing label
+gate both look the same on a closed artifact until the closure fields are read.
+
+The owner then applied the label to the closed PR. The result:
+
+- the label-absence gate check passed in 3 seconds;
+- a separate provenance workflow ran under `pull_request_target` and failed in
+  14 seconds;
+- no other workflow ran, and nothing merged.
+
+The label had no unblocking effect. The provenance failure was noise on a
+closed artifact, not a regression in the change.
+
+### Decision value added over v1.3.0
+
+- New trigger: a peer session reports a PR number and a blocking state.
+- New branch: closed-unmerged means superseded, with a verification chain
+  (close comment, replacement merge, issue closure, delivered artifact on the
+  default branch) that ends in a report, not a mutation.
+- New diagnostic: a gated label applied to a closed artifact cannot unblock
+  it, and a check that fails there is noise.
+- New parameter: read `state` and `closedAt` together with `mergeable`;
+  `MERGEABLE` does not prove `OPEN`.
+
+## Provenance (v1.4.0)
+
+- Delivery base: `5f1be69b3ae4b12805d33aa364b909a29b483137` (default branch,
+  refresh verified at write time).
+- Duplicate checks at write time (bounded selector, 6 open PRs enumerated in
+  the delivery repository): no open PR changes this entry. One open PR amends
+  the label-gate construction entry for an open PR that waits for its label;
+  that case is distinct, because an open artifact can be unblocked by a label
+  and a closed artifact cannot.
+- Same-family entries inspected and rejected as the write target:
+  - `stale-plan-already-resolved` — same stale-premise family, but its scope is
+    defect and plan artifacts, and it already exceeds the size guideline.
+  - `peer-relayed-authorization-is-not-user-authorization` — same refusal
+    result, different invariant: authority, not state currency.
+  - `peer-rewrote-pr-head-orphaned-push` — a peer moves an open branch head;
+    this case is a peer that does not know the branch is gone.
