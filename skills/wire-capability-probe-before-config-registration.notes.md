@@ -49,3 +49,18 @@ product names are generalized.
   components honoring the baked mode, and restore round-trips.
 - The live machine held the old-form mode until the deployment upgrade; a
   later read-only check confirmed the deployment had not upgraded yet.
+
+## Follow-up: the diagnostic must follow the probe outcome
+
+- A follow-up review found that the final summary keyed only on the selected
+  mode. The unsupported and inconclusive outcomes both select the old form.
+- When the credential was absent or a probe answered a server error, the
+  summary still printed the definite rejection. That contradicted the
+  inconclusive warning in the same run.
+- Fix: record the probe outcome separately from the mode. Gate the definite
+  rejection text on the conclusive unsupported outcome. Print a distinct
+  inconclusive message that names the failed evidence.
+- Tests: assert the definite rejection text is absent for a missing
+  credential and for a non-2xx baseline probe. Assert it is present for a
+  plain success plus a prefixed not-found. Run the focused tests on the base
+  commit and confirm that they fail for the intended reason.
