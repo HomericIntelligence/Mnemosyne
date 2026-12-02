@@ -1,10 +1,10 @@
 ---
 name: runtime-component-checks-degrade-not-stop
 license: BSD-3-Clause
-description: "Keep post-launch checks from stopping, evicting, or marking unhealthy a running component. Use when: (1) a review or design adds a check on identity records, digests, manifests, mode bits, release or context drift, or a peer's state to a running component; (2) a running service exits, ends its allocation, or reports unhealthy because a verification did not agree with its records; (3) a component cannot start because a peer component is not up yet; (4) a startup guard and the request path both apply the same trust rule and one of them stops the process; (5) an author defends a launch-time refusal with the words 'fail closed' for a check that runs after the component has started."
+description: "Keep post-launch checks from stopping, evicting, or marking unhealthy a running component. Use when: (1) a review or design adds a check on identity records, digests, manifests, mode bits, release or context drift, or a peer's state to a running component; (2) a running service exits, ends its allocation, or reports unhealthy because a verification did not agree with its records; (3) a component cannot start because a peer component is not up yet; (4) a startup guard and the request path both apply the same trust rule and one of them stops the process; (5) an author defends a launch-time refusal with the words 'fail closed' for a check that runs after the component has started; (6) you sweep a backlog of issues or plans for requested gates, receipts, or restrictive tests and must decide what to flag, rescope, edit, or close."
 category: architecture
 date: 2026-11-06
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 verification: verified-local
 tags:
@@ -98,12 +98,35 @@ One-line rule: **a running component degrades; it does not stop.**
   lane's credentials), route the refusal to request time. Do not restore the exit.
 - If an owner-approved issue already names a refusal, leave it. Cite the issue in the code comment.
 
+### Backlog Triage of Requested Gates
+
+Use this when the object is a backlog of issues or plans, not a code change.
+
+1. **Pre-filter, then read.** A keyword scan (attest, digest, fail closed, reject, gate) finds
+   candidates and has many false positives. Read the requested change in each body. Verify a few
+   quotes against the live text before you report a flag. Delegated reports are unverified until you
+   do.
+2. **Classify by the rule's own boundary.** Flag a request that refuses or stops on a record,
+   digest, mode, drift, or peer state, or that needs a signed receipt before launch. Keep request-time
+   authorization, input rejection, and pre-launch trust-boundary asks. Keep a refusal that only
+   prevents truly broken software.
+3. **Rescope the family parent.** Receipt and evidence chains repeat one ask across many child
+   issues. One scope note on each parent covers its children. Do not post the same note on every child.
+4. **Hold a verdict-labelled issue.** A plan verdict (go or no-go) binds to the issue text. A comment
+   or body edit voids it. Route the note to the linked change or the review ledger, or re-run the
+   review after the edit.
+5. **Edit the ask, do not close the issue,** when only one acceptance line is restrictive (for
+   example a test of a digest stop, a documentation-text test, or a constant-pinning test). Close only
+   when the whole request is the gate, a second approval system, or its target no longer exists. Do
+   not close an issue that holds a reviewed plan without the owner's decision.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
 | ------- | ---------------- | --------------- | -------------- |
 | Kept a post-launch record check as a process exit and called it "fail closed" | The check compared a record with the running state and exited on a mismatch | The component was already serving; the exit converted one bad record into a full outage, and a restart loop repeated it | Attach "fail closed" to a check by its **timing**, not its intent. A post-launch check fails a request, not the component. |
 | Made each component wait for its peer before starting | A startup order was added so a peer would always be present | The order made an independent component's availability depend on another component, and a single absent peer stopped everything downstream | A peer that is not up is a normal state. Retry and degrade instead of ordering the starts. |
+| Put a draft close list together from keyword hits and agent summaries | Issues were listed for closure because a restrictive test or gate line appeared in them | One listed issue was a plain removal chore with only a restrictive test line, and another held a reviewed plan | Read the whole ask first. Edit the restrictive line, and close only when the whole request is the gate or its target is gone. |
 | Applied the same trust check at launch and at request time | The launch check stopped the component, the request check refused the request | The launch check had no way to refuse a single request, so it stopped all of them | Keep one enforcement point, and put it where the refusal can be scoped: request time. |
 
 ## Results & Parameters
