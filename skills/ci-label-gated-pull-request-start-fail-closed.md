@@ -1,9 +1,9 @@
 ---
 name: ci-label-gated-pull-request-start-fail-closed
-description: "Build pull-request CI that starts only after a state label is applied, without a skipped required check that counts as passed. Use when asked to make all pull-request workflows wait for a label, when a gate review finds one job or workflow that still runs unlabeled, or when a gated pull request must restart after a new commit."
+description: "Build pull-request CI that starts only after a state label is applied, without a skipped required check that counts as passed. Use when asked to make all pull-request workflows wait for a label, when a gate review finds one job or workflow that still runs unlabeled, when a gated pull request must restart after a new commit, or when a required gate fails on the absent label and you must decide whether that failure is a defect."
 category: ci-cd
 date: 2026-11-18
-version: "1.0.0"
+version: "1.1.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: unverified
@@ -37,6 +37,7 @@ only skips is not enough, because a skipped required check counts as passed.
 - A review finds one job, one downstream job, or one other workflow that still runs unlabeled.
 - A gated pull request gets a new commit and the old label is still on it.
 - A path-filtered gated job fails on a pull request that did not change the code under test.
+- A required gate job fails with a label-absence message, the remaining checks are skipped behind it, and you must decide whether this is a defect in the change.
 
 ## Verified Workflow
 
@@ -93,6 +94,13 @@ jobs:
    request that edits the workflow. Compare each manifest entry with the test functions that
    exist, remove the stale entry, and treat the failure as pre-existing, not introduced. See
    [PR CI failure triage: pre-existing vs introduced](pr-ci-failure-triage-preexisting-vs-introduced.md).
+8. **Operate the gate by its failure signal.** When a run starts without the state label, the
+   required aggregate fails on the missing label and every other check stays skipped behind it.
+   That failure is the gate working as built — the designed label-absence signal — not a defect
+   in the change under review. Diagnose the change only after the label check passes. When the
+   review verdict is GO, apply the existing review-state label: the labeled event starts the full
+   run and the skipped checks resume. Never remove or modify the label logic in the workflow
+   definitions to unblock a run; the gate must keep failing closed when the label is absent.
 
 ## Failed Attempts
 
@@ -102,6 +110,7 @@ jobs:
 | Gate only the root jobs | Add the label condition to the first job of each workflow | Downstream `always()` jobs and a second job in one file still ran unlabeled | List every job in every pull-request workflow |
 | Aggregate checks out code first | Keep the checkout, then fail on the label | Pull-request code ran before the label existed | Put the label step before checkout and guard later steps |
 | Rely on the new reset workflow | Expect the reset workflow to remove the label on the same pull request | A `pull_request_target` workflow runs from the default branch, so it was absent | Remove the label by hand until the workflow merges |
+| Read the gate failure as a code defect | Investigated the change under review for the cause of the failing required gate | The gate step failed only on the absent label, and the checks behind it were skipped by design; the change itself was correct | A required gate failing on the absent label is the designed signal; after a GO verdict, apply the existing review-state label |
 
 ## Results & Parameters
 
@@ -112,6 +121,9 @@ jobs:
   skip; no pull-request code runs.
 - Go label applied: the full run starts; each gated job runs; the aggregate needs `success` from
   each.
+- Gate failure with the label absent: the designed label-absence signal; apply the existing
+  review-state label after a GO verdict to start the pipeline. The workflow label logic stays
+  unchanged.
 
 ## Verified On
 
