@@ -1,6 +1,6 @@
 ---
 name: testing-shared-host-env-pinning-and-baseline
-description: "Run a permission-sensitive repository test suite reliably on an unmanaged shared host and attribute failures correctly. Use when: (1) a suite fails in a shared login shell while hosted CI is green, (2) mode- or ACL-checking tests fail with Errno 95 or 0775-versus-0755 mismatches, (3) a one-shot tool opener shows the suite green while direct runs stay red, (4) pre-commit and other spawned hooks cannot resolve the repository's own tool binaries, (5) a required commit gate runs that suite and cannot pass on this host for any change, (6) the change that would repair the gate is itself blocked by the gate, or (7) one checkout of the repository is green where a sibling checkout is red on the same host, or (8) a trust guard refuses deployment or temp paths with shared-write or unsafe-identity errors that no umask pin can reach, or (9) hosted CI is unavailable and several candidate branches need local validation, or (10) unrelated candidates fail with the same node IDs, a complete checkout or a short temp path is required, or a full-profile process reaches the session timeout."
+description: "Run a permission-sensitive repository test suite reliably on an unmanaged shared host and attribute failures correctly. Use when: (1) a suite fails in a shared login shell while hosted CI is green, (2) mode- or ACL-checking tests fail with Errno 95 or 0775-versus-0755 mismatches, (3) a one-shot tool opener shows the suite green while direct runs stay red, (4) pre-commit and other spawned hooks cannot resolve the repository's own tool binaries, (5) a required commit gate runs that suite and cannot pass on this host for any change, (6) the change that would repair the gate is itself blocked by the gate, or (7) one checkout of the repository is green where a sibling checkout is red on the same host, or (8) a trust guard refuses deployment or temp paths with shared-write or unsafe-identity errors that no umask pin can reach, or (9) several candidate branches need local validation against one baseline, or (10) unrelated candidates fail with the same node IDs, a complete checkout or a short temp path is required, or a full-profile process reaches the session timeout."
 category: testing
 date: 2026-10-09
 version: "1.4.0"
@@ -151,7 +151,7 @@ Do not weaken a guard to correct this. The guard is right. The environment that 
 
 ### Batch Validation Across Candidate Changes
 
-Use this branch when hosted CI is unavailable and more than one candidate branch needs local evidence. The pin and the clean baseline are still required. The unit of comparison is the failing node-ID set, not the failure count.
+Use this branch when more than one candidate branch needs local evidence. The pin and the clean baseline are still required. The unit of comparison is the failing node-ID set, not the failure count.
 
 1. Bind each candidate to its head SHA. Use the same profile, runner, and selection for the baseline and every candidate.
 2. Build one clean baseline at the default-branch SHA under the pin. Use a complete disposable clone, not a partial clone and not a worktree with a `.git` file. Checkout and secret-scan tests can fail on those constructions.

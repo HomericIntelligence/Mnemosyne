@@ -45,7 +45,6 @@ auditable only when the checklist holds every item tagged for the version.
   children are tagged for the version but absent from the release epic.
 
 Do not use this skill to merge a structurally red candidate; see
-[promotion-candidate-cannot-go-green-merge-record](promotion-candidate-cannot-go-green-merge-record.md).
 For the config-completeness diff that must accompany the scope record, see
 [promotion-scope-branch-config-diff](promotion-scope-branch-config-diff.md).
 For milestone creation and assignment sweeps upstream of this ceremony, see
@@ -167,6 +166,5 @@ gh pr create -R <repo> --base <deployed-branch> --head <source-branch> \
 ## References
 
 - [promotion-scope-branch-config-diff](promotion-scope-branch-config-diff.md) — the config-completeness diff gate that complements these body claims.
-- [promotion-candidate-cannot-go-green-merge-record](promotion-candidate-cannot-go-green-merge-record.md) — the merge-on-the-record path when a check cannot pass on the candidate branch.
 - [github-milestone-gh-cli-release-sweep](github-milestone-gh-cli-release-sweep.md) — milestone creation, assignment sweeps, and tracker-epic primitives upstream of this ceremony.
 - [planning-epic-verify-live-child-state](planning-epic-verify-live-child-state.md) — per-item live-state refresh of an epic checklist after set completeness holds.
