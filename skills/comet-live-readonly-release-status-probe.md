@@ -4,7 +4,7 @@ license: BSD-3-Clause
 description: "Probe a live Comet deployment read-only and produce a green/orange/red status matrix for components and release stages. Use when: (1) validating a deployed Comet release without mutating cluster state, (2) building per-component health evidence for `comet` / `comet-admin` / `comet-service`, (3) deciding whether a live failure needs a new issue or a comment on an existing owner, (4) the environment mixes a public client with operator tooling and selector state can be poisoned, (5) the installed public client fails or writes an old file name, but the default branch already holds a fix: compare the deployed client build revision with the branch before you change code."
 category: testing
 date: 2026-10-22
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 verification: verified-local
 tags: [comet, live-probe, read-only, status-matrix, deployment-context, sysexits, "401", "408", manifest-perms, issue-triage]
@@ -37,6 +37,7 @@ Use this skill when one of these conditions applies:
 - The shell environment carries ambient Comet variables whose values may be
   stale (for example a `COMET_DEPLOYMENT_CONTEXT` that points at a retired
   release).
+- A read-only sweep or validation tool in the same family refuses to start at all, rather than misrouting, when any reserved-prefix variable is set in the shell, even one unrelated to its own target.
 - A live gateway is available and you must classify 401/404/408 responses and
   designed nonzero exits as either defects or intended behavior.
 - Findings may already have owning issues, and filing strategy (new issue vs
@@ -181,6 +182,8 @@ git log origin/main --oneline -S'<symbol-or-literal>'   # when the fix landed
 | Fixing the client code for a stale install | Wrote a fix for a client schema error and an old credential file name | The default branch already had both fixes; the installed client was many commits behind because its publish step had failed. The new pull request conflicted with the merged fix and was closed | Compare the deployed build revision with the default branch first; search the branch and open pull requests for the issue before you write code |
 | Local test run with a short Slurm limit | Ran the related tests with a 20-minute `srun` limit | The limit expired while `srun` waited for a busy node, so no test ran | Use a limit of 90 minutes or more for a queued CPU-node run |
 | Stripped-tree import check with an empty data dir | Pointed the packaged data directory at an empty folder to prove the client imports without control-only data | An unrelated required directory was also missing, so the import failed for the wrong reason | The fake data dir keeps every directory that the client ships and omits only the control-only one |
+| Sweep tool with leftover prefix variables | Ran a sibling read-only sweep tool in the same operator shell after an unrelated probe left several reserved-prefix variables set | The tool refused outright: "takes no environment configuration", naming every leftover variable | Before each strict read-only tool in this family, unset every reserved-prefix variable, not only the one the current probe cares about |
+| Context file path instead of its name | Passed the deployment-context YAML file path to a sibling tool's `--deployment-context` flag | The tool rejected it: "is not a registered deployment context" | Some tools in the family take the registered context name, not a path to its file; check the flag's own help before reusing a path from another tool |
 | Reading 408 as a gateway outage | Classified pool request timeouts as a gateway defect in an early matrix draft | `comet status` showed the gateway up with zero live replicas in that pool; the 408 was designed tempfail semantics | Check gateway liveness and per-pool live counts before classifying any timeout |
 
 ## Results & Parameters
