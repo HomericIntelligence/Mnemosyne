@@ -1,1 +1,1 @@
-{"attemptId":"f7cce40b-28ee-4cc3-87a3-2bb1def97971","backingIssue":null,"id":"auto-merge-pool-2","kind":"pools","phase":"creating","request":{"capacity":1,"id":"auto-merge-pool-2"},"schema":"hi/fleet/create-attempt/v1"}
+{"attemptId":"f7cce40b-28ee-4cc3-87a3-2bb1def97971","backingIssue":"4215","id":"auto-merge-pool-2","kind":"pools","phase":"linked","request":{"capacity":1,"id":"auto-merge-pool-2"},"schema":"hi/fleet/create-attempt/v1"}
