@@ -1,10 +1,10 @@
 ---
 name: slurm-explicit-grant-placement-for-shared-work
 license: BSD-3-Clause
-description: "Charge shared-capacity Slurm work to the intended grant by setting account, Quality-of-Service (QOS), and partition from an owner-controlled cluster record. Use when: (1) a job or fleet must charge a shared grant, (2) donors or submitters have a different default association, (3) a shared command must not inherit the submitter's scheduler default, or (4) a cluster profile supplies placement defaults."
+description: "Charge shared-capacity Slurm work to the intended grant by setting account, Quality-of-Service (QOS), and partition from an owner-controlled cluster record. Use when: (1) a job or fleet must charge a shared grant, (2) donors or submitters have a different default association, (3) a shared command must not inherit the submitter's scheduler default, (4) a cluster profile supplies placement defaults, or (5) production and non-production service work must charge different grants, even when one principal owns both."
 category: tooling
 date: 2026-11-26
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 tags: ["slurm", "sbatch", "sacctmgr", "scontrol", "account", "qos", "partition", "placement", "shared-capacity", "cluster-profile"]
 ---
@@ -17,7 +17,7 @@ tags: ["slurm", "sbatch", "sacctmgr", "scontrol", "account", "qos", "partition",
 | ------- | ------- |
 | **Date** | 2026-11-26 |
 | **Objective** | Make shared-capacity jobs charge the owner-selected grant, not the submitter's Slurm default association. |
-| **Outcome** | Successful. A shared command now reads a complete placement from a cluster profile. Tests cover the default, an explicit override, an absent record, a partial record, and a malformed record. |
+| **Outcome** | Successful. A shared command now reads a complete placement from a cluster profile. Tests cover the default, an explicit override, an absent record, a partial record, and a malformed record. A later case added selection by lane and owner: only the production service lane uses the base record, and every other lane or owner uses an optional non-production record. |
 
 ## When to Use
 
@@ -27,6 +27,8 @@ Use this skill when one of these conditions applies:
 - The submitter can have a different default account or QOS, such as a personal, project, or legacy association.
 - A command must work for many users without each user passing the placement.
 - An owner-controlled cluster profile is the source of placement values.
+- The same principal runs production and non-production service work, and only production may charge the service-only grant.
+- A lane-only placement rule sends non-production work to a grant that its owner restricts to production.
 
 ## Verified Workflow
 
@@ -42,6 +44,14 @@ sbatch --test-only --account=<grant-account> --qos=<grant-qos> --partition=<part
 
 # 3. Verify the charged values after submission.
 scontrol show job <job-id> | grep -E 'Account=|Partition=|QOS='
+```
+
+Record selection when one principal owns production and non-production work:
+
+```text
+base record:       lane == production AND owner == service principal
+non-production:    every other lane or owner
+fallback:          the base record only when no non-production record exists
 ```
 
 Applicability:
@@ -60,6 +70,19 @@ Applicability:
 6. Fail closed on a present-but-invalid record. Fall back only when the record is absent. A silent fallback recreates the defect.
 7. Verify. Run `sbatch --test-only`. Then read the queued or running job record. Confirm the account, QOS, and partition.
 
+### Lane and Owner Selection
+
+Use this branch when one principal runs both production and non-production work, and only production may charge the service-only grant.
+
+1. Keep one base record for the production service lane.
+2. Add an optional non-production record for every other lane.
+3. Select the base record only when the lane is production and the owner is the service principal.
+4. Select the non-production record for every other lane or owner. Use the base record only when the non-production record is absent.
+5. Do not select the base record by lane alone. A service principal can own a development or main deployment, and a lane-only rule charges that work to the production-only grant.
+6. Treat an owner mismatch as non-production. This is the fail-safe branch.
+7. Require the complete triple for both records.
+8. Test each branch: production with the service principal, production with another owner, development, main, and an absent non-production record. Set the service principal in every fixture that exercises the owner gate. An unset value silently takes the fallback branch and hides the defect.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -68,6 +91,7 @@ Applicability:
 | Override only the account | Passed `--account` and kept the profile QOS | The account and QOS pair was invalid or mixed two sources. | Treat the account and QOS as one pair. Select both from the same record or pass a matched pair. |
 | Treat an invalid record as absent | Caught all profile errors and used the fallback | The command restored the submitter default with no warning. | Fail closed on a present-but-invalid record. Fall back only on absence. |
 | Hardcode the grant in the command | Put the account name in the CLI default | The command broke other clusters and mixed policy with code. | Keep placement in the cluster profile. Keep the command cluster-neutral. |
+| Lane-only default | Selected the base placement for every deployment lane | A non-production deployment owned by the same service principal charged the production-only grant. The grant had a small cap, so the job also waited at that cap. | Select the record by lane and owner. Keep an optional non-production record. |
 
 ## Results & Parameters
 
@@ -79,6 +103,12 @@ shared_work_placement:
   account: <shared-grant-account>
   qos: <shared-grant-qos>
   partition: <partition>
+
+# Optional second record when one principal runs both kinds of work.
+shared_work_placement_nonproduction:
+  account: <non-production-account>
+  qos: <non-production-qos>
+  partition: <partition>
 ```
 
 Rules:
@@ -87,6 +117,8 @@ Rules:
 - Present record: require all three fields.
 - Invalid record: stop the command before submission.
 - Explicit CLI flag: wins over the record.
+- Base record selection: require both the production lane and the service-principal owner. Lane alone is not sufficient.
+- Non-production record: use it for every other lane or owner. Fall back to the base record only when it is absent.
 
 ### Expected Output
 
@@ -100,6 +132,7 @@ Rules:
 | Project | Context | Details |
 | --------- | --------- | --------- |
 | Shared-capacity Slurm service | Production cluster with multiple account grants. A shared command changed from the submitter default to a profile record. | Behavior tests cover the default, an explicit override, an absent record, a partial record, and a malformed record. Identifiers are generalized. |
+| Shared-capacity Slurm service | One service principal runs production and non-production deployments. | A lane-only base placement charged a non-production deployment to the production-only grant. The fix added a non-production record and an owner-gated resolver. Tests cover production with the principal, production with another owner, development, main, and an absent non-production record. Identifiers are generalized. |
 
 ## References
 
