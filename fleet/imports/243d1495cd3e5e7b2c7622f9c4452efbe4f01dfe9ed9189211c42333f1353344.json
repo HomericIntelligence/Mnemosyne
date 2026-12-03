@@ -1,1 +1,1 @@
-{"attemptId":"4d4b9fc7-8cd8-47de-a54c-78f676c38290","backingIssue":null,"id":"auto-merge-worker","kind":"workers","phase":"creating","request":{"capacity":1,"host":"localhost","id":"auto-merge-worker","poolId":"auto-merge-pool"},"schema":"hi/fleet/create-attempt/v1"}
+{"attemptId":"4d4b9fc7-8cd8-47de-a54c-78f676c38290","backingIssue":"4213","id":"auto-merge-worker","kind":"workers","phase":"linked","request":{"capacity":1,"host":"localhost","id":"auto-merge-worker","poolId":"auto-merge-pool"},"schema":"hi/fleet/create-attempt/v1"}
