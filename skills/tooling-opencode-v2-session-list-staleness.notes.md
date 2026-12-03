@@ -18,6 +18,24 @@ resolved the following concrete evidence, reproduced here so the reusable rule c
   could not list them. Restarting or resuming produced a session whose injected list matched the
   daemon listing. See the main file for the repeatable comparison method and warning signs.
 
+## Install surface versus session list
+
+A second session tested the same rule from the install side:
+
+- Command check: `command -v <plugin>` failed with exit 127. The package did not install a
+  console command, so this result did not show that the plugin was missing.
+- Package tree: the cached package contained `plugin.js`, `skills/`, and `_cli.py`, with no
+  executable entry in its package manifest.
+- Configuration: the plugin package appeared in the harness plugin configuration.
+- Disk state: the skill catalog was present under the installed skills root, and the harness
+  skill scan listed all 19 skill IDs.
+- Session state: 14 of the 19 skill IDs were unavailable in the active session while their
+  files stayed on disk. The exact filter was not recorded in the session log.
+- Later state: the same 14 skill IDs were available without an install or file change.
+
+The install evidence was the configuration, package tree, and skill files. The session list was
+not install evidence.
+
 ## Verification notes
 
 - The daemon records an hourly scan and a 1-hour commit scan for the catalog root.
@@ -41,3 +59,5 @@ resolved the following concrete evidence, reproduced here so the reusable rule c
   logs in the minutes-to-hours window and were used as the ordering evidence.
 - The def updater's clock and the session hop's clock are separate local sources; compare only
   relative ordering, not absolute instants.
+- The filter that made 14 of 19 skill IDs unavailable was not recorded. The evidence is the
+  on-disk catalog plus the later availability without an install change, not a named allowlist.
