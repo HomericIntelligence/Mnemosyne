@@ -3,8 +3,8 @@ name: gh-create-pr-linked
 license: BSD-3-Clause
 description: "Create a GitHub pull request and link an existing tracking issue when appropriate. Use when partial delivery of the issue is accepted with explicit operator authorization — add a Closure disposition section to the body and hold it separate from the keyword you write."
 category: ci-cd
-date: 2026-03-19
-version: "1.3.0"
+date: 2026-12-04
+version: "1.4.0"
 user-invocable: false
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/gh-create-pr-linked.history"
 history-cleanup-date: "2026-09-20"
@@ -26,6 +26,9 @@ Create a pull request with automatic issue linking.
 # Create PR linked to issue (preferred)
 gh pr create --title "Title" --body "Closes #<issue-number>"
 
+# From a linked worktree, name the head branch explicitly
+gh pr create --head <branch> --base main --title "Title" --body "Closes #<issue-number>"
+
 # Verify link appears
 gh issue view <issue-number>  # Check Development section
 ```
@@ -37,6 +40,29 @@ gh issue view <issue-number>  # Check Development section
 3. **Create PR**: `gh pr create --title "Title" --body "Closes #<number>"`
 4. **Verify link**: Check issue's Development section on GitHub
 5. **Monitor CI**: Watch checks with `gh pr checks`
+
+When you work in a linked worktree (a separate checkout of the same
+repository), add `--head <branch>`. See [Worktree checkout](#worktree-checkout).
+
+## Worktree checkout
+
+`gh pr create` infers the head branch from the current Git checkout. In a
+linked worktree that inference can fail after a successful push, with:
+
+```text
+you must first push the current branch
+```
+
+This message is wrong about the cause. The branch is already on the remote.
+The command read the wrong checkout context. Name the head branch directly:
+
+```bash
+git push -u origin <branch>
+gh pr create --head <branch> --base main --title "Title" --body "Closes #<N>"
+```
+
+Use `--head <branch>` in every worktree. It is also correct in a normal
+checkout, so one command shape works in both places.
 
 ## PR Preparation
 
@@ -102,6 +128,7 @@ gh pr view <pr> --json mergeStateStatus,reviewDecision
 | Problem | Solution |
 | --------- | ---------- |
 | No upstream branch | `git push -u origin branch-name` |
+| `you must first push the current branch` after a successful push | You are in a linked worktree. Add `--head <branch>` to `gh pr create`. |
 | Issue not found | Verify issue number exists |
 | Auth failure | Run `gh auth status` |
 | Link not appearing | Add "Closes #ISSUE-NUMBER" to body |
@@ -123,22 +150,27 @@ Examples:
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | YYYY-MM-DD |
-| **Objective** | Skill objective |
-| **Outcome** | Success/Operational |
+| **Date** | 2026-12-04 |
+| **Objective** | Create the pull request and link the tracking issue, including from a linked worktree where `gh pr create` infers the wrong head branch. |
+| **Outcome** | Success: the worktree-safe `--head` form opens the PR on the first try. |
 
 ## Verified Workflow
 
-Steps that worked:
-1. Step 1
-2. Step 2
+1. Commit and push the branch.
+2. Create the PR. Add `--head <branch>` when the checkout is a linked worktree.
+3. Verify the closing keyword on the merged PR and the issue state.
 
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
 | --------- | ---------------- | --------------- | ---------------- |
 | Direct approach worked when the repo had no body gate | PR merged with `Closes` for a partially-delivered issue without an explicit authorization note | The issue tracker closed with undelivered acceptance items and no record of who accepted partial delivery | Treat the keyword as a claim the merge enforces only when the operator's disposition is recorded in the body |
+| Ran `gh pr create` in a linked worktree without `--head` | Pushed the branch, then ran `gh pr create --title --body` from the worktree | It exited with `you must first push the current branch` although the push had succeeded; the retry with `--head <branch>` opened the PR | Add `--head <branch>` whenever the checkout is a linked worktree |
 
 ## Results & Parameters
 
-Copy-paste ready configurations and expected outputs.
+| Parameter | Value |
+| ----------- | ------- |
+| Closing keyword | `Closes #N` in the body |
+| Worktree-safe create | `gh pr create --head <branch> --base main --title ... --body ...` |
+| Link check | `gh issue view <N> --json state` after merge |
