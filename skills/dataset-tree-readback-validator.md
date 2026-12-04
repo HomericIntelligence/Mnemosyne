@@ -1,9 +1,9 @@
 ---
 name: dataset-tree-readback-validator
-description: "Add a read-back validator to a published dataset tree whose writers are gated but never re-read. Use when review must answer whether every unit holds the promised count and whether cross-record invariants still hold, or when a pipeline has writers and a reproducer but no checker."
+description: "Add a read-back validator to a published dataset tree whose writers are gated but never re-read. Use when review must answer whether every unit holds the promised count and whether cross-record invariants still hold, when a pipeline has writers and a reproducer but no checker, or when a timing series has fewer entries than output tokens and the producer streams multi-token chunks."
 category: testing
 date: 2026-11-06
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 verification: verified-local
 tags:
@@ -17,6 +17,9 @@ tags:
   - allowlist-known-conditions
   - non-vacuous-gate-proof
   - publisher-validator-asymmetry
+  - streamed-chunk-timing
+  - interval-count-validation
+  - no-timestamp-reconstruction
 ---
 
 # Validate a Published Dataset Tree by Reading It Back
@@ -27,7 +30,7 @@ tags:
 | ------- | ----- |
 | **Date** | 2026-11-06 |
 | **Objective** | Prove that a published data tree satisfies its stated contract, and give the project a checker that reports each failure instead of a one-time manual audit. |
-| **Outcome** | A validator reads the shipped tree read-only, reports findings with stable codes and severities, and fails on real defects. It found stale summary documents and a cross-repetition mismatch that the writers and the reproducer both missed. |
+| **Outcome** | A validator reads the shipped tree read-only, reports findings with stable codes and severities, and fails on real defects. It found stale summary documents and a cross-repetition mismatch that the writers and the reproducer both missed. A later audit showed that a shorter interval series can be normal: one streamed chunk can carry several tokens. The validator now checks the event unit before it reports missing timing. |
 | **Verification** | `verified-local` — run on a tree of 6 model groups, 1375 measurement points and 4125 leaves. Every defect class below was observed on that tree and is reproduced by a deliberately corrupted copy. |
 
 A data pipeline usually has two tools: a writer that emits the tree, and a
@@ -53,6 +56,10 @@ treat it as a re-run of the publisher.
   directory layout.
 - A reproducer or consumer aborted early and left it unclear how much of the
   tree was never examined.
+- A timing series has fewer entries than the output tokens, and the producer
+  streams response chunks.
+- A validator reports thousands of findings for a condition that is normal
+  for one runtime.
 
 ## Verified Workflow
 
@@ -69,11 +76,13 @@ is cheaper than the next.
 5. Summary agreement    do the aggregate documents state the measured totals?
 ```
 
-Run it read-only, with stable finding codes, and a exit status that separates
-errors from warnings:
+Run it read-only, with stable finding codes, and an exit status that separates
+errors from warnings. Use `INFO` for a known structural or tolerated condition
+that must stay visible but must not fail the gate.
 
 ```python
-ERROR, WARNING = "ERROR", "WARNING"   # exit 1 on ERROR, 2 on WARNING only, 0 clean
+ERROR, WARNING, INFO = "ERROR", "WARNING", "INFO"
+# exit 1 on ERROR, 2 on WARNING only, 0 when clean or INFO only
 
 def add(self, severity, code, detail):
     if code in self.allowed:          # --allow CODE accepts a known condition
@@ -95,12 +104,12 @@ def add(self, severity, code, detail):
    them with the values the records declare. A validator that hard-codes the
    current groups goes stale in the same way the summaries do.
 
-3. **Separate structural errors from explained conditions.** A missing
-   repetition or a leaf that does not decode is an error. A value that the
-   source system genuinely produces, such as a server that stops one token
-   short of the request, is a warning that names the cause. Keep the code
-   stable so a known condition is accepted with `--allow CODE` and is still
-   counted, rather than removed from the check.
+3. **Separate defects from expected conditions.** A missing repetition or a
+   leaf that does not decode is an error. A value that the source system
+   produces by design, such as a server that stops one token short of the
+   request, is `INFO` when no action is needed. A condition that needs
+   attention is `WARNING`. Keep the code stable so the condition stays
+   visible instead of being removed from the check.
 
 4. **Test repetitions against each other, not only against the request.**
    Comparing each record with the requested shape misses a run that differs
@@ -114,10 +123,10 @@ def add(self, severity, code, detail):
    absent group and a present but unlisted group as separate facts.
 
 6. **Make the exit status meaningful and bounded.** Exit 1 on errors, 2 on
-   warnings only, 0 when clean, so CI can fail on defects while an explained
-   condition stays visible. Add `--json` for machines and `--max-report N`
-   for humans, because a systematic condition can produce thousands of
-   lines.
+   warnings only, 0 when clean or informational only, so CI can fail on
+   defects while an expected condition stays visible. Add `--json` for
+   machines and `--max-report N` for humans, because a systematic condition
+   can produce thousands of lines.
 
 7. **Prove the validator is not vacuous.** Copy one group, delete a leaf,
    corrupt one compressed file, and alter the summary. Confirm that each
@@ -126,11 +135,27 @@ def add(self, severity, code, detail):
 
 8. **Document the validator and its allowance policy** next to the writer in
    the project README, including the exit-status contract and what each
-   warning code means.
+   warning and informational code means.
 
 9. **Fix the summary documents by regenerating them from the tree**, not by
    adding the difference to the old numbers. Recompute points, leaves, bytes,
    and per-group rows in one pass so the values cannot disagree.
+
+### Check the Unit of a Timing Series
+
+A streamed response can carry several tokens in one chunk. The interval series
+then has `chunks - 1` entries, not `tokens - 1`. A shorter series is not
+missing timing.
+
+| Observation | Cause | Action |
+| --- | --- | --- |
+| interval count = tokens - 1 | one token per chunk | accept |
+| interval count < tokens - 1 | multi-token chunks | accept; compare with the chunk count when the record holds it |
+| interval count > tokens - 1 | corrupt or duplicated series | report an error |
+
+When a saved stream has no per-chunk arrival time, do not synthesize per-token
+intervals. Re-measure with token-level streaming, or keep the series as
+per-chunk.
 
 ## Failed Attempts
 
@@ -139,7 +164,8 @@ def add(self, severity, code, detail):
 | Trusted the writer's exit status | Treated a successful publish run as proof that the tree was consistent | The writer is gated on inputs and never re-reads its output; a stale summary and a cross-repetition mismatch both survived | Validation of the shipped tree is a separate step with its own tool |
 | Trusted the reproducer | Used the reproducer's clean exit as an overall check | It stops at the first missing field, so it reported a fraction of the tree and said nothing about the rest | A consumer aborting early is not a coverage report |
 | Compared only against the request | Checked each record's achieved length against the requested length | Missed one repetition that differed from its siblings while each value was individually plausible | Compare repetitions of the same unit with each other |
-| Classified every shortfall as a defect | Reported a server's uniform one-token shortfall as an error | The source system produces it consistently; calling it an error buries the real defects | Give explained conditions their own warning code and an explicit allowance |
+| Classified every shortfall as a defect | Reported a server's uniform one-token shortfall as an error | The source system produces it consistently; calling it an error buries the real defects | Give expected conditions their own informational code and an explicit allowance |
+| Compared intervals with tokens | Treated every short interval series as lost timing | One runtime batched several tokens into each streamed chunk, so its series was shorter by design; every warning came from that runtime | Check the producer's event unit before you compare counts; do not reconstruct timings from payloads without timestamps |
 | Hard-coded the group list | Wrote expected groups into the validator | The list goes stale exactly as the summaries did | Derive expectations from directory names and record fields |
 | Hand-edited the stale totals | Added the new counts to the old figures in each summary | The old figures were themselves wrong in several rows | Recompute from the tree in one pass |
 
@@ -152,7 +178,7 @@ python3 scripts/validate_dataset.py \
   --dataset-root perf \
   --json \
   --max-report 40 \
-  --allow ITLS_SHORT,RUNS_DISAGREE_ITL
+  --allow <EXPLAINED_CODE>
 ```
 
 | Option | Effect |
@@ -160,22 +186,24 @@ python3 scripts/validate_dataset.py \
 | `--dataset-root` | Root of the published tree; default `perf`. |
 | `--json` | Emit findings, counts, and totals as JSON. |
 | `--max-report` | Limit printed findings; the remainder is summarized. |
-| `--allow` | Comma-separated codes accepted silently but still run. |
+| `--allow` | Comma-separated codes accepted silently but still run. Prefer `INFO` for expected conditions so they stay visible. |
 
 ### Expected Output
 
-- A per-code finding list with severity, then a totals line and an error and
-  warning count.
-- Exit 0 when clean, 1 when any error is reported, 2 when only warnings are.
+- A per-code finding list with severity, then totals for errors, warnings, and
+  informational findings.
+- Exit 0 when clean or only informational findings, 1 when any error is
+  reported, 2 when only warnings are.
 - After remediation on the captured tree: 10 summary-document errors fixed,
-  1 cross-repetition error left open and reported, and explained conditions
-  retained as warnings.
+  1 cross-repetition error left open and reported, and expected conditions
+  retained as informational findings.
 
 ## Verified On
 
 | Project | Context | Details |
 | --- | --- | --- |
 | Local dataset tree | 6 model groups, 1375 points, 4125 leaves | Found 5 of 6 summary documents stale, 1 cross-repetition output mismatch, and two record shapes in one tree. The corrupted-copy check reproduced each error code. |
+| Local dataset tree, later revision | 6 model groups, 3429 points, 10287 leaves | Found 3869 short interval-series warnings, all from one runtime. The other runtime emitted one token per event and had none. After the timing-unit and severity corrections: 0 errors, 0 warnings, 745 informational findings. |
 
 ## References
 
