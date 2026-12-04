@@ -50,6 +50,28 @@ the canonical one: put the helper outside the checkout or ignore it
 `.gitignore`). The main skill instructs accordingly and does not bless the
 suppression variant.
 
+## Second source session (generalized)
+
+A rollback drill selected a completed run that held saved material. The candidate
+manifest matched the digest in the run ledger, the cutover had the required stop
+marker, and the saved tree held an executable service command. These checks did
+not establish readiness for the requested scenario:
+
+1. Active, candidate, and saved release identities were equal. The selected run
+   could not exercise a saved-release mismatch. A later state-changing command
+   could restore records, but even a successful restore would not have supplied
+   evidence for that scenario.
+2. The exact bound manifest failed the deployed read-only commands. One recorded
+   artifact directory had become a symbolic link after capture. The current
+   reader required the recorded path itself to equal its resolved path. The
+   digest stayed valid because the manifest bytes did not change, while the
+   filesystem meaning of its path field did change.
+
+The read-only plan failed before it printed its guard verdict. The executor did
+not edit the bound manifest, choose a substitute manifest, bypass validation,
+confirm activation, or stop the live component. A final read-only check found the
+original live process still present and no mutation receipts.
+
 ## Verification
 
 - The import proof executed successfully against the patched checkout after
@@ -60,3 +82,6 @@ suppression variant.
   contract, with the log and report preserved in the session evidence.
 - No CI or product-test evidence exists; the rules were exercised during a
   live operational rehearsal (`verified-live`).
+- The second scenario supplied live read-only evidence for the identity and
+  manifest-load gates. Its rollback, activation, and replacement-start behavior
+  did not execute. This evidence does not claim a successful rollback or start.
