@@ -102,6 +102,38 @@ After the classifier changed to producer-owned exception identity:
   and required-trust failures still refuse, and no second artifact walk was
   introduced.
 
+## Follow-up source case: a present-but-different optional label
+
+A multi-cluster inference-serving control plane prepared a release of a new
+model. The staged checkpoint named a measured source revision. The model
+catalog pinned a newer sealed revision. The release-authoring gate compared
+the two labels and refused, although the checkpoint file digests matched the
+staged bytes.
+
+The revision label was traceability. It did not establish content identity:
+the staged checkpoint manifest carries per-file digests, and the launch check
+re-verifies the bytes. The two clusters staged different revisions of the same
+model, and each revision was legitimate for its cluster. The gate treated one
+catalog pin as one global content identity.
+
+The correction:
+
+- classify the source revision as an optional provenance label, not required
+  trust evidence;
+- warn and continue when the staged label differs, and keep the content-digest
+  check;
+- record the observed staged revision in the durable model record, not the
+  catalog pin;
+- resolve the catalog pin per cluster for future releases.
+
+The release completed with the staged revision in the record. The serving
+generation did not restart the model replicas, and the release verification
+passed. No request failed.
+
+This case extends the existing optional-provenance rule to a record that is
+present but different. It does not relax the required trust-receipt or
+unreadable-byte refusals.
+
 ## Test-environment caveat
 
 A default temp directory that exceeds a unix socket path bound emitted one
