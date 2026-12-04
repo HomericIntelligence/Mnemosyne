@@ -189,3 +189,23 @@ work was lost when the R1 nonce branch was retired. A lane WITH commits follows 
   accepted), while the private state parent, state dir, and receipt are rejected by a different
   gate unless they are owner-only (`0700` / `0600`). Normalizing every directory to one mode
   reproduces the failure at the next gate within seconds.
+
+## Zero-progress implementer timeout evidence (2026-12)
+
+- Two items reached the full implementer timeout with no commit. Each lane was clean at the base
+  revision, and the published branch pointed at the base commit.
+- The agent server log window for each job held only the CLI process start and the SIGTERM at the
+  timeout. It had no session creation, model request, message, or tool event. A working session in
+  that server normally logs watcher, model, and tool events within the first seconds.
+- A manual one-line prompt in the same clean lane answered in about 0.1 s with the expected token,
+  so the model and provider path were healthy. The stall was in the harness-spawned session, not
+  in the model.
+- The first item's default budget was raised from 1800 s to 3600 s before the next attempt. That
+  attempt still made no edit and consumed the full hour. Time was not the constraint.
+- After each timeout the loop's retry path ran `claim_dirty_direct_continuation` then
+  `create_worktree` against the existing lane and failed with `worktree creation failed:
+  writer_receipt` three times, ending in `FAIL:git_error`. Lane disposal before a relaunch must
+  remove the worktree, the branch, and the durable lane records together (signatures 7 and 11).
+- Outcome: the first item was verified obsolete before implementation and was closed; the second
+  was implemented directly from its approved plan, and the resulting pull request passed its
+  checks.
