@@ -22,7 +22,7 @@ The socket table showed a LISTEN socket on `127.0.0.1:49374`. The `ss -p` proces
 
 ## Port selection
 
-- `/proc/sys/net/ipv4/ip_local_port_range` was `32768	60999`.
+- `/proc/sys/net/ipv4/ip_local_port_range` was `32768-60999`.
 - The selected port was above both 60999 and 59999 and was free in `ss -tln`.
 - A sandbox test with an isolated `HOME` started a service on that port, answered `/api/info`, and released the port on stop.
 
