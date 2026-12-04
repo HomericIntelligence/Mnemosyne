@@ -1,10 +1,10 @@
 ---
 name: hephaestus-interrupted-implementation-lane-recovery
 license: BSD-3-Clause
-description: "Recover a Hephaestus automation-loop item whose implementation stopped before first publication (job timeout, external signal, operator stop, a fail-closed host error at the writer boundary, or a commit-claim failure that leaves the worktree dirty). Use when: (1) the summary says RESUMABLE at implementation but the issue has no PR, (2) a relaunch dies at intake with `repository-intake requires a clean tracked tree`, (3) a relaunch dies with `BLOCKED:first_publication_discovery_failed`, (4) the implementation lane keeps changing after the loop exits, (5) an implementer job reached its timeout with forward progress, (6) a run fails closed with `host signing configuration unavailable`, `dirty_direct_claim_failed`, or an `initial implementation` record error after a relaunch, or (7) a run reports `FAIL:dirty_direct_claim_failed` after a long productive implement job and you must decide whether to adopt the preserved lane, or (8) a relaunch fails at the source-workspace writer with `source_workspace_recovery_receipt_invalid`, `source_workspace_legacy_unproven`, or `source_workspace_terminal` and the fail-closed chain ends in `creation_failure=writer_transition` after intake reconciliation, and operator source-workspace ownership evidence is required before relaunch."
+description: "Recover a Hephaestus automation-loop item whose implementation stopped before first publication (job timeout, external signal, operator stop, a fail-closed host error at the writer boundary, or a commit-claim failure that leaves the worktree dirty). Use when: (1) the summary says RESUMABLE at implementation but the issue has no PR, (2) a relaunch dies at intake with `repository-intake requires a clean tracked tree`, (3) a relaunch dies with `BLOCKED:first_publication_discovery_failed`, (4) the implementation lane keeps changing after the loop exits, (5) an implementer job reached its timeout with forward progress, (6) a run fails closed with `host signing configuration unavailable`, `dirty_direct_claim_failed`, or an `initial implementation` record error after a relaunch, or (7) a run reports `FAIL:dirty_direct_claim_failed` after a long productive implement job and you must decide whether to adopt the preserved lane, or (8) a relaunch fails at the source-workspace writer with `source_workspace_recovery_receipt_invalid`, `source_workspace_legacy_unproven`, or `source_workspace_terminal` and the fail-closed chain ends in `creation_failure=writer_transition` after intake reconciliation, and operator source-workspace ownership evidence is required before relaunch, or (9) an implementer job reaches its full timeout with a clean lane, zero commits, and no model request in the agent server log."
 category: tooling
-date: 2026-11-13
-version: "1.3.0"
+date: 2026-12-04
+version: "1.4.0"
 user-invocable: false
 verification: verified-live
 tags:
@@ -23,6 +23,10 @@ tags:
   - signing-config
   - dirty-direct-claim
   - rebase-flag
+  - zero-progress-timeout
+  - no-model-request
+  - stalled-session
+  - manual-probe
 ---
 
 # Hephaestus Interrupted Implementation-Lane Recovery
@@ -47,6 +51,8 @@ tags:
   loop process exited — an implementer zombie session is writing between your recovery steps.
 - An implementer job reached its timeout with verified forward progress and you must size the
   relaunch budget.
+- An implementer job reached its full timeout with zero forward progress: the lane is clean, the
+  lane head did not advance, and the agent server log shows no model request for the run.
 - A first-publication discovery failure shows `pending rebase directory permissions are unsafe`
   or a lane self-poisons on its own agent state files.
 - The loop dies at the rebase writer after plan-go with `FAIL:host signing configuration
@@ -104,6 +110,7 @@ is also where the host signing gate applies, before any writer work runs.
 | 8 | Writer fails with `initial implementation record does not match`; after the stale pending record is archived, it fails with `initial implementation history is unknown; use --rebase to continue` | The fresh run cut a new nonce branch and advanced the receipt generation, while `*-implementation-start.pending.json` still names the previous run's branch and base revision; the writer compares identity fields fail-closed | Archive only the stale start records that still bind the old nonce (`<issue>-implementation-start.pending.json` and, if present, `<issue>-implementation-start.reservation.json`); keep the fresh-generation `<issue>-impl.json` receipt; relaunch with `--rebase` — the flag the error names — so the writer records a start on the current generation |
 | 9 | The summary reports `FAIL:dirty_direct_claim_failed` with `dirty direct pending scope changed`, after the implementer ran far longer than the default budget and left a dirty lane | The consume step re-validates the plan's pending scope against the dirty lane; a writer edit outside the plan's allowed paths changes that scope, so the claim fails closed and no commit is made | Do not relaunch to re-earn the same work. Review the dirty diff against the plan, confirm the files match it, commit the preserved work as a signed checkpoint, and continue the remaining plan steps yourself. Record each out-of-scope file as a deviation in the PR body |
 | 10 | Relaunch fails at the source-workspace writer after intake reconciliation with `source_workspace_recovery_receipt_invalid`, `source_workspace_legacy_unproven`, or `source_workspace_terminal`, ending in `creation_failure=writer_transition` | Intake was reconciled (for example, a missing detached intake worktree was restored at the recorded receipt revision) but the source-workspace state still fails closed before writer work | Preserve the intake worktree, the source-workspace records, and operator source-workspace ownership evidence; complete source-workspace ownership recovery before relaunch. Do not delete receipts or force state past a fail-closed source-workspace gate |
+| 11 | An implementer job runs to its full timeout and exits with a clean lane and no commit; the agent server log for the run shows the process start and shutdown but no session creation, model request, message, or tool call; a manual one-line prompt in the same lane answers immediately | The spawned session never reached the model. This is not a budget shortfall: more wall-clock time cannot produce work. Gateway congestion, an admission wait, or an agent-runtime stall can produce the same empty window | Do not raise `--implementer-timeout`. Prove the model path with a manual prompt in the lane, then implement the approved plan directly, or dispose the lane and its records and relaunch. A relaunch can repeat the stall; the manual prompt is the evidence that the model itself is healthy |
 
 ## Verified Workflow
 
@@ -173,6 +180,9 @@ gh label list --limit 1 --json name --jq '.[0].name' -R <user>/<repo>
    files), the constraint is budget, not correctness: raise `-implementer-timeout` and retry.
    The ~1200 s default is far too small for a thinking model on a large issue; doubling per
    observed timeout with progress is a workable rule.
+   A timeout with **zero** progress is not a budget case. If the lane is clean and the agent server
+   log has no model request for the run, do not double the budget; diagnose the empty session
+   window and implement from the approved plan (signature 11).
 5. Keep every interrupted round's preservation commit on its nonce branch. The stale branches are
    harmless, and each round's work stays reachable for review or cherry-pick.
 6. Never patch the automation source to "fix" resumability. The nonce binding is an intentional
@@ -204,6 +214,7 @@ gh label list --limit 1 --json name --jq '.[0].name' -R <user>/<repo>
 | Relaunch with repo-local signing identity only | The identity and SSH key were configured repo-locally on the host | The writer's controlled env is built from `git config --global` only; the run died at the rebase writer with `host signing configuration unavailable` after plan-go (signature 6) | Declare the signing identity host-globally before any loop run that can reach implementation |
 | Discard half of the disposition after a FAIL | Followed only the summary's `git worktree remove --force` discard hint; receipts stayed in the state dir | The next run's claim probe raised on the missing path and died in seconds with `dirty_direct_claim_failed` (signature 7) | Remove the worktree and its records together, or keep both; restore a discarded worktree at the receipt identity before relaunch |
 | Rerun without the named flag after archiving records | Archived the stale pending start record and relaunched unchanged | The writer failed with `initial implementation history is unknown; use --rebase to continue` (signature 8) | The error text names the recovery flag; rerun with `--rebase` instead of further record surgery |
+| Raised the implementer timeout after a zero-edit timeout | The first no-edit run ended at its default budget; the relaunch used a doubled budget and an explicit `--implementer-timeout` | The second run produced no edits and consumed the full hour; the agent server log held only the process start and the shutdown, and a manual prompt in the same lane answered in under one second | A no-progress timeout is not a budget problem. Prove whether the session reached the model before you spend another run (signature 11) |
 
 | Treated a goal-bound writer as a zombie by process name | Searched the process list for the writer by name and session id; found nothing, concluded the writer was dead, and adopted the lane by writing files into it | The writer was alive under goal auto-continuation and kept editing the same files; my drafts were overwritten mid-step and the interfaces diverged | Sample lane mtimes and session records instead of searching processes; adopt only after the writer stops committing (signature 1b) |
 | Recreated a missing intake worktree after a source-workspace writer FAIL | Restored the detached intake worktree at the recorded receipt revision after intake reconciliation, then relaunched | The run still failed at the source-workspace writer with `source_workspace_recovery_receipt_invalid` / `source_workspace_legacy_unproven` / `source_workspace_terminal` and `creation_failure=writer_transition` | Intake restore is necessary but not sufficient; source-workspace ownership recovery is required before the writer can proceed |
@@ -236,6 +247,23 @@ one. The pipeline injects `commit.gpgsign=true` and a trusted `gpg.ssh.program` 
 queue. Use it when the writer reports unknown initial history; it pairs with archiving stale
 nonce-bound start records, not with deleting lane receipts.
 
+### Zero-progress timeout check (signature 11)
+
+```bash
+# The lane must be clean and its head unchanged.
+git -C <lane> status --porcelain
+git -C <lane> rev-parse HEAD
+
+# The run window in the agent server log must contain no session or model event.
+grep -E "session|model|message|tool" <agent-server-log> | grep "<run-window-marker>"
+
+# Prove the model path in the same lane.
+timeout 180 <agent-cli> run --model <provider/model> "Reply with exactly: OK"
+```
+
+An immediate `OK` excludes a model outage. An empty log window confirms that the spawned session
+never reached the model. Do not relaunch the same job unchanged.
+
 ### Expected Output
 
 - A disposed item's next run prints, in order: intake preparation, worktree creation,
@@ -252,6 +280,7 @@ nonce-bound start records, not with deleting lane receipts.
 | Hephaestus automation loop + one target repository | A second issue recovered from a five-run fail-closed chain: signing gate, discarded-worktree claim failure, stale start record, unknown history, then a claimed implement job | [notes.md](hephaestus-interrupted-implementation-lane-recovery.notes.md) |
 
 | Hephaestus automation loop + one target repository | A third issue reached a merged PR after the run reported `FAIL:dirty_direct_claim_failed`; the preserved lane was adopted, and the goal-bound writer was found to be still delivering in the same tree | [notes.md](hephaestus-interrupted-implementation-lane-recovery.notes.md) |
+| Hephaestus automation loop + one target repository | Two issues each spent a full implementer timeout with a clean lane, zero commits, and an agent server log window that held only process start and shutdown; a manual prompt in the same lane answered in about one second, and one item was implemented directly from its approved plan | [notes.md](hephaestus-interrupted-implementation-lane-recovery.notes.md) |
 
 ## References
 
