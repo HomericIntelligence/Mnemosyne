@@ -65,3 +65,17 @@ cluster names, model names, job identifiers, and issue numbers are removed.
   visible capacity shortfall was a scheduler cap; and one broken status client
   was a version mismatch. No incident was opened, and no component was
   restarted.
+
+## Stale worker heartbeat branch (added 2026-12-01)
+
+- A second, later case: a staging/pull worker in a deployment lane reported a
+  heartbeat age of about 601 seconds against a 600-second grace limit. The
+  deployment state showed DEGRADED, and one queued request for that worker
+  never progressed.
+- Re-probing did not recover the state: the heartbeat age kept growing past
+  the limit, so this degrade does not self-heal, unlike the sync degrade of
+  the day-1 case above.
+- A worker process restart reset the heartbeat, and staging resumed; the
+  queued request then progressed.
+- The restart was performed after the read-only classification was complete,
+  per the main entry's evidence rule.

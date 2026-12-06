@@ -1,13 +1,13 @@
 ---
 name: tooling-opencode-v2-prior-session-evidence-recovery
 license: BSD-3-Clause
-description: "Recover one prior OpenCode V2 task's full evidence (user prompts, tool commands, tool outputs) from the local opencode.db when a new turn references earlier work but the current session has no record of it. Use for follow-up or completion ceremonies such as learn, review, or reporting, before asking the user to re-supply context or declaring the evidence unavailable. Also use when a turn was streamed then reverted, when an assistant row has empty content, when a user report is the only copy of the missing turn, or when the reported model differs from the stored record."
+description: "Recover one prior OpenCode V2 task's full evidence (user prompts, tool commands, tool outputs) from the local opencode.db when a new turn references earlier work but the current session has no record of it. Use for follow-up or completion ceremonies such as learn, review, or reporting, before asking the user to re-supply context or declaring the evidence unavailable. Also use when a turn was streamed then reverted, when an assistant row has empty content, when corruption findings must distinguish text, reasoning, and tool channels, when a user report is the only copy of the missing turn, or when the reported model differs from the stored record."
 category: tooling
 date: 2026-10-30
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 verification: verified-local
-tags: [opencode, session, sqlite, evidence-recovery, provenance, prior-task, title-lookup, timestamp-units, revert, reverted-turn, session-part, user-report]
+tags: [opencode, session, sqlite, evidence-recovery, provenance, prior-task, title-lookup, timestamp-units, revert, reverted-turn, session-part, part-scoping, character-offsets, user-report]
 ---
 
 # OpenCode V2 Prior-Session Evidence Recovery
@@ -38,6 +38,9 @@ copy become the evidence.
   or error rows around it, or no row at all.
 - An assistant row has `content: []`, and the reasoning, text, or tool data may
   be in `session_part`.
+- Corruption markers repeat across text, reasoning, and tool parts, and the
+  investigation must distinguish independent visible output from quotation or
+  tool-result context.
 - A later user message is the only copy of the missing output.
 - A user report names a model or version that differs from the stored
   `session_v2.model` or the assistant row.
@@ -165,7 +168,32 @@ not conclude that the turn never happened.
 5. **Scan markers in assistant output only.** A whole-record scan matches the
    user's paste and the report text by design. Scan assistant-authored parts
    for leaked control tokens, repeated marker sequences, or malformed tool
-   calls. Report a user-paste match separately.
+   calls. Report a user-paste match separately. Apply the channel-scoping rule
+   below when persisted parts are also available.
+
+### Role-and-Channel-Scoped Marker Findings
+
+1. **Keep each authored channel separate.** First filter the parent message by
+   role, then group its parts by `type`. For visible-output corruption, inspect
+   assistant `text` parts. Keep `reasoning` and `tool` payloads in separate
+   result sets. Do not concatenate channels before matching or counting: a
+   marker in reasoning does not make clean visible text a positive finding.
+2. **Bind each finding to its exact payload.** Record the session id, message
+   id, `seq`, parent role, part ordinal and type, UTC timestamp, and available
+   model/provider/variant fields. Retain the exact channel payload and a
+   zero-based character offset for each marker, where character means a code
+   point in the decoded string. Label byte offsets separately; do not confuse
+   them with character offsets in multilingual text. Rejoin the pointer to the
+   source row and verify the marker at that offset. Repeat the check against an
+   exported payload before relying on the export as evidence.
+3. **Do not count a quotation as a new visible event.** Confirm the quotation
+   by an exact or explicit source match; marker equality alone is insufficient.
+   Link reasoning or tool text that quotes an earlier corrupt part to that
+   source as context, rather than counting it as another independent positive.
+   Clean visible text paired with quoted corruption in reasoning is a useful
+   negative control for a visible-text detector. If reasoning contains
+   independently generated corruption, report it as a reasoning-channel
+   finding, not as visible-text evidence.
 
 ## Failed Attempts
 
@@ -178,6 +206,7 @@ not conclude that the turn never happened.
 | Missing assistant row means the turn never happened | Found no assistant row between two model-switch rows and concluded the turn was never produced | The turn was streamed, then reverted; the service log recorded two `session.revert.stage` events and a `session.revert.commit`, and the removed message ids had no rows | Treat a gap as a possible revert; check the service log and record the removed ids before you state what happened. |
 | Reading only `session_message.data.content[]` | Parsed assistant `content[]` and ignored `session_part` | Recent assistant rows had `content: []`; the reasoning, text, and tool data were only in `session_part` | Merge `session_message` and `session_part`; use `message_id` and `ordinal` to attach parts to messages. |
 | Whole-record marker scan | Ran the corruption-marker check over every message and part | The user's pasted report and the issue text contained the same markers, so the scan flagged the reporter, not the model | Scan assistant-authored parts only; report user-paste matches as recovered evidence. |
+| Parent-role-only marker scan | Treated all parts under one assistant message as one corruption signal | Clean visible text became a second positive when the reasoning part quoted earlier corrupt text | Keep text, reasoning, and tool channels separate; link the quotation to its source and retain the clean text as a negative control. |
 | Normalizing a user-reported model id | Replaced the name in the report with the id from `session_v2.model` | The report and the store disagreed; the substitution hid the discrepancy and created a false claim about which model produced the turn | Record both identifiers and their sources; do not equate them without separate evidence. |
 
 ## Results & Parameters
@@ -204,6 +233,9 @@ not conclude that the turn never happened.
   byte count, SHA-256, and the removed message ids from the service log.
 - A model-identity note that states the user-reported and stored values
   separately.
+- Channel-scoped findings with exact part pointers and verified offsets, plus
+  clean-channel and quotation controls that prevent duplicate or misplaced
+  corruption claims.
 
 ## Verified On
 
@@ -211,6 +243,7 @@ not conclude that the turn never happened.
 | --------- | --------- | --------- |
 | Mnemosyne learn ceremony, 2026-10 | Continuation session with only a tracker reference; recovered a multi-day planning/build session's evidence and delivered a merged skill PR from it | Full flow and extraction script in [tooling-opencode-v2-prior-session-evidence-recovery.notes.md](../skills/tooling-opencode-v2-prior-session-evidence-recovery.notes.md). |
 | Mnemosyne learn ceremony, 2026-11 | A prior session switched models, streamed a turn, reverted it, and switched back. The store had no message row between the switch events; the service log recorded two `session.revert.stage` events and a `session.revert.commit`, and the only copy was a later user paste. | A targeted export merged `session_message` and `session_part`; the recovered copy was labeled and hashed. Details in the notes. |
+| Mnemosyne learn ceremony, 2026-12 | Persisted assistant parts contained channel-crossing corruption evidence. One clean text part was paired with reasoning that quoted earlier corrupt text. | Channel-scoped findings, exact offset checks, and clean-channel controls prevented a duplicate visible-text positive. Privacy-safe details are in the notes. |
 
 ## References
 

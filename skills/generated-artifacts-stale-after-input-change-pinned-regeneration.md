@@ -1,10 +1,10 @@
 ---
 name: generated-artifacts-stale-after-input-change-pinned-regeneration
 license: BSD-3-Clause
-description: "Keep checked-in generated artifacts reproducible from the committed generator: regenerate byte-checked outputs with CI-pinned tool versions after an input change, and prove a clean rerun matches the committed bytes when no freshness gate exists. Use when a freshness gate fails after a green-test merge, when a dev-host check disagrees, or when a one-off script has revised figures or report assets."
+description: "Keep checked-in generated artifacts reproducible from the committed generator: regenerate byte-checked outputs with CI-pinned tool versions after an input change, and prove a clean rerun matches the committed bytes when no freshness gate exists. Use when a freshness gate fails after a green-test merge, when a dev-host check disagrees, when a one-off script has revised figures or report assets, or when a change to a public dataclass or model object has left its exported schema output stale."
 category: ci-cd
 date: 2026-11-28
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 verification: verified-local
 tags:
@@ -38,6 +38,7 @@ tags:
 
 - A repository checks in generated artifacts (audit summaries, coverage files, rendered figures, ledgers, lockfiles) and CI re-renders them and compares the bytes as a required step (a `--check` or freshness gate).
 - Any merged change alters the content of an input those artifacts fingerprint. A pure identifier rename inside a hashed input file is a content change: it shifts the input digest and fans out into every artifact that embeds input bindings, with zero data or metric changes.
+- A change adds fields to a public dataclass or model object whose JSON schema or comparable generated description is checked in, and CI fails a freshness step with a message such as "generated schema outputs are not current" on an otherwise green build. The model definition is the generator input; the exported schema is the artifact.
 - CI fails at an artifact freshness step after a merge whose tests were all green. Test suites usually do not exercise artifact gates, so a green test run proves nothing about artifact freshness.
 - A local freshness check fails on the dev host but the tree looks correct. Suspect tool version skew before you believe drift: renderer output bytes depend on installed library versions.
 - A report generator emits one file per CLI invocation from an expensive deterministic build, so a full regeneration loops for hours.
@@ -94,6 +95,9 @@ git diff | grep -oE '[0-9a-f]{12}' | sort -u   # the input-digest substitution
    regeneration form (the same command without `--check`) and immediately re-run the exact CI
    check invocation to exit 0. Then audit the diff: content propagated from the input change
    (digest strings, renamed paths) is expected; any metric, row, or threshold change is not.
+   For a model-field change, the expected propagation class is the additive schema diff: new
+   optional properties, and no removals or type changes. Name the field addition in the commit
+   so a reviewer can map every added schema line to one input change.
 
 5. **Use the single-pass builder behind `--check` for multi-stream reports.** When the CLI
    renders one file per invocation against an expensive deterministic build, the `--check` path
@@ -145,6 +149,10 @@ regeneration:
     rule: never loop the CLI once per stream against an expensive deterministic build
     action: drive the single-pass builder behind --check (one load, all streams), or parallelize independent runs
 diff_rule: only digest or renamed-string propagation allowed; metric values must be unchanged
+model_field_change:
+  trigger: fields added to a public dataclass or model object with a checked-in exported schema
+  expected_diff: additive schema properties only (no removals, no type changes)
+  repair: run the export script without --check; commit only the regenerated outputs
 no_gate_reproduction:
   source_of_truth: the committed generator, never the committed image
   action: port one-off logic into the generator; run it against the committed inputs in an empty directory; compare every output byte

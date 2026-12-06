@@ -86,3 +86,26 @@ Three related limits were material:
 
 Verification used the live store read-only, the service log, and a hash check
 of the recovered copy. The store and the source session were not modified.
+
+## Source event (2026-12)
+
+A durable corruption investigation joined persisted assistant messages with
+their parts because the parent assistant rows had empty `content` arrays. The
+review retained message and part identity, part ordinal and type, UTC time, and
+available generation identity. Each finding pointed to a marker in the exact
+text payload rather than to a combined message string.
+
+One assistant message exposed the channel distinction directly: its visible
+text acknowledged the earlier stray output and stayed clean, while its
+reasoning quoted that earlier corrupt text. A role-only scan or a concatenated
+text-plus-reasoning scan would have labeled the clean visible text as another
+independent corruption event. The validated finding set used visible assistant
+text as positives, linked the reasoning quotation to its original part as
+context, and retained clean visible text and non-text channel hits as controls.
+
+Verification rejoined every finding to the source message and part, recomputed
+the marker's zero-based character offset, and repeated the offset check against
+the exported JSONL payload. Text, reasoning, and tool payloads remained separate
+in the export. A repeated deterministic export produced byte-identical content.
+The live store stayed read-only. Repository, issue, model, user, session, and
+storage identifiers are intentionally omitted from these notes.

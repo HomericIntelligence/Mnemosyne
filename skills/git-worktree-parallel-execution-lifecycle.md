@@ -3,7 +3,7 @@ name: git-worktree-parallel-execution-lifecycle
 description: "Use when parallel agents need isolated Git state; one issue is split across disjoint owners; worktree creation races across processes; branch ownership, stale, locked, dirty, submodule, or foreign-repository worktrees must be classified; hundreds of stale worktrees need a bulk audit and removal; or cleanup is constrained by preservation and destructive-action policy."
 category: tooling
 date: 2026-08-06
-version: "2.3.0"
+version: "2.4.0"
 license: BSD-3-Clause
 verification: unverified
 user-invocable: false
@@ -152,6 +152,23 @@ files; do not assume a large dirty count is cache noise. If unstaged edits vanis
 branch switch, inspect `git stash list` for `WIP on <branch>` and apply the matching stash only in a
 fresh owned worktree.
 
+When a host auto-deletes the source branch on merge (`delete_branch_on_merge`), the PR's own
+recorded merge head (`headRefOid`) can already be unreachable in the local object store by the time
+cleanup runs, even though the merge itself is real and recent:
+
+```bash
+git cat-file -e <headRefOid>   # MISSING is possible for a genuinely merged, deleted branch
+```
+
+Do not substitute the squash/rebase merge commit as a content proxy by diffing it directly against
+the worktree's `HEAD` (`git diff <mergeCommit> <HEAD>`). That diff also carries every unrelated
+change `main` picked up between the PR's merge-base and the merge commit, so it reports differences
+for files the candidate branch never touched and gives no reliable verdict either way. When the
+recorded merge head cannot be fetched or resolved locally, treat the mismatch as unverifiable
+content equivalence, not as proof of divergence: preserve the worktree and report the exact
+mismatch (candidate path, branch, PR number, the missing `headRefOid`) instead of deleting it or
+inventing an alternate equivalence check.
+
 ### 6. Apply the least-destructive cleanup action
 
 - Clean and unlocked: move outside the target, then `git worktree remove <path>`.
@@ -274,6 +291,7 @@ create a new owned worktree and redo the work there. To recover the vanished wor
 | Foreground cleanup of hundreds of worktrees on a network filesystem | Ran the full cleanup in one command with a time limit | The limit ended the run after a few removals | Probe the write, then run the rest in the background and re-list before a retry |
 | Branch reuse for a second logical issue | Branch reuse for a second logical issue | Creates two writers for one head | First writer wins; later item is superseded |
 | `cd` into a worktree that a host had removed, then a git command | The `cd` failed and the next command ran in the current directory | A fetch and a rebase ran in the shared checkout | Verify the path or use `git -C`; after a slip check head, rebase directories, status, and stash list |
+| Diffing a worktree's `HEAD` against the PR's squash/rebase merge commit as a content-equivalence proxy | Used because the PR's recorded `headRefOid` was already pruned after the host auto-deleted the merged branch | The merge commit also carries every unrelated change `main` picked up since the merge-base, so the diff reports noise regardless of whether the candidate's own content landed | Treat a missing `headRefOid` as unverifiable, not as proof either way; preserve the worktree and report the exact mismatch |
 
 ## Results & Parameters
 

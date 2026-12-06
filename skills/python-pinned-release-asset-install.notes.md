@@ -32,6 +32,30 @@
 - A local wheel path can carry extras in brackets on an install command. Quote
   the whole path so the shell does not expand the brackets.
 
+## Publish-attestation bundle structure (added in v1.1.0)
+
+A forge release publish attestation asset is a sigstore DSSE bundle, not a
+plain in-toto statement:
+
+- Top-level keys: `version`, `verification_material`, `envelope`.
+- There is no top-level `subject` key and no `envelope.payload` key.
+- The in-toto v1 statement is base64-encoded JSON at `envelope.statement`.
+- The decoded statement's `subject` list carries the artifact name and
+  `digest.sha256`.
+
+Working extraction, generalized:
+
+```bash
+python3 -c "import base64, json, sys; b = json.load(open(sys.argv[1])); \
+  s = json.loads(base64.b64decode(b['envelope']['statement'])); \
+  print(json.dumps(s['subject'], indent=2))" "$ATTEST"
+```
+
+One session observed a recursive search for a `subject` key that found
+nothing, and an `envelope['payload']` lookup that raised `KeyError`. Decoding
+`envelope.statement` produced the statement whose subject SHA-256 matched the
+local wheel digest exactly.
+
 ## Commands used, with evidence generalized
 
 ```bash

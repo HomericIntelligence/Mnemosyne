@@ -44,6 +44,25 @@ missed the production failure. The corrected test resolves the packaged file
 from each peer's own tree, then asserts that the command reaches a later
 refusal. A service-start test is not necessary for this contract.
 
+## Cross-release deployment identity
+
+A later case showed that resolving the child's path is not the only safe
+selector. The renderer passed the rendering installation's absolute context
+path to a control-release CLI. The child refused it at startup because it reads
+only the registry that it packages.
+
+Omitting the selector also failed. The child CLI did not read the exported
+deployment identity. It used its default lane, so the job selected the wrong
+deployment or none.
+
+The corrected renderer passes the deployment identity as an explicit selector.
+The child resolves the identity in its own registry. The identity comes from
+the validated context that the renderer already used. A read-only check with the
+pinned control release confirmed that the identity resolves in that release's
+registry. The behavior test asserts the selector argument, and a fake child
+records the identity that it receives. Already-rendered jobs keep their baked
+selector.
+
 ## Privacy note
 
 This note records the general pattern only. It omits project, repository, host, account, and issue identifiers.

@@ -2,8 +2,8 @@
 name: python-pinned-release-asset-install
 description: "Install an exact Python release version from authoritative release assets when the configured index lacks that version or the bare package name is ambiguous. Use when a pinned install must come from a verified wheel, when the import name differs from the distribution name, or when a publisher attestation cannot be checked through the forge API."
 category: tooling
-date: 2026-11-23
-version: "1.0.0"
+date: 2026-12-01
+version: "1.1.0"
 user-invocable: false
 tags:
   - python-install
@@ -61,7 +61,14 @@ uv venv --python COMPATIBLE_VERSION ./venv
 forge release download "v${VERSION}" --repo OWNER/REPO \
   -p "*${VERSION}-py3-none-any.whl" -p "*.attestation"
 
-# 4. Verify the wheel digest against the attestation subject digest.
+# 4. Verify the wheel digest against the attestation subject digest. The
+#    attestation is a sigstore bundle: decode the base64 statement at
+#    envelope.statement, then compare subject[].digest.sha256.
+ATTEST="wheel-${VERSION}-py3-none-any.whl.publish.attestation"
+python3 -c "import base64, json, sys; b = json.load(open(sys.argv[1])); \
+  s = json.loads(base64.b64decode(b['envelope']['statement'])); \
+  print(s['subject'][0]['digest']['sha256'])" "$ATTEST"
+sha256sum "wheel-${VERSION}-py3-none-any.whl"
 
 # 5. Install with the required extras from the local wheel path.
 uv pip install --python ./venv/bin/python "./wheel-${VERSION}-py3-none-any.whl[EXTRA]"
@@ -92,7 +99,12 @@ name with values from the project's own documentation.
    that range, create a dedicated venv with a compatible interpreter. Do not
    change a shared environment to satisfy one install request.
 4. **Verify provenance at the download boundary.** Compute the wheel SHA-256
-   and compare it with the digest in the attestation statement subject. When
+   and compare it with the digest in the attestation statement subject. A
+   publish-attestation asset is a sigstore bundle with top-level keys
+   `version`, `verification_material`, and `envelope`. It has no top-level
+   `subject` key and no `envelope.payload` key. The in-toto statement is
+   base64-encoded JSON at `envelope.statement`; read the subject digest from
+   the decoded statement. When
    the forge attestation API returns 404 for a publisher attestation, report
    that signature verification is unverified and keep the digest comparison.
    A 404 of this kind is a verification limit, not a tampering finding. Do not
@@ -112,6 +124,7 @@ name with values from the project's own documentation.
 | 1 | Look up the requested package by its short name on the configured index. | The short name belonged to an unrelated distribution, and the index did not list the requested version. | Confirm the distribution name from project-authored documentation and compare available versions before installation. |
 | 2 | Rely on the configured index for the pinned release. | The index did not list the requested version. | Use the wheel from the exact official release tag when the index lacks the version. |
 | 3 | Check the release attestation through the forge attestation API. | The API returned 404 for a publisher attestation that was shipped as a release asset. | Compare the wheel digest with the attestation subject digest and report signature verification as unverified. |
+| 4 | Read the subject digest from `envelope['payload']`, and scan the attestation for a top-level `subject` key. | The DSSE bundle carries the statement base64-encoded at `envelope.statement`; it has neither a `payload` key nor a top-level `subject` key. | Decode `envelope.statement`, then read `subject[].digest.sha256` from the decoded statement. |
 
 ## Results & Parameters
 
@@ -126,7 +139,7 @@ environment:
   isolation: "dedicated virtual environment"
 provenance:
   wheel_digest: "sha256 of the downloaded wheel"
-  attestation_subject: "digest in the in-toto statement subject"
+  attestation_subject: "subject[].digest.sha256 inside the base64 statement at envelope.statement"
   forge_api_result: "a 404 for a publisher attestation is a verification limit"
 install:
   form: "local wheel path with required extras, quoted"
