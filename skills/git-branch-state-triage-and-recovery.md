@@ -8,7 +8,7 @@ description: >-
   bulk local-branch inventory cleanup.
 category: tooling
 date: 2026-10-13
-version: "2.9.0"
+version: "2.10.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: verified-local
@@ -16,7 +16,8 @@ tags: [git, branch, triage, recovery, stale, superseded, orphan, diverged, merge
   cherry-pick, unrelated-histories, consolidation, squash-merge, stash, auto-merge,
   follow-up-branch, force-with-lease, closed-pr, replacement-pr, stacked-pr, backup-ref,
   exact-head, concurrent-trunk, artifact-provenance, decommission, remote-only-commits,
-  retirement, rebase-conflict, intent-unit, refspec-fetch, tip-claim, fork-deletion]
+  retirement, rebase-conflict, intent-unit, refspec-fetch, tip-claim, fork-deletion,
+  exclusion-set, evidence-before-delete]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/git-branch-state-triage-and-recovery.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -49,6 +50,9 @@ The complete superseded source is archived in
 - A stacked child includes unrelated commits and must be rebuilt from its current parent.
 - An approved cleanup retires several stale branches, worktrees, or stashes and the local clone
   can lag the remote.
+- The repository owner explicitly directs a bulk deletion of stale branches, or a delegated
+  cleanup run leaves a residual set (for example, branches a tidy could not rebase) and the
+  owner orders that set retired.
 - A branch was deleted locally while its remote name can still hold commits that no local ref
   fetched.
 - A rebase conflict places side-by-side rewrites of the same lines for the same upstream change,
@@ -313,6 +317,36 @@ path. Do not detach or delete that worktree to free the branch inside a branch-o
 the worktree in its own operation, then re-enumerate, because other agents can create branches and
 stashes while the cleanup runs.
 
+#### Owner-mandated bulk retirement of cleanup leftovers
+
+A delegated cleanup tool (a branch tidy or sweep) can finish with residual branches it cannot
+merge-delete or rebase: it reports them as skipped, or it leaves its own rebase unresolved.
+When the repository owner then explicitly directs a bulk deletion of exactly that residual set,
+classify stay-or-delete by exclusion sets instead of per-branch pull-request triage:
+
+| Class | Evidence | Action |
+| --- | --- | --- |
+| Trunk or protected branch | e.g., `main`, a release-trunk branch | Keep. Never delete. |
+| Branch attached to a worktree | `git worktree list --porcelain` line `branch refs/heads/<name>` | Keep. The worktree removal is its own operation. |
+| Head of an open PR | `gh pr list --head <branch> --state open` | Keep. Deletion strands review work. |
+| Leftover of the delegated run | In the residual set and in no keep class | Delete under the explicit mandate. |
+
+Compute the keep set, then the residual set, then delete the residual set in one force operation.
+Record `<branch> <sha>` for every deleted branch onto durable storage before the delete. Forced
+deletes of unmerged branches leave no merge proof, so the map is the recovery binding:
+`git branch <branch> <sha>`. Relaxed retirement of a branch with a merged, closed, or never-opened
+PR is permitted only under the explicit mandate; the recorded map carries the recovery duty that
+per-branch classification would otherwise supply.
+
+Compute the three enumerations with set operations, not repeated per-branch checks. Two
+portability traps apply on macOS BSD userland: `xargs` has no `-a` and `grep` has no `-P`, so feed
+lists by pipe and validate set intersections before trusting an empty result (an empty
+intersection proves nothing on its own). `git worktree list --porcelain` prints branch holders as
+full refs; strip the `refs/heads/` prefix before the set operations.
+
+Report the branch counts before and after and the location of the recorded map, together with any
+remote retirement enumerations.
+
 #### Run a bulk cleanup tool
 
 A tool that deletes merged branches and rebases many branches in a repository with hundreds of
@@ -369,6 +403,7 @@ preservation ref: <ref>
 recovery action: <bounded action>
 verification: <commands/results>
 remote refs for retired names: <before enumeration → after enumeration (zero)>
+bulk-retirement evidence: <keep-set source commands; durable location of the deleted-branch→sha map; branch counts before/after>
 ```
 
 Never call a branch superseded solely because it is old, or unique solely because it is ahead.

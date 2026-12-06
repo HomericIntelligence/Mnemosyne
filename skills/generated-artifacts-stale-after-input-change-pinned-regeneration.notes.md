@@ -144,3 +144,18 @@ The same review found a prose label that named one cluster while the mean pooled
 second cluster whose rows were zero. The figure already filtered to the named cluster, so the
 figure and the sentence disagreed. The repair filtered the rows where the statistic is computed.
 A generator must apply the same population filter that the label states.
+
+## Model-field change branch (added 2026-12-01)
+
+- A change added optional fields to a public status dataclass. The repository
+  exports the dataclass's JSON schema as a checked-in generated output.
+- The test suite stayed green, and CI failed deterministically at the schema
+  freshness step with a message of the form "generated schema outputs are not
+  current". The build was otherwise green, which makes this failure class easy
+  to misread as flakiness; it is not.
+- Recovery followed the main entry: run the export script without `--check`,
+  re-run the exact CI check to exit 0, and commit only the regenerated
+  outputs. The diff was purely additive: new optional property lines, no
+  removals, no type changes.
+- The model definition is a generator input, so a field addition is an input
+  change even though no data file, digest, or rendered asset is involved.

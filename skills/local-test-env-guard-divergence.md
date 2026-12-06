@@ -1,11 +1,11 @@
 ---
 name: local-test-env-guard-divergence
-description: "Attribute environment-sensitive validation failures to the shell before you search for a code regression. Use when an ownership-, mode-, or ancestor-permission-sensitive check is red in a developer shell but green in CI (or the inverse): a divergent umask, a shared or group-writable TMPDIR, an unsynchronized virtual environment, or an ambient environment variable is a first-class suspect. Also use it when CI is unavailable and a full local test profile must stand in as the gate: a fixed runner uid, a host-only path, an ignored temporary root, a linked-worktree layout, or load flakes can each explain a red test without a code defect."
+description: "Attribute environment-sensitive validation failures to the shell before you search for a code regression. Use when an ownership-, mode-, or ancestor-permission-sensitive check is red in a developer shell but green in CI (or the inverse): a divergent umask, a shared or group-writable TMPDIR, an unsynchronized virtual environment, or an ambient environment variable is a first-class suspect. Also use it when a local test run is red for a host reason: a fixed runner uid, a host-only path, an ignored temporary root, a linked-worktree layout, or load flakes can each explain a red test without a code defect."
 category: debugging
 date: 2026-10-29
 version: "1.1.0"
 user-invocable: false
-tags: [ci-parity, umask, tmpdir, permissions, test-environment, attribution, venv, user-namespace, local-gate]
+tags: [ci-parity, umask, tmpdir, permissions, test-environment, attribution, venv, user-namespace]
 ---
 
 # Local Test Environment Guard Divergence
@@ -31,9 +31,7 @@ Use this skill when a test or a guard fails in a developer shell and:
 - the run relied on an implicitly selected interpreter, a tool runner, or an
   inherited temporary directory; or
 - the failure appears after a runner or sync change, and imports report
-  `ModuleNotFoundError` for code that is present in the tree; or
-- CI is unavailable (budget, outage) and the full local profile is the gate, so
-  every red test needs a classified cause and a passing rerun, not a guess.
+  `ModuleNotFoundError` for code that is present in the tree.
 
 ## Verified Workflow
 
@@ -87,7 +85,7 @@ stat -c '%a %u' <ancestor>            # examine writable bits on the chain
 
 ### Emulate CI when the host differs
 
-Use this branch when a full local profile is the gate and some tests stay red
+Use this branch when a local profile has red tests
 for a host reason that the quick reference does not remove.
 
 1. Run the whole profile once in the plain environment. List the failing test
@@ -168,8 +166,8 @@ revision, and the developer shell showed the same red result at the pristine
 base revision. Environment-matching removed the divergence without a product
 change.
 
-A later amendment came from a full local profile that replaced an unavailable CI
-(a budget block): about 21,000 root tests and 680 database tests. After the
+A later amendment came from a full local profile of about 21,000 root tests and
+680 database tests. After the
 plain run, the 43 root failures and 74 database failures all traced to the host
 (runner uid, a host-only mount, an ignored temporary root, a linked-worktree
 layout). Each passed in the matching emulation or after the setting was

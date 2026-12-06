@@ -13,11 +13,12 @@ description: >-
   after a required check was claimed as a success before that check ran, or when
   an armed request waits with zero check runs because a trigger label that starts
   CI was never applied, when the required gate check itself concludes `cancelled` on the
-  current head while every other check is green, or when a `CONFLICTING` head shows green
-  `pull_request_target` checks because no `pull_request` workflow can start.
+  current head while every other check is green, when a policy classifier denies a merge or
+  arming call and a general user approval does not clear the denial, or when a `CONFLICTING`
+  head shows green `pull_request_target` checks because no `pull_request` workflow can start.
 category: ci-cd
 date: 2026-07-30
-version: "2.14.0"
+version: "2.15.0"
 user-invocable: false
 verification: verified-ci
 license: BSD-3-Clause
@@ -123,6 +124,12 @@ become `UNKNOWN`.
 A permission-classifier denial of an action is not a repository rule that a human must approve it.
 Do not bypass the denial and do not invent an approval requirement. Retry only through the normal
 authorized path, and read the repository and user instructions to learn what is really required.
+The denial reason can state the authorization that the action needs. When the reason requires the
+user to name the gated action, a general reply such as "approved" or "continue" does not clear the
+denial, and the same command is denied again. Report the denial reason verbatim, give the user the
+exact command to run, and continue independent work. The denial clears on a user approval that
+names the action, or when the user runs that command. Do not repeat the call to test a vague
+approval.
 
 ### Merge-method and check rules
 
@@ -430,6 +437,7 @@ no check exists to turn green.
 | Wait on an armed request with no check runs | Auto-merge was armed and left overnight; merge state stayed `UNKNOWN` for more than a day; the head had zero check runs | No workflow had started, because the trigger label that gates CI was never applied. Waiting could not produce a run, and no failing check existed to diagnose | Classify labels as policy, decorative, or trigger; when a trigger label is absent, apply it within authority and verify a run starts on the current head |
 | Wait on a cancelled gate check | Every check on the head was green or skipped except the required label gate, whose newest run was `cancelled`; the merge state stayed `BLOCKED` | A cancelled run never completes, so waiting produces nothing and a failed-job rerun has no completed gate run to repair | Remove and re-add the label to fire a fresh `labeled` event; verify the new gate run on the same head concludes `success` |
 | Read a green `pull_request_target` check as test evidence | Saw the gate and provenance checks pass and treated the head as reviewed while the PR was `CONFLICTING` | No `pull_request` workflow had started, so no test ran. Only `pull_request_target` checks report on a conflicting head | Check `mergeable` first; resolve the conflict, then require the CI workflow to start on the new head |
+| Read a general approval as clearing a denied merge | The policy layer denied a bulk merge arming call; the user then replied "approved" and the general instruction "continue" | Neither reply named the merging action, which the denial reason required, so the same call would be denied again | Read the denial reason as the authorization requirement; ask for an approval that names the action, or give the user the exact command to run |
 
 ## Results & Parameters
 
