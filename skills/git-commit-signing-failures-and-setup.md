@@ -1,9 +1,9 @@
 ---
 name: git-commit-signing-failures-and-setup
-description: "Use when required-signature policy blocks a conflict-free PR; GitHub reports unsigned, no_user, unknown_key, or bad signatures; local cryptographic checks disagree with GitHub; noninteractive workers silently fail to sign; a fresh headless host needs SSH signing; a restored host or later session inherits a stale signing-key path; email privacy rejects a push; amend produced a signed sibling that the PR did not adopt; a healthy signing host still yields an unsigned commit; a single-introduced-commit range needs only a tip amend; or an aggregate required job fails as a cascade of the named failing job; a merge-queue repository never admits an armed, CI-green PR and no `merge_group` run appears for it; Diagnose with REST, align identity and registered key, re-sign every affected commit without changing content, verify an embedded signature in place after key registration, separate verification noise from a real fault, and verify the exact remote PR head before merge."
+description: "Use when required-signature policy blocks a conflict-free PR; GitHub reports unsigned, no_user, unknown_key, unverified_email, or bad signatures; local cryptographic checks disagree with GitHub; noninteractive workers silently fail to sign; a fresh headless host needs SSH signing; a restored host or later session inherits a stale signing-key path; email privacy rejects a push; amend produced a signed sibling that the PR did not adopt; a healthy signing host still yields an unsigned commit; a single-introduced-commit range needs only a tip amend; or an aggregate required job fails as a cascade of the named failing job; a merge-queue repository never admits an armed, CI-green PR and no `merge_group` run appears for it; Diagnose with REST, align identity and registered key, re-sign every affected commit without changing content, verify an embedded signature in place after key registration, separate verification noise from a real fault, and verify the exact remote PR head before merge."
 category: tooling
-date: 2026-10-15
-version: "2.7.0"
+date: 2026-11-25
+version: "2.9.0"
 user-invocable: false
 license: BSD-3-Clause
 verification: mixed
@@ -14,12 +14,16 @@ history-cleanup-date: "2026-09-20"
 
 # Git Commit Signing: Failures and Setup
 
+Follow the [agent authority and host permissions policy](https://github.com/HomericIntelligence/Athena/blob/main/docs/policies/agent-authority.md)
+for authority, host permissions, security invariants, and stop conditions.
+
 ## Overview
 
 A green, conflict-free PR can remain blocked because every introduced commit must satisfy GitHub
 signature policy. Local `%G?` proves cryptography against the local keyring; GitHub REST proves
-registered-key and identity attribution. Treat those as separate gates, and treat email-privacy push
-acceptance as a third gate.
+registered-key and identity attribution. A signature can be cryptographically valid and still fail
+attribution when the commit email is not verified on the account. Treat those as separate gates,
+and treat email-privacy push acceptance as a third gate.
 
 Verification is `mixed`: the core GPG/SSH remediation, the sole-commit sign repair, and the
 aggregate-gate cascade reading are CI-backed, while the in-place patch-replay
@@ -31,7 +35,11 @@ not completed through a green merge. Case evidence is in
 ## When to Use
 
 - `mergeStateStatus` is BLOCKED although `mergeable` is MERGEABLE and checks are green.
-- REST reports `unsigned`, `no_user`, `unknown_key`, or another non-valid reason.
+- REST reports `unsigned`, `no_user`, `unknown_key`, `unverified_email`, or another non-valid reason.
+- REST reports `unverified_email` while `%G?` is `G`: the signature is valid, but the commit email is
+  not verified on the account.
+- A new checkout or worktree uses a repository-local `user.email` that shadows the correct global
+  identity.
 - `git log --show-signature` is good but GitHub still marks the commit unverified.
 - An agent inherits `commit.gpgsign=true` yet emits unsigned commits in a noninteractive shell.
 - A fresh remote/headless host needs GitHub-valid SSH signing.
@@ -67,6 +75,9 @@ gh api repos/<O>/<R>/pulls/<N>/commits \
 # Local tripwire after the first commit; G is required.
 git log -1 --pretty=format:'%G?'
 
+# Read the effective identity and the config file that provides it.
+git config --show-origin --get user.email
+
 # GitHub is authoritative for hosted policy attribution.
 gh api repos/<O>/<R>/commits/<sha> \
   --jq '.commit.verification | {verified,reason,signature,payload}'
@@ -98,6 +109,7 @@ from this before changing any signing configuration.
 | --- | --- | --- |
 | `unsigned` | Commit has no signature | Configure/prime signing and rewrite every affected commit; a targeted amend covers a sole-commit range (see boundary below) |
 | `no_user` | Signed identity is not attributable to the GitHub user | Use a verified email or canonical noreply identity and re-sign |
+| `unverified_email` | Signature is valid, but the author or committer email is not verified on the account | Set the verified email or canonical noreply identity, then re-sign; inspect the config origin first |
 | `unknown_key` | The commit carries a signature, but its key is not registered for signing | Register the correct GPG/SSH signing key; the embedded signature then verifies in place |
 | `valid` | Signature policy is not the blocker | Inspect missing contexts, reviews, conversations, and issue-link policy |
 
@@ -130,6 +142,42 @@ For GPG, the author/committer email must be a UID attributable to the registered
 account. The canonical private-email-safe identity is
 `<numeric-id>+<login>@users.noreply.github.com`; derive both components from `gh api user`. A custom
 `+bot` suffix is not equivalent.
+
+### A valid signature can still fail email attribution
+
+GitHub binds a commit to an account by the author and committer email. A valid signature on an
+email that the account has not verified produces `unverified_email`, not `valid`, even when the
+local key and `%G?` are correct.
+
+Read the effective value and its source before you sign. Repository-local configuration takes
+precedence over global configuration, and every worktree shares the repository-local file, so a
+placeholder identity from an earlier clone can silently override the correct global address:
+
+```bash
+git config --show-origin --get user.email
+git config --show-origin --get user.name
+```
+
+Do not conclude that the identity is correct from `git config --global` alone. When the effective
+value is wrong, pass the verified identity to the rewrite itself and reset the author:
+
+```bash
+git -c user.name='<name>' \
+    -c user.email='<numeric-id>+<login>@users.noreply.github.com' \
+    commit --amend --reset-author -S -s --no-edit
+```
+
+`--reset-author` is necessary when the existing author identity is the fault. After the amend,
+confirm the stored object, not only the working configuration:
+
+```bash
+git show -s --format='%an <%ae>%n%cn <%ce>' HEAD
+git log -1 --format=%B | grep '^Signed-off-by:'
+```
+
+All three identities must resolve to the same verified address. A commit hook can restore the
+working tree after an amend; stage the intended files again before the final amend and read the
+committed content back.
 
 Pin the signing subkey when multiple secret keys exist. In a noninteractive shell, export a valid
 `GPG_TTY` when available and perform a harmless signing/agent-availability preflight before rewriting
@@ -210,9 +258,14 @@ SSH_AUTH_SOCK=<stable-socket-path> ssh-add -l
 Two more traps remain after the signer works:
 
 - A commit hook re-runs `git commit` in a fresh process, so the `-c` overrides
-  are lost and the OpenPGP fallback returns. Either put the values in the
-  isolated configuration or skip hooks for that one commit and verify
-  separately.
+  are lost and the OpenPGP fallback returns. Put the signing values in the
+  isolated configuration so the hook's child process inherits them, or use a
+  hook-compatible commit path that keeps the same configuration. Do not bypass
+  the hook. Use a hook-compatible commit path or the documented host escalation
+  path. If the hook still blocks the commit, report the exact command and the
+  hook result. Follow the
+  [agent authority and host permissions policy](https://github.com/HomericIntelligence/Athena/blob/main/docs/policies/agent-authority.md)
+  for authority and stop conditions.
 - Verification has the same configuration dependency. Reading `%G?` without the
   allowed-signers file reports `N` (no signature) even when the signature is
   present and correct. Verify with the configuration supplied, and treat a bare
@@ -343,6 +396,7 @@ the real configuration.
 | --- | --- | --- | --- |
 | Trust `mergeable` | MERGEABLE was read as policy-ready | It excludes required-signature policy | Inspect `mergeStateStatus` and commit verification |
 | Trust local GPG | `%G?` was good | GitHub could not attribute the email/key | REST verification is authoritative for hosted policy |
+| Trust `git config --global user.email` | Assumed the global identity defined the commit | A repository-local placeholder overrode it; the signature was valid but GitHub reported `unverified_email` | Read the effective value with `git config --show-origin --get user.email` before signing |
 | Sign only the tip | Amended the latest commit | Older introduced commits remained unsigned | Rewrite and verify the whole range |
 | Omit `--reset-author` | Re-signed with stale bot identity | `no_user` persisted | Reset to an attributable identity during rewrite |
 | Rely on default key | Multiple keys existed | A foreign/unregistered key signed the commit | Pin the registered signing key |
@@ -368,6 +422,7 @@ the real configuration.
 | Local signature | `%G? == G` for every introduced commit |
 | Hosted signature | REST `verified == true`, `reason == valid` |
 | Identity | Verified email or `<id>+<login>@users.noreply.github.com` |
+| Identity source | `git config --show-origin --get user.email` resolves to a verified email or canonical noreply; author, committer, and sign-off agree |
 | SSH key registration | Signing key, not authentication-only |
 | Signing preflight | `gpg.format` set, `user.signingkey` set, and the key file present on this host |
 | Content preservation | `git diff <old-head> HEAD` empty after pure re-sign |
@@ -396,6 +451,10 @@ the real configuration.
   the queue showed zero entries and created no `merge_group` run. After the introduced range was
   replayed as signed commits (section 4, authors preserved), the required gate re-ran green and
   the merge queue admitted and merged the PR.
+- `unverified_email` identity repair: CI-backed, one operator session (2026-11). A
+  repository-local placeholder email overrode the verified global identity. Re-signing with an
+  explicit verified identity and `--reset-author` made the provenance check pass, and REST
+  reported `verified:true, reason:valid`.
 
 ## Companions
 

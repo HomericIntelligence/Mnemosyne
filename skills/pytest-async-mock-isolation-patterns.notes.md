@@ -10,6 +10,7 @@
 | Chaos mocks needed observable side effects | [ProjectCharybdis PR #88](https://github.com/HomericIntelligence/ProjectCharybdis/pull/88) | Verified in chaos integration tests | Retained as fidelity rule |
 | Executor worker outlived test and reopened shared breaker | [ProjectHephaestus PR #1060](https://github.com/HomericIntelligence/ProjectHephaestus/pull/1060) | `verified-ci` | Retained as stop-producers, not fixture-reset-only rule |
 | Empty input activated failing-PR and bot discovery branches | [ProjectHephaestus PR #1060](https://github.com/HomericIntelligence/ProjectHephaestus/pull/1060) | `verified-ci` | Retained as input-conditional call-graph rule |
+| Submit patch blocked the event loop, not the worker | [LLM360/comet PR #7010](https://github.com/LLM360/comet/pull/7010), corrected in [PR #7032](https://github.com/LLM360/comet/pull/7032) | `verified-ci`: corrected test 1 passed in 5.5 s; CI green | Retained as gate-the-worker-function rule |
 
 ## Isolation checklist
 
@@ -18,6 +19,8 @@
   mutations created by the test.
 - For autouse reset fixtures, import lazily and reset before and after.
 - Await or join producers before teardown; a state reset cannot defend against a later writer.
+- Block an executor worker by gating the function it runs; a blocked `submit` replacement blocks
+  the caller, which in an async test is the event loop.
 - Configure mock return values to satisfy the real protocol (`WorkerResult`, context manager,
   awaitable, response object).
 - For optional external CLIs, reproduce CI by hiding the executable and assert the intended gate.

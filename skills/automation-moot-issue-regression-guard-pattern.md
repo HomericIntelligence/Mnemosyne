@@ -1,10 +1,10 @@
 ---
 name: automation-moot-issue-regression-guard-pattern
 license: BSD-3-Clause
-description: "Investigate stale or unsupported issue premises when named code is absent or the requested invariant already holds; decide whether any implementation or regression guard is useful."
+description: "Investigate stale or unsupported issue premises when named code is absent or the requested invariant already holds; decide whether any implementation or regression guard is useful. Use when a bulk path-absence sweep lists open issues as candidates, so each absent quoted path is triaged as a removed-artifact defect, a create request, or a moved defect before any close."
 category: testing
 date: 2026-06-14
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 verification: verified-ci
 tags:
@@ -18,6 +18,10 @@ tags:
   - yagni
   - dead-code
   - premise-verification
+  - path-absence
+  - bulk-backlog
+  - delegated-verdict
+  - symptom-record
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/automation-moot-issue-regression-guard-pattern.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -56,6 +60,10 @@ existing tests do not provide.
   would introduce modules with no callers — dead code by construction.
 - The issue describes a DRY refactor (consolidate N definitions into 1), but there is already
   exactly 1 definition.
+- A bulk audit lists open issues whose quoted repository paths are absent at HEAD. The list is a
+  candidate set. Each issue needs one of the dispositions in the decision tree below.
+- The named modules are gone, but a recorded result, measurement, or test-duration record in the
+  repository still names the symptom.
 
 ## Verified Workflow
 
@@ -101,7 +109,21 @@ gh pr view <N> --json number,state,title 2>&1
 ```
 
 If searches do not find the named entities, check for renames, branch drift, or unavailable remote
-evidence. Avoid implementing nonexistent premises; continue toward the actual requested outcome.
+evidence. An absent path is a candidate signal, not proof that the issue is moot. Classify the
+issue before any close:
+
+- **Removed-artifact defect**: the issue reports a defect in an artifact that no longer exists,
+  and the current tree cannot produce the defect. The premise is dead. Close it, or guard the
+  condition if it can return.
+- **Create request**: the issue asks to create the absent artifact. Absence is the starting
+  state, so the issue is live.
+- **Moved defect**: the path moved, or another component replaced it, and the request still
+  applies. Re-target the issue to the current owner.
+- **Symptom record survives**: the named modules are gone, but a recorded result, measurement,
+  or test-duration record still names the symptom. Search the repository for that record before
+  you accept absence as discharge.
+
+Avoid implementing nonexistent premises; continue toward the actual requested outcome.
 
 #### Step 2 — Verify the actual state of the invariant
 
@@ -245,6 +267,8 @@ EOF
 | Trust the issue body and create `pr_predicates.py` | Started outlining a new leaf module that re-exports `FAILING_CHECK_CONCLUSIONS` and `_pr_is_failing` | `grep -rln` returned 0 hits for all cited files and classes; `gh pr view 1289` → "Could not resolve" — the entire issue premise was fabricated | Always verify every concrete named entity (files, classes, functions, PRs) before writing a line of code. A moot issue takes 2 minutes to detect and 30 minutes to guard; it takes hours to undo fabricated modules |
 | Close the issue with no artifact | Considered closing as "issue premises false, nothing to implement" | Leaves the already-satisfied invariant unchecked; a future PR can re-introduce duplication with no CI gate | "Already satisfied" is not the same as "permanently enforced". Convert satisfaction into a regression guard |
 | Use string grep instead of ast.parse for the guard | Initially considered `grep -rn "FAILING_CHECK_CONCLUSIONS"` in a shell-based test | Grep matches comments, docstrings, and import lines — not just assignments. A future `from ci_driver import FAILING_CHECK_CONCLUSIONS` line would produce a false positive | `ast.parse` + `ast.walk` distinguishes assignments from imports/references; it is definition-aware, not string-aware |
+| Close an issue because its two named test modules were gone | Swept every quoted path against `git ls-files`, found both modules absent, and drafted the close comment | A recorded test-duration file still listed the same test IDs near the top of the recorded run at 36 to 89 seconds, and the slowest module at 734 seconds. The condition persisted without the named files | Search recorded results and measurements for the symptom. File absence ends the file, not the condition |
+| Accept a delegated sweep verdict without re-reading the decisive artifact | A parallel audit returned a close verdict with a summarized measurement | The summary said the slowest test was 4.6 seconds; the record in the tree said 36.7 and 88.6 seconds. The verdict was wrong for the same reason as the row above | Re-run the decisive read yourself before an outward record or a close. A delegated verdict arrives in the same confident register as a verified one |
 
 ## Results & Parameters
 
@@ -258,8 +282,11 @@ Received a follow-up or auto-generated issue:
 │   └─ ANY returns 0 hits or resolution error → issue premise is suspect
 │       └─ Verify ALL remaining entities
 │           ├─ SOME exist → partial-stale issue; apply stale-plan-already-resolved skill
-│           └─ NONE exist → issue is moot (auto-generated from un-merged PR)
-│               └─ Proceed to step 2
+│           └─ NONE exist → a candidate, not a verdict. Classify:
+│               ├─ defect in a removed artifact, and the tree cannot reproduce it → moot
+│               │   └─ Proceed to step 2
+│               ├─ request to CREATE the absent artifact → live; implement or re-target
+│               └─ a recorded result still names the symptom → live; re-anchor, do not close
 │
 ├─ 2. Measure the actual invariant state
 │   ├─ Invariant already satisfied (exactly 1 definition) → step 3
@@ -289,6 +316,7 @@ Received a follow-up or auto-generated issue:
 | Goal | Command |
 |------|---------|
 | Verify a file exists | `grep -rln "<filename>" hephaestus/` |
+| Find a record of the symptom after the file is gone | `git grep -n "<test id or symptom phrase>"` |
 | Verify a class exists | `grep -rn "class <ClassName>" hephaestus/` |
 | Count constant definitions | `grep -rn "<CONST>\s*=" hephaestus/ --include="*.py"` |
 | Count function definitions | `grep -rn "^def <fn>" hephaestus/` |
@@ -311,3 +339,4 @@ Received a follow-up or auto-generated issue:
 | Project | Context | Details |
 |---------|---------|---------|
 | ProjectHephaestus | Issue #1345 — "Follow-up from #1289: 2 item(s) (core, safety)" | PR #1346: 2 AST regression-guard tests added to `tests/unit/automation/test_ci_gate.py`; all 1659 automation tests pass; verified-ci |
+| A production repository | Bulk close-out audit of a ~670-issue backlog | A path-absence sweep produced candidates. One candidate named two test modules that were gone, but a recorded test-duration file still listed those test IDs at 36 to 89 seconds. The issue stayed open with that evidence. A parallel summary of the same record said 4.6 seconds, so the decisive read was repeated locally |

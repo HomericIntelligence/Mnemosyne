@@ -1,11 +1,11 @@
 ---
 name: testing-shared-host-env-pinning-and-baseline
-description: "Run a permission-sensitive repository test suite reliably on an unmanaged shared host and attribute failures correctly. Use when: (1) a suite fails in a shared login shell while hosted CI is green, (2) mode- or ACL-checking tests fail with Errno 95 or 0775-versus-0755 mismatches, (3) a one-shot tool opener shows the suite green while direct runs stay red, (4) pre-commit and other spawned hooks cannot resolve the repository's own tool binaries, (5) a required commit gate runs that suite and cannot pass on this host for any change, (6) the change that would repair the gate is itself blocked by the gate, or (7) one checkout of the repository is green where a sibling checkout is red on the same host, or (8) a trust guard refuses deployment or temp paths with shared-write or unsafe-identity errors that no umask pin can reach."
+description: "Run a permission-sensitive repository test suite reliably on an unmanaged shared host and attribute failures correctly. Use when: (1) a suite fails in a shared login shell while hosted CI is green, (2) mode- or ACL-checking tests fail with Errno 95 or 0775-versus-0755 mismatches, (3) a one-shot tool opener shows the suite green while direct runs stay red, (4) pre-commit and other spawned hooks cannot resolve the repository's own tool binaries, (5) a required commit gate runs that suite and cannot pass on this host for any change, (6) the change that would repair the gate is itself blocked by the gate, or (7) one checkout of the repository is green where a sibling checkout is red on the same host, or (8) a trust guard refuses deployment or temp paths with shared-write or unsafe-identity errors that no umask pin can reach, or (9) several candidate branches need local validation against one baseline, or (10) unrelated candidates fail with the same node IDs, a complete checkout or a short temp path is required, or a full-profile process reaches the session timeout."
 category: testing
 date: 2026-10-09
-version: "1.3.0"
+version: "1.4.0"
 user-invocable: false
-tags: [shared-host, environment-pinning, umask, tmpdir, xattr, path, uv, pre-commit, test-baseline, pre-existing-failures, phantom-failures, pytest, hpc, multi-session, scratch-worktree, commit-gate, structural-block, self-unblocking-gate, cross-checkout-identity, virtualenv-base-interpreter, environment-divergence, test-attribution, ancestor-chain, shared-write-bits, tmpdir-relocation]
+tags: [shared-host, environment-pinning, umask, tmpdir, xattr, path, uv, pre-commit, test-baseline, pre-existing-failures, phantom-failures, pytest, hpc, multi-session, scratch-worktree, commit-gate, structural-block, self-unblocking-gate, cross-checkout-identity, virtualenv-base-interpreter, environment-divergence, test-attribution, ancestor-chain, shared-write-bits, tmpdir-relocation, batch-validation, baseline-set, failing-node-ids, complete-clone, partial-clone, temp-path-length, session-timeout, shard-coverage]
 ---
 
 # Shared-Host Test Environment Pinning and Failure Baseline
@@ -29,6 +29,10 @@ tags: [shared-host, environment-pinning, umask, tmpdir, xattr, path, uv, pre-com
 - One checkout of the repository is green where a sibling checkout is red, and you are about to name test order, a missing fixture, or your change as the cause.
 - A fail-closed trust guard refuses a deployment root or a pytest `tmp_path` family with a shared-write or unsafe-identity message, and the mode it names belongs to an ancestor directory, not to anything the run created.
 - You are about to blame your change for failures you have not yet reproduced on clean HEAD.
+- Hosted CI is disabled or unavailable, and you must validate several candidate branches locally.
+- Two or more unrelated candidates fail with the same node IDs, or the same count of failures.
+- A complete checkout or a short absolute temp path is required, and a partial clone, a worktree `.git` file, or a long temp root fails the suite.
+- A full-profile run reaches the runner's hard session limit, and you must split it into shards.
 
 ## Verified Workflow
 
@@ -145,6 +149,21 @@ Run both checkouts again. A difference that disappears was environmental. Only a
 
 Do not weaken a guard to correct this. The guard is right. The environment that it inspected was not the one you assumed.
 
+### Batch Validation Across Candidate Changes
+
+Use this branch when more than one candidate branch needs local evidence. The pin and the clean baseline are still required. The unit of comparison is the failing node-ID set, not the failure count.
+
+1. Bind each candidate to its head SHA. Use the same profile, runner, and selection for the baseline and every candidate.
+2. Build one clean baseline at the default-branch SHA under the pin. Use a complete disposable clone, not a partial clone and not a worktree with a `.git` file. Checkout and secret-scan tests can fail on those constructions.
+3. Run the baseline and each candidate with the same clone, owner-only temp root, umask, and runner arguments. Write a JUnit report or a sorted failing node-ID list for each run.
+4. Compare sets. `candidate_only = candidate_ids - baseline_ids`; `baseline_only = baseline_ids - candidate_ids`. A count delta hides swapped failures. Only the set delta attributes a failure to a candidate.
+5. If two or more unrelated candidates have the same failing set, treat the set as a shared harness or host cause until evidence proves otherwise. Do not repair that set in each candidate.
+6. Make the temp root short as well as owner-only. A guard can bound the complete Unix-socket path, not only the mode of the root. Measure the longest path that the suite creates and keep the absolute root within the remaining budget. A 7- or 8-character root can be necessary.
+7. Use a fresh temp root for each run. Reused roots retain scratch directories and drift logs that create duplicate or false failures. A clean root is part of the pin.
+8. If one process reaches the runner's hard session limit, split the same profile into shards. Require each shard to select a disjoint subset and the union to equal the full collection. A shard that times out is not coverage. Do not report a partial profile as a pass.
+9. Fix only `candidate_only` failures in the candidate. If a `baseline_only` or common failure is a real repository defect, fix it on the default branch once. Document host-only failures with their evidence; do not weaken a guard to clear them.
+10. Re-run the changed candidate under the same pin. The completion condition is an empty `candidate_only` set, not zero total failures.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -158,6 +177,10 @@ Do not weaken a guard to correct this. The guard is right. The environment that 
 | Escalate a host-environment failure before checking the existing rule | Filed a tracking issue for a mode-mismatch failure class | The pin set in this entry already names the cause and the fix. The issue restated a known rule | Search the existing rule before escalating. Extend it when the new case is not covered; do not duplicate it |
 | Name test order as the cause of a difference between two checkouts | Bisected the order, and every step reproduced the failure, so the split looked like shared state | Both halves of the bisect ran in the same environment. The isolation run that passed ran in the other checkout | Compare the environment identity of both checkouts before you name order, pollution, or a fixture |
 | Fix an ancestor shared-write refusal with `umask` or `chmod` | Pinned `umask 022`, then considered `chmod` on the flagged ancestor | `umask` shapes only created descendants; the ancestors pre-exist, and `chmod` mutates a directory that concurrent sessions share | Relocate `TMPDIR` to a dedicated `0700` root and `stat`-verify every ancestor before the run |
+| Attribute an identical failure set to each candidate | Ran several unrelated heads and compared only failure counts | Every head produced the same non-passing set; the shared cause was the harness, not the changes | Compare node-ID sets to a clean baseline before attribution |
+| Make the temp root mode-correct but long | Used an owner-only root with a long absolute path | A socket-path guard still refused the path; the fixed suffix left only a few bytes of the budget | Measure the complete path, not only the mode |
+| Run the full profile in one process | Started the complete profile and waited for the session limit | The runner stopped after most, but not all, tests, so the remaining tests had no result | Split the profile into disjoint shards and prove the union |
+| Use a worktree `.git` file or a partial clone | Ran checkout and secret-scan tests in a linked worktree or partial clone | Checkout tests and the secret-scan setup failed on the checkout construction, not the code | Use a complete disposable clone for the batch |
 
 ## Results & Parameters
 
@@ -169,6 +192,19 @@ export TMPDIR=/tmp
 export PATH="$PWD/.venv/bin:$PATH"   # substitute the repository's own tool environment
 ```
 
+### Batch Comparison
+
+```bash
+# One sorted node-ID file per run.
+comm -13 baseline-ids.txt candidate-ids.txt   # candidate-only failures
+comm -12 baseline-ids.txt candidate-ids.txt   # common failures
+```
+
+- `shared_set_signal`: the candidate set equals the baseline set on two or more unrelated candidates. Classify it as shared harness or host state until evidence proves otherwise.
+- `temp_path_budget`: the absolute temp root plus the longest fixed path suffix must fit the guard's limit.
+- `shard_coverage`: the union of the shard selections equals the full collection, and the sum of the selections equals the full count.
+- `completion`: `candidate_only` is empty.
+
 ### Expected Output
 
 - Phantom mode/ACL failures vanish; the local count drops to the clean-HEAD baseline count, and the branch count matches it (or improves by the intended fix delta).
@@ -179,16 +215,22 @@ export PATH="$PWD/.venv/bin:$PATH"   # substitute the repository's own tool envi
 - A repair that unblocks its own gate commits cleanly, because the hook sees the working tree.
 - A difference between two checkouts disappears after both checkouts use an equal environment identity.
 - Ancestor shared-write refusals clear after `TMPDIR` moves to a verified owner-only root, with no mutation of shared directories.
+- A clean baseline set and a candidate set exist for each head, and the `candidate_only` set is empty.
+- Unrelated candidates that share a failing set are classified as a shared harness or host cause, not repaired separately.
+- A split profile reports a shard union equal to the full collection.
 
 ## Verified On
 
 | Project | Context | Details |
 | --------- | --------- | --------- |
-| LLM360/Comet | Implementation validation on a shared HPC host, 2026-10-08/09 | 15 pre-existing failures under the login environment; 59/59 and 61/61 green under the pin; two independent parallel sessions reproduced the same phantom set and same recovery. See [notes](testing-shared-host-env-pinning-and-baseline.notes.md). |
-| LLM360/Comet | Release-candidate interface pytest on a shared host with a networked filesystem, 2026-10-27 | Ambient `TMPDIR` resolved under a per-user `1775` directory; ancestor trust guards refused two deployment-staging tests. Relocation to a `0700` root under `HOME` healed both; the same session re-confirmed the umask pin against document-identity guards. See [notes](testing-shared-host-env-pinning-and-baseline.notes.md). |
+| A shared HPC host | Implementation validation on a shared HPC host, 2026-10-08/09 | 15 pre-existing failures under the login environment; 59/59 and 61/61 green under the pin; two independent parallel sessions reproduced the same phantom set and same recovery. See [notes](testing-shared-host-env-pinning-and-baseline.notes.md). |
+| A shared networked-filesystem host | Release-candidate interface pytest on a shared host with a networked filesystem, 2026-10-27 | Ambient `TMPDIR` resolved under a per-user `1775` directory; ancestor trust guards refused two deployment-staging tests. Relocation to a `0700` root under `HOME` healed both; the same session re-confirmed the umask pin against document-identity guards. See [notes](testing-shared-host-env-pinning-and-baseline.notes.md). |
+| A multi-candidate validation batch | Batch local validation with hosted CI unavailable, 2026-11-28 | Three unrelated candidates produced the same 156 non-passing outcomes; after a complete clone, a short owner-only root, and umask 022, the set fell to 7 host failures and each candidate had zero candidate-only failures. A single-process profile hit the session limit; two shards covered 21,083 of 21,083 tests. See [notes](testing-shared-host-env-pinning-and-baseline.notes.md). |
 
 ## References
 
 - [Hephaestus loop on an unconfigured host](hephaestus-loop-unconfigured-host-operation.md) — adjacent host bring-up runbook for the same class of unmanaged cluster machines.
 - [Recover stashed work after a concurrent branch reset](tooling-git-recover-stashed-work-after-concurrent-branch-reset.md) — companion shared-checkout stash guidance (recovery direction).
 - [Stage only your own files in a shared worktree](tooling-stage-only-your-own-files-in-shared-worktree.md) — companion shared-worktree discipline (staging direction).
+- [Prove that parallel test shards partition the collected set](ci-shard-partition-proof.md) — coverage proof for a split full profile.
+- [Ambient partial-clone lazy-fetch read hazard](ambient-partial-clone-lazy-fetch-read-hazard.md) — why a complete disposable clone is safer for read-heavy validation.
