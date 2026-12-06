@@ -16,6 +16,7 @@ prior main is archived in [history](https://github.com/HomericIntelligence/Mnemo
 | Stale signing-key path on a restored host (operator session, 2026-10) | this amendment | verified-live | Added the signing preflight: confirm `gpg.format` and `user.signingkey` resolve and the key file exists on the live host before composing or rewriting a commit |
 | Unsigned object from a healthy signing host (operator session, 2026-11) | this amendment | verified-ci | Added object-level unsigned classification (`git cat-file`, no `gpgsig` header) and the sole-commit amend boundary |
 | Aggregate required job fails as a cascade (operator session, 2026-11) | this amendment | verified-ci | Documented that the aggregate mirrors its named failing dependency; fixing the dependency passes both jobs |
+| Hosted path signs or does not sign (operator session, 2026-12) | this amendment | verified-local | Added the hosted-path table: Git Data API commit is unsigned, the UI edit and the Merge API are signed; the UI path was not completed |
 
 ## Case Details
 
@@ -89,12 +90,29 @@ then passed and REST reported `verified:true, reason:valid`. The durable preflig
 `git config --show-origin --get user.email`; `git config --global` is not proof of the effective
 identity.
 
+### Hosted path signs or does not sign
+
+The pushing host had no signing key, so every locally created commit was unsigned. The session
+tested hosted paths. A commit made with the Git Data API was `unsigned`; the service creates the
+object for the token without a signature. A merge commit made with the Merge API (`POST
+/repos/<O>/<R>/merges`, base = the PR branch, head = `main`) was `valid`; GitHub signs it. A GitHub UI
+upload page accepted the intended file, but the file-content control did not register the file, so
+the session did not commit through the UI. The REST check on the new SHA, not the path name,
+decided each result.
+
+### Merge-queue admission held by an unsigned ancestor
+
+CI-backed. `enqueuePullRequest` returned `UNPROCESSABLE` with `Commits must have verified
+signatures` for an armed, CI-green PR while the queue showed zero entries and created no
+`merge_group` run. After the introduced range was replayed as signed commits (main section 4,
+authors preserved), the required gate re-ran green and the merge queue admitted and merged the PR.
+
 ## Compaction Disposition
 
 - Kept in main: all diagnostic states, key/identity parameters, complete-range rewrite, content
   preservation, force-with-lease scope, PR-head proof, sibling recovery boundary, the
   in-place `unknown_key` repair, object-level unsigned classification, the sole-commit amend
-  boundary, the email-attribution classification and config-origin preflight, and the
-  aggregate-gate cascade reading.
+  boundary, the email-attribution classification and config-origin preflight, the
+  aggregate-gate cascade reading, and the hosted-path signing table.
 - Moved here: repository-specific PRs, incident chronology, and fleet statistics.
 - Archived only: exhaustive status-code tables, command transcripts, and repeated examples.
