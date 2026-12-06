@@ -1,11 +1,11 @@
 ---
 name: generated-child-explicit-args-not-environment
-description: "Replace an environment-variable handoff from a generated script to a fixed child command with explicit positional arguments. Use when: (1) a rendered job or launcher exports per-run identity for its payload, (2) a policy forbids environment variables for run configuration, (3) an environment-surface scan rejects a new exported name, (4) an older rendered artifact must keep its baked behavior, or (5) a generated child from another release must resolve its own packaged configuration."
+description: "Replace an environment-variable handoff from a generated script to a fixed child command with explicit positional arguments. Use when: (1) a rendered job or launcher exports per-run identity for its payload, (2) a policy forbids environment variables for run configuration, (3) an environment-surface scan rejects a new exported name, (4) an older rendered artifact must keep its baked behavior, (5) a generated child from another release must resolve its own packaged configuration, or (6) the child CLI can select a deployment by a stable identity."
 category: architecture
 date: 2026-11-24
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
-tags: [environment-variables, explicit-arguments, generated-script, child-process, run-configuration, allowlist, shell-quoting, cross-release, packaged-data]
+tags: [environment-variables, explicit-arguments, generated-script, child-process, run-configuration, allowlist, shell-quoting, cross-release, packaged-data, deployment-identity, registry]
 ---
 
 # Generated Child Commands Take Explicit Arguments, Not Environment
@@ -28,6 +28,7 @@ A generated script often starts one fixed command. That command can need values 
 - The payload command is fixed at render time and accepts a stable positional interface.
 - Older rendered artifacts are already running and must keep their baked behavior until they finish.
 - The generated child comes from another release and reads a registry, context file, or other data that its release packages.
+- The generated child CLI has a deployment-identity selector that reads the child installation's own registry.
 
 Do not use this skill to hide an environment override behind a new flag. That change moves the input; it does not remove it. Do not put a secret in positional arguments. Secrets need a protected file or descriptor.
 
@@ -51,9 +52,23 @@ Define and document the argument order. Update the command contract in the same 
 
 ### Cross-Release Child Data
 
-A child from another release has its own package root and its own registry. Do
-not pass the parent's absolute configuration path to it. Resolve the path with
-the child's own interpreter:
+A child from another release has its own package root and its own registry. Use
+the most specific selector that the child owns. When the child CLI can select a
+deployment by a stable identity, pass that identity:
+
+```bash
+# deployment_selector is the child CLI's deployment-identity option.
+# deployment_id is the identity from the parent's validated context.
+exec "$child_command" "$deployment_selector" "$deployment_id"
+```
+
+The child resolves the identity in its own registry. The parent does not need to
+know the child's install layout. The identity must be registered in the child
+installation. An unknown identity must fail before the first child effect.
+
+Use an absolute path only when the child CLI has no identity selector. A path is
+a location in one installation. Do not pass the parent's path. Resolve the path
+with the child's own interpreter:
 
 ```bash
 child_context=$(
@@ -70,9 +85,10 @@ exec "$child_command" --context "$child_context"
 
 The parent supplies a stable relative selector. The child release owns the base
 path. Check that the result is a readable file before the first child effect.
-Test each supported older release with its own packaged data. Do not use a
-synthetic path, and do not use the parent's path, because either test can pass
-option parsing while the real cross-release call fails.
+When the child CLI has an identity selector, test that selector first. Test each
+supported older release with its own packaged data. Do not use a synthetic path,
+and do not use the parent's path, because either test can pass option parsing
+while the real cross-release call fails.
 
 ### Suggested Approach
 
@@ -94,7 +110,8 @@ option parsing while the real cross-release call fails.
 | Keep an environment fallback for old callers | Read the variable when the argument is absent | The ambient value still changes behavior and remains a supported input | Remove the fallback. Give old rendered artifacts their baked behavior and make new artifacts use arguments |
 | Pass unquoted values | Interpolated the values directly into the command line | A space or shell metacharacter splits the argument or changes the command | Quote every positional value with the platform's shell-quoting routine |
 | Change the source but not the documentation | Updated the renderer only | The help text and task guide still promised the environment variables, so users kept the removed workflow | Update the command contract, help text, and guide in the same change |
-| Pass the parent's packaged context to an older child | Reused the absolute registry path from the rendering release | Each release registry accepts only its own paths, so the child refused the path | Resolve the child's data root with the child's interpreter and pass its own file |
+| Pass the parent's packaged context to an older child | Reused the absolute registry path from the rendering release | Each release registry accepts only its own paths, so the child refused the path | Prefer the child's identity selector. Otherwise resolve the child's data root with the child's interpreter and pass its own file |
+| Omit the selector and rely on an exported identity | Removed the explicit selector and expected the child CLI to read the exported deployment id | The CLI did not read the export; it used its default lane and selected the wrong deployment or none | Pass the identity as an explicit selector argument. An export is not an argument |
 | Test a cross-release child with a synthetic path | Supplied a temporary path that the peer had not packaged | The test proved option parsing but missed the real release-boundary failure | Test each supported peer with the file from that peer's own package |
 | Defer a missing child context to the child command | Passed the path without an existence check | The failure moved past the selector and lost the actionable release name | Refuse an empty or missing child context before the first probe |
 
@@ -119,6 +136,8 @@ script = (
   "behavior_test": "assert the payload receives the identifiers in the documented order",
   "compatibility": "older rendered artifacts keep their baked script",
   "cross_release_context": "resolve with the child package root and pass the child's own file",
+  "cross_release_identity": "pass the deployment identity; the child resolves it in its own registry",
+  "exported_identity": "an export is not a selector; the child CLI can use its default lane",
   "missing_child_context": "refuse before the first child effect"
 }
 ```
@@ -130,7 +149,8 @@ script = (
 - The environment-surface check passes with no rows for the retired names.
 - The focused tests pass.
 - Older running artifacts keep their previous behavior.
-- A cross-release child resolves its own packaged file, and a missing file stops before any child effect.
+- A cross-release child selects its deployment by identity in its own registry, or resolves its own packaged file when it has no identity selector.
+- A missing or unknown child identity stops before any child effect. An omitted selector does not fall back to the exported identity.
 
 ## Verified On
 
