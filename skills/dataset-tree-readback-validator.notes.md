@@ -59,6 +59,30 @@ fixing. Each gets a stable code, a count, and an `--allow` switch. Accepting a
 code keeps the check running and keeps the finding counted, so a change in
 its rate is still visible.
 
+A later audit found that one class of warning was based on a wrong assumption.
+The interval series is per streamed chunk, not per token. The validator now
+reports expected conditions as `INFO` and keeps `WARNING` for conditions that
+need action.
+
+## Interval series are per streamed chunk
+
+The first audit reported 1623 short interval-series warnings and 509
+cross-repetition interval-count warnings. These were not missing timing.
+
+All 3869 short-series warnings on the later tree came from one runtime. The
+other runtime emitted one token per streamed event and had none. In one run,
+521654 token events carried 523288 tokens. 668 events carried more than one
+token. The extra tokens were 1634. The interval array had 521653 entries. The
+difference equals the extra tokens.
+
+The saved stream events had one request-level creation second. They had no
+per-chunk arrival time. A per-token series could not be reconstructed without
+inventing data.
+
+The validator now accepts a shorter series and reports only a series longer
+than the token count. The final run reported 0 errors, 0 warnings, and 745
+informational findings.
+
 ## Non-vacuity check
 
 The proof used a copy of one group with three deliberate edits:

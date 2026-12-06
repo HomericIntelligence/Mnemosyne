@@ -1,9 +1,9 @@
 ---
 name: pytest-async-mock-isolation-patterns
-description: "Diagnose async pytest hangs and cross-test contamination. Use when event loops block, sleep mocks cause retries or OOM, module singletons leak, reload invalidates object patches, FastAPI dependencies ignore name patches, async HTTP faults need state, or executor workers outlive a test."
+description: "Diagnose async pytest hangs and cross-test contamination. Use when event loops block, sleep mocks cause retries or OOM, module singletons leak, reload invalidates object patches, FastAPI dependencies ignore name patches, async HTTP faults need state, executor workers outlive a test, or a submit patch blocks the event loop instead of a worker."
 category: testing
-date: 2026-06-07
-version: "2.0.0"
+date: 2026-12-04
+version: "2.1.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: verified-ci
@@ -17,6 +17,7 @@ tags:
   - importlib-reload
   - fastapi
   - threadpool
+  - blocked-worker
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/pytest-async-mock-isolation-patterns.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -45,6 +46,7 @@ The byte-complete superseded version is in
 - Async HTTP tests need ordered 500/503/timeout/recovery behavior.
 - A test reaches an optional CLI or subprocess unavailable in CI.
 - A `ThreadPoolExecutor` worker continues after the test and mutates the next test's state.
+- A `submit` patch blocks the event loop instead of occupying the worker under test.
 - Empty input activates a discovery branch that performs a real external call.
 
 ## Verified Workflow
@@ -119,6 +121,35 @@ with patch("package.retry.wait_before_retry", return_value=None) as wait:
 
 Patching `time.sleep` globally can accelerate an unbounded retry loop until OOM. If direct sleep
 must be patched, patch the symbol as imported by the unit and assert exact delays and call count.
+
+### Gate the submitted worker, not `ThreadPoolExecutor.submit`
+
+```python
+real_refresh = KeyCache.refresh_admission
+blocked = threading.Event()
+
+def gated_refresh(self, expected):
+    if not block:
+        return real_refresh(self, expected)
+    active.set()
+    try:
+        release.wait(timeout=30)
+    finally:
+        active.clear()
+    raise OSError("auth read failed")
+
+monkeypatch.setattr(KeyCache, "refresh_admission", gated_refresh)
+...
+block = True  # no await between this flag and the request
+assert active.wait(timeout=15)
+response = client.get("/path")
+```
+
+A replacement for `ThreadPoolExecutor.submit` runs in the caller's thread. In an async test that is
+the event loop, so a blocking replacement freezes the loop and never occupies a pool worker. Gate
+the function the executor runs instead: the real submit still happens, the real worker blocks, and
+the test measures the condition it names. Keep the gate open during lifespan startup, arm it
+without an intervening await, assert the worker is active, and release it in `finally`.
 
 ### Reset singleton state on both sides
 
@@ -226,6 +257,7 @@ Assert both the injected command and the client-observed consequence.
 | 6 | Test only non-empty discovery input | Conditional real-call path remains hidden | Test empty input and patch all activated branches |
 | 7 | Record a chaos command without side effects | Test proves invocation, not behavior | Simulate the externally observable fault |
 | 8 | Run only the changed test module | Cross-test contamination stays invisible | Run the full suite in CI order |
+| 9 | Patch `ThreadPoolExecutor.submit` to block | Replacement waits in the caller thread; the event loop freezes and no worker starts | Gate the function the worker runs |
 
 ## Results & Parameters
 
@@ -235,6 +267,8 @@ Assert both the injected command and the client-observed consequence.
   captured callables.
 - Exercise the input values and options that activate conditional external-call branches.
 - Full-suite order is the acceptance test for cross-test isolation.
+- A blocked-worker case ran in 5.5 s after gating the worker function; the submit-blocked attempt
+  took 31.3 s and never occupied the worker.
 
 Copy-ready baseline; adjust version ranges to the repository's supported runtime:
 
