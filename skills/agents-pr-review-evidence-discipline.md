@@ -1,13 +1,13 @@
 ---
 name: agents-pr-review-evidence-discipline
 license: BSD-3-Clause
-description: "Use PR-head evidence for rename reviews, classify the evidence face when a node fails locally but is green in CI, and avoid unnecessary follow-up commits. prove every added fix or regression test with a before/after result."
+description: "Use PR-head evidence for rename reviews, reproduce a review finding before remediation, classify the evidence face when a node fails locally but is green in CI, avoid unnecessary follow-up commits, and prove every added fix or regression test with a before/after result."
 category: tooling
 date: 2026-07-11
-version: "1.3.0"
+version: "1.4.0"
 user-invocable: false
 verification: verified-local
-tags: [pr-review, evidence-tagging, branch-vs-tip, dry-thrash, auto-merge, code-review, adr-014, verified-local, verified-ci, chore-rename, remedy-proof, mutation-check, regression-test]
+tags: [pr-review, evidence-tagging, branch-vs-tip, dry-thrash, auto-merge, code-review, adr-014, verified-local, verified-ci, chore-rename, remedy-proof, mutation-check, regression-test, review-finding-reproduction, false-positive]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/agents-pr-review-evidence-discipline.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -19,8 +19,8 @@ history-cleanup-date: "2026-09-20"
 | Field | Value |
 |-------|-------|
 | **Date** | 2026-07-11 |
-| **Objective** | Codify the four rules learned during the HomericIntelligence rename-sweep (ADR-015 + ADR-016) review cycle, so future agents don't repeat the same overclaim / false-positive patterns. |
-| **Outcome** | Four rules published, plus a fifth rule for the local-red / CI-green evidence face. Apply on every chore/rename PR review. |
+| **Objective** | Codify the review-evidence rules learned during the HomericIntelligence rename-sweep (ADR-015 + ADR-016) review cycle, so future agents don't repeat the same overclaim / false-positive patterns. |
+| **Outcome** | Seven rules: PR-head evidence, evidence tagging, dry-thrash avoidance, remedy proof, auto-merge isolation, environment-face separation, and review-finding reproduction. Apply on every PR review where a verdict or remediation depends on evidence. |
 | **Verification** | verified-local (file-only; no CI observation on the rules themselves) |
 | **History** | [changelog](https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/agents-pr-review-evidence-discipline.history) |
 
@@ -34,6 +34,8 @@ history-cleanup-date: "2026-09-20"
 - A test passes in CI but fails in your checkout, and you are about to report it as
   a defect.
 - Deciding whether an added regression test proves the behavior it names.
+- A review comment asserts a contradiction, a count mismatch, or a failing command,
+  and you are about to change the artifact to satisfy it.
 
 ## Verified Workflow
 
@@ -54,6 +56,11 @@ echo "verified-ci"     # only after `gh pr checks` shows green
 
 # 4. Auto-merge is per-PR
 gh pr merge <PR> --auto --rebase   # gates independently per PR
+
+# 5. Reproduce a review finding before you change the artifact
+git rev-parse HEAD
+<exact command from the review>
+# If the claim is false, reply with the command and output; do not edit.
 ```
 
 ### Detailed Steps
@@ -90,7 +97,15 @@ uv run --locked pytest <test file> -q
 
 5. **Auto-Merge Isolation.** `--auto --rebase` is per-PR; one PR's gate state does not transfer. Each PR must be evaluated independently against its own `gh pr checks` output.
 
-5. **Separate an environment face from a code defect before you report.** A test that
+**Concrete example from this session:** Eleven sub-repo PRs were reviewed independently. One PR's gate state (e.g. Agamemnon#444 green) does NOT transfer to another (e.g. Charybdis#274 may be red). Each PR's `--auto --rebase` arming is per-PR:
+
+```bash
+gh pr merge 275 --auto --rebase --repo HomericIntelligence/Charybdis
+gh pr merge 444 --auto --rebase --repo HomericIntelligence/Agamemnon
+# These operate on independent gate state; arming one does not affect the other.
+```
+
+6. **Separate an environment face from a code defect before you report.** A test that
    passes in CI and fails in your checkout is an environment claim until you hold
    evidence of a defect. Find the ambient value the gate reads, set it to a neutral
    value, and run the same node again in the same command block:
@@ -108,13 +123,9 @@ uv run --locked pytest <test file> -q
    environment or the fixture, not the check. When CI is green at the same commit and
    your checkout is red, treat CI as the higher evidence face and explain the gap.
 
-**Concrete example from this session:** Eleven sub-repo PRs were reviewed independently. One PR's gate state (e.g. Agamemnon#444 green) does NOT transfer to another (e.g. Charybdis#274 may be red). Each PR's `--auto --rebase` arming is per-PR:
+7. **Review-finding reproduction.** A review comment is a hypothesis, not proof. Before you change an artifact, run the command or check that the finding cites on the reviewed head. Record the exact command, the reviewed commit, and the output. If the claim is false, reply with that evidence, resolve the thread, and keep the artifact unchanged. If the claim is true, make the smallest fix. Show the failing result before the fix and the passing result after it. Do not edit a correct artifact to make a false finding disappear.
 
-```bash
-gh pr merge 275 --auto --rebase --repo HomericIntelligence/Charybdis
-gh pr merge 444 --auto --rebase --repo HomericIntelligence/Agamemnon
-# These operate on independent gate state; arming one does not affect the other.
-```
+**Concrete example from this session:** a reviewer reported that two rows gave different test counts for the same commit. The exact test command on the reviewed head returned the count already in the document. The response cited the command and the output. The document did not change.
 
 ## Failed Attempts
 
@@ -125,6 +136,7 @@ gh pr merge 444 --auto --rebase --repo HomericIntelligence/Agamemnon
 | 3 | Pushed follow-up cosmetic commits to a clean chore branch | Triggered merge conflict with operator's working copy | If the PR is clean, report the verdict without a noise commit; continue remaining requested work |
 | 4 | Reported a node as red on the default branch because it failed in a local checkout | CI was green at the same commit. The host umask was `0002`, so the fixture file was group-writable (`0o664`) and a correct `0o022` identity gate refused it. The closure note attributed the failure to the temporary-directory path, but the node also failed under a root-owned sticky directory | Test one ambient variable at a time. Run the same node under a neutral value. When that flips the result, the check is right and the environment is the cause |
 | 5 | Accepted a passing test as proof of a regression guard | The test passed before and after the change, so it proved nothing | Run the new test at the base commit and at the head; report a fix only with both results |
+| 6 | Edited an artifact to satisfy a reviewer's count-mismatch claim without running the cited command | The exact command returned the count already recorded, so the edit would have made the record wrong | Reproduce the finding on the reviewed head first. Answer a false finding with the command and output; keep the artifact unchanged |
 
 ## Results & Parameters
 
@@ -138,6 +150,7 @@ gh pr merge 444 --auto --rebase --repo HomericIntelligence/Agamemnon
 | Strictly cosmetic `chore/*` PR | Post clean verdict, no follow-up commit | `verified-local` |
 | Node red locally, green at the same commit in CI | Report the ambient variable and value; re-run under a neutral value | `verified-local` (state that CI is green) |
 | PR with a defect that needs a fix or a new guard test | Push the smallest correct commit, run the new test at the base and at the head | `GO after this fix` plus both run results |
+| Review finding asserts a contradiction, count mismatch, or failing command | Run the cited check on the reviewed head. If false, reply with the command and output and keep the artifact unchanged; if true, fix and show before/after | `verified-local` or `verified-ci` as observed |
 
 ### Naming
 
@@ -152,3 +165,4 @@ gh pr merge 444 --auto --rebase --repo HomericIntelligence/Agamemnon
 | HomericIntelligence/Charybdis | PR #274 follow-up at CMakeLists.txt:27 | Residual `projectcharybdis` literal post-rename |
 | HomericIntelligence/Agamemnon | PR #444 retraction | Prior NO-GO was based on default-branch tip, not chore branch |
 | HomericIntelligence/* | 12-PR rename sweep | Cross-repo evidence tagging audit |
+| A private repository | A review comment claimed a count mismatch at the reviewed head | The exact command returned the count already recorded; the reply cited it and the artifact stayed unchanged. |

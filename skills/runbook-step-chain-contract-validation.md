@@ -1,13 +1,13 @@
 ---
 name: runbook-step-chain-contract-validation
 license: BSD-3-Clause
-description: "Validate a hand-authored sequence of deploy or cutover step scripts as one ordered chain, not step by step. Use when (1) an executor with stop-on-first-failure runs a numbered runbook and each run exposes one new failure that an artifact or contract of a previous step causes (a clean-tree preflight rejects a helper file the pipeline itself wrote, a sourced environment-file path is expanded as an interpreter directory, an idempotency marker is written and read in different line formats), (2) an idempotent rerun branch can skip the verification that a later fix changed, or (3) every step needs one cheap proof shared by its apply branch and its already-done branch, or (4) the first run of the chain is the live run because no rehearsal lane or rehearsal time exists (check flags, option positions, and launch targets statically), or (5) a step stops a running component and then starts its replacement (prove the replacement can start before the stop)."
+description: "Validate a hand-authored sequence of deploy or cutover step scripts as one ordered chain, not step by step. Use when (1) an executor with stop-on-first-failure runs a numbered runbook and each run exposes one new failure that an artifact or contract of a previous step causes (a clean-tree preflight rejects a helper file the pipeline itself wrote, a sourced environment-file path is expanded as an interpreter directory, an idempotency marker is written and read in different line formats), (2) an idempotent rerun branch can skip the verification that a later fix changed, (3) every step needs one cheap proof shared by its apply branch and its already-done branch, (4) the first run of the chain is the live run because no rehearsal lane or rehearsal time exists (check flags, option positions, and launch targets statically), (5) a step stops a running component and then starts its replacement (prove the replacement can start before the stop), or (6) a rollback drill reuses a bound manifest or must prove a specific release mismatch (prove scenario eligibility and input validity through the deployed read path)."
 category: debugging
 date: 2026-10-29
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 verification: verified-live
-tags: [runbook, deployment, static-contract-check, stop-then-start, no-rehearsal, cutover, step-scripts, chain-rehearsal, executor-loop, idempotency, marker-contract, path-role-naming, preflight-gate]
+tags: [runbook, deployment, static-contract-check, stop-then-start, no-rehearsal, cutover, rollback, saved-manifest, scenario-identity, canonical-path, step-scripts, chain-rehearsal, executor-loop, idempotency, marker-contract, path-role-naming, preflight-gate]
 ---
 
 # Validate a Deploy Runbook as One Ordered Chain, Not Step by Step
@@ -18,7 +18,7 @@ tags: [runbook, deployment, static-contract-check, stop-then-start, no-rehearsal
 | ------- | ------- |
 | **Date** | 2026-10-29 |
 | **Objective** | Make a numbered sequence of deploy/cutover step scripts executable end to end the first time an executor runs the chain. |
-| **Outcome** | Successful — a full-chain rehearsal with a fresh-context executor (stop on first failure, ask before any script edit) surfaced three cross-step contract bugs that per-step review could not see. One bug appeared per run, with precise evidence. After each fix the chain restarted from the interrupted step. The operator-free segment of the cutover ran green. |
+| **Outcome** | Successful — a full-chain rehearsal with a fresh-context executor (stop on first failure, ask before any script edit) surfaced three cross-step contract bugs that per-step review could not see. One bug appeared per run, with precise evidence. After each fix the chain restarted from the interrupted step. The operator-free segment of the cutover ran green. A later rollback drill stopped before mutation when read-only validation showed that its bound input was unreadable and its identities did not form the intended mismatch. |
 
 Cross-step contract bugs live between steps: step N fails on something step
 N-1 produced. Each step passes isolated review, syntax checks, and dry runs.
@@ -49,6 +49,10 @@ Use this skill when one of these conditions applies:
   guess until a real run proves it.
 - A step stops a running component (a daemon, a service, an allocation) and
   then starts its replacement in the same step.
+- A rollback or restore drill selects an earlier run and its saved manifest as
+  input.
+- A drill intends to prove behavior for a particular release or manifest
+  mismatch.
 
 Do not use this skill for queue-based worker pipelines (a separate skill owns
 worker result contracts) or for trust-boundary checkout admission gates (the
@@ -155,7 +159,26 @@ DEPLOY_VENV_DIR="$CHECKOUT/.venv"            # a directory: holds bin/
      path. A clean environment (a scheduler step, a service shell) has a
      different search path from the author's shell.
 
-8. **A stop-then-start step proves the replacement can start before it stops
+8. **For a rollback drill, prove the scenario and the exact saved input before
+   the first mutation.** Bind the candidate manifest to the run by the required
+   digest. Compare the active, candidate, and saved identities with the relation
+   that the drill claims to exercise. Saved material and a completed cutover do
+   not prove a release mismatch: the three identities can be equal. Select a
+   different real run or revise the drill when the relation is absent. Do not
+   edit a digest-bound manifest to manufacture the relation.
+   Then load each exact manifest that later status, plan, activation, or restart
+   commands will consume through the deployed read-only path of its consumer. A
+   weaker reader is not a substitute for the guard that execution uses. A
+   matching digest proves byte identity, not that the current reader accepts the
+   content. Saved fields can become invalid when the filesystem changes after
+   capture; for example, a recorded directory can become a symbolic link that a
+   canonical-path guard refuses. Existence and executable-bit checks do not cover
+   that reader contract. A read-only refusal
+   blocks confirmation, activation, stop, and start. Do not bypass the guard,
+   relax path validation, or substitute a different manifest. Record the failure
+   as a blocked drill and capture the unchanged live state.
+
+9. **A stop-then-start step proves the replacement can start before it stops
    anything.** Before the stop, check that the replacement launch target
    exists and is executable, and that its configuration file is readable.
    Refuse before any change when a check fails, and name the correct input.
@@ -175,6 +198,7 @@ DEPLOY_VENV_DIR="$CHECKOUT/.venv"            # a directory: holds bin/
 | Bare whole-line marker grep after a format edit | The writer was changed to stamp `KEY <revision>` for provenance; the reader still grepped the bare revision | Every rerun took the re-apply branch and failed on the by-design-dirty tree | Writer and reader share one exact line contract; test the pair against a real marker after edits |
 | Step flags written from a reading of the code, never run | A runbook wrapper was written for a live release with no rehearsal, and each flag came from the author's reading of the step scripts | Four defects stopped the live run: a bare tool name that a clean scheduler step could not find, a launcher target that did not exist, a prior-object option that made the command derive the old target, and an option placed before the sub-command that the command ignored | Check each flag, option position, and path statically against the real usage text and signature before the first live step |
 | Pass a tree root where the launcher needs the tool directory | A start-and-replace step was given the root of a staged tree. The tool wrote a launcher that executes `<root>/bin/tool`, but the tool lives in `<root>/.venv/bin` | The tool stopped the live daemon first, then the launcher failed at once. No replacement process was created, and the control function stayed down about seven minutes while the data path kept serving | Test the exact exec target before the stop. Keep the previous-version start command ready |
+| Treat saved material and a digest match as rollback-drill readiness | A drill selected a real completed run, matched its candidate manifest digest, and verified the saved executable. The planned scenario was a release mismatch | Active, candidate, and saved identities were equal. The deployed reader also refused a recorded artifact path because later filesystem drift made it fail canonical-path validation. The read-only plan never reached its guard decision | Compare scenario identities and load the exact saved input through the deployed read path. Stop before mutation on either failure |
 | Relax the clean-tree preflight to ignore untracked files | Suppressing untracked output made the pipeline's own helper file stop blocking the step | The same flag also hides arbitrary ambient executables and configuration from every later consumer of the checkout | Keep the untracked-files=all gate for trust boundaries; move or ignore the helper instead (see the clean-checkout skill) |
 
 ## Results & Parameters
@@ -185,6 +209,9 @@ DEPLOY_VENV_DIR="$CHECKOUT/.venv"            # a directory: holds bin/
 - The whole loop ran read-only relative to production: buy this safety by
   rehearsing only the steps that cannot mutate live state, and hold every
   operator-bound step behind a separate readiness gate.
+- Rollback-drill readiness includes the candidate digest, the intended identity
+  relation, and a successful read-only load of the exact saved input. A failed
+  identity or load check yields a blocked result and no mutation receipt.
 - Observed cost of skipping the static check on a live run with no rehearsal:
   four defects, one rerun each. Three stopped a step before any change. The
   fourth stopped a running daemon and left no replacement, so the control
@@ -198,3 +225,5 @@ DEPLOY_VENV_DIR="$CHECKOUT/.venv"            # a directory: holds bin/
 - [automation-clean-checkout-intermediate-artifacts](automation-clean-checkout-intermediate-artifacts.md) — the canonical untracked-files rule for checkout gates; this skill defers to it for every preflight fix.
 - [ci-release-guard-crlf-marker-matching](ci-release-guard-crlf-marker-matching.md) — the sibling marker-contract rule for text read back through external stores (CR normalization); this skill covers locally written markers whose format was edited on one side.
 - [deployed-version-runbook-goal-feasibility](deployed-version-runbook-goal-feasibility.md) — the complementary check that the runbook's terminal goal is reachable on the deployed version at all.
+- [content-addressed-bundle-preserve-bound-manifest](content-addressed-bundle-preserve-bound-manifest.md) — keep a manifest bound by an earlier receipt byte-identical; this entry covers the separate readiness checks for a drill that consumes such a manifest.
+- [image-launcher-absolute-path-preflight](image-launcher-absolute-path-preflight.md) — identity does not prove the required content or path; this entry covers a saved manifest and the release identities that select a drill scenario.

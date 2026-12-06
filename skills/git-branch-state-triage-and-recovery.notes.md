@@ -21,6 +21,7 @@ Supporting cases for
 | Tracking-ref tip read after a refspec-only fetch | Anonymized coordinated multi-lane delivery session | verified-local | The fetch updated `FETCH_HEAD` only; the tip statement was stale by dozens of merges until an unqualified fetch and the forge branch API rebound it |
 | Closed PR replacement after head-fork deletion | Anonymized internal session | verified-local | Owner deleted the head fork; both PRs auto-closed and `gh pr reopen` returned `GraphQL: Could not open the pull request (reopenPullRequest)` even after a same-named fork was re-created, because the PRs' head binding pointed at the deleted repository identity. Recovered each head from the surviving local clone, verified tips matched the recorded `headRefOid` values, pushed to the new fork, and opened replacement PRs linking the closed ones as superseded |
 | Bulk local-only branch inventory cleanup | Anonymized single-maintainer automation repository | verified-local | 137 local branches reduced to 85. 52 retired: 16 by `git branch -d` where ancestry held, 36 by backup ref plus `git branch -D`. 30 merged branches stayed undeletable because worktrees held them. 52 branches with no PR and 2 with open PRs were kept |
+| Owner-mandated bulk retirement of tidy leftovers | Anonymized single-maintainer repository; delegated branch tidy with per-branch rebase failures, user-directed cleanup directive | verified-local | 222 of 439 branches deleted (217 remain). Keep set: 216 worktree-attached branches, trunk branches, and 8 open-PR heads. Zero deletion errors. Deleted-branch→SHA map written before the delete; restore path `git branch <branch> <sha>` |
 
 ## Detailed Verification
 
@@ -85,11 +86,37 @@ ref plus `git branch -D` for the committed groups, giving 51 recoverable refs. A
 branch refused deletion by name and path, which kept 30 branches that the classification had
 marked removable; freeing them would have required a worktree operation outside the requested
 scope. Between two invocations, a parallel session created a new branch, staged workflow edits, and
-fast-forwarded trunk, so the approved list was recomputed against fresh trunk before execution
-rather than reused.
+The deletion changed the count invariant: the owner-mandated double-check after a delegated
+branch tidy ended with a residual set the delegation could not rebase. The session computed the
+keep set once, as set operations over three enumerations, rather than per-branch pull-request
+triage:
+
+1. Trunk and protected names (`main`, a release-trunk branch).
+2. Worktree-held branches from `git worktree list --porcelain` (each `branch` line is a full
+   ref, so the `refs/heads/` prefix was stripped first).
+3. Open-pull-request heads from `gh pr list --json headRefName`.
+
+The residual set was the difference between the full branch inventory and the keep set. Every
+deleted branch fell in no keep class: no worktree held it, no open pull request named it as a
+head, and it held no trunk role. Because the deletion used `git branch --delete --force`, the
+recovery binding is the `<branch> <sha>` map written to durable storage before execution. The
+deletion ran as one operation and every branch line printed a success marker; the after-state
+enumeration confirmed that exactly the keep classes remained. Two tooling constraints surfaced
+during verification: on macOS BSD userland `xargs -a` and GNU-only `grep -P` are unavailable, so
+candidate lists were validated by diffing set enumerations instead of single-shot extraction.
+
+The numeric record that reproduces the troughing invariant: 439 branches before, 222 deletions,
+217 branches after, with zero retention errors from the set arithmetic.
 
 ## Provenance
 
+- Delivery branch: `skill/branch-retirement-tidy-leftovers`
+- Delivery base: `c5f230c50dd29bda0d3f11b8cbe6714f0b50d54c` (default branch revision, verified write mode)
+- Old/new version: `2.9.0` → `2.10.0`
+- Superseded main SHA-256 (v2.9.0):
+  `0aa2e028faa2d9a8a85e59efa9e31a5a7d67fe8271b5d908fac5de68b1c3852b`
+- Superseded notes SHA-256 (v2.9.0):
+  `0f0164f421ab2f86d3a8f16b5d56ca1a927685dab4eabf375f5fa000cd4b0e6f`
 - Old/new version: `2.6.0` → `2.7.0`
 - Amendment base: `d33ae7500bbfe9fe029b606420bcdd1708692fb3`
 - Amendment base: `7558d40d2c5c2d286e09eedd75de310ed79e4bb8`
