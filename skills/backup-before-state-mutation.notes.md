@@ -84,3 +84,39 @@ and proof directories, a merged worktree, old job folders) were deleted; the
 unconfirmed originals (about 8 GB) were kept and the user was asked for the
 real copy location. The home directory fell from about 230 GB to 68 GB.
 The large delete ran as a background job with a log file and an end marker.
+
+## Duplicate cache copy evidence
+
+A space cleanup found one canonical dataset cache and several per-run copies under a temporary root. The copies had the same data file size and the same index digest. Each copy had a different inode and a link count of 1. No process used the copies as a current directory, open file, or memory map. No scheduler job referenced them. No file in the copies had changed in the previous two hours. Five copies were deleted. The canonical cache remained. One large duplicate from an earlier report was already gone when checked. Recheck each target before deletion.
+
+The first age gate used `find -mtime +1`, but its log said "modified within 24 hours". Entries that were 43 to 47 hours old were skipped because `-mtime +1` means older than 48 hours. The gate changed to `-mtime +0` for more than 24 hours. A later pass removed the remaining verified copies.
+
+Limit: this evidence covers rebuildable cache copies. Do not use it to delete the only copy of unique data. Verify the canonical copy before deletion, and keep any active or recent copy.
+
+## Canonical store migration with a lagging pin
+
+A shared artifact store for a serving platform was moving to a new root. The
+deployment store configuration named the new root as the canonical model store.
+Consumer manifests for the existing artifacts still pinned the legacy root for
+compatibility, so both roots were active.
+
+- The new copy and the legacy copy had equal manifest identity: the same
+  upstream source repository and revision, the same content identifier, the
+  same file count (92), and the same total size.
+- The new copy had no current consumer bindings. The legacy copy had earlier
+  bindings and was the live pin.
+- The initial analysis called the new copy redundant because the legacy copy
+  was still present and byte-identical. The user corrected that conclusion: the
+  new root is the intended main store, so the consumer pin is the stale part.
+- The correct next step was a tracked consumer-pin change. Neither copy was
+  deleted. Removal of the legacy copy belongs to a later change after the pin
+  moves and verification passes.
+
+A third artifact at a consumer-pinned path contained a small placeholder
+payload and a synthetic manifest. Size-based triage would call it junk. The
+shipped consumer manifest pinned the path, so the artifact was kept and the
+content gap was reported.
+
+Limit: one store tree was not readable by the agent identity (permission
+denied), so no delete decision used an unverified comparison. A duplicate
+verification needs read access to both copies.

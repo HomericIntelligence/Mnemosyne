@@ -61,3 +61,51 @@ Recovery path that worked:
   calls, and `state.output` for results. Truncating each field at ~500
   characters kept single-row output navigable while preserving the decision
   content.
+
+## Source event (2026-11)
+
+A long-running session switched models, streamed a turn, and then reverted it
+before persistence. The message store had model-switch rows at both bounds and
+zero message or part rows in between. The service log recorded two
+`session.revert.stage` events and a `session.revert.commit`; neither removed
+message id had a row in `session_message` or `session_part`.
+
+The only copy of the output was a later user paste in a new session. The
+extraction kept the quoted region verbatim, recorded char and byte counts and
+a SHA-256, and labeled it `recovered`. The paste began mid-word, so the first
+character was missing; the notes preserved that limit instead of repairing it.
+
+Three related limits were material:
+
+- The user report named a model identifier that differed from the stored
+  identifier. Both were recorded with their sources; neither was normalized.
+- Recent assistant rows had `content: []`. The reasoning, text, and tool data
+  were in `session_part`. A combined export of both tables was necessary.
+- A whole-record scan for template-control markers matched the user paste and
+  the report text. The assistant-only scan was the useful detector.
+
+Verification used the live store read-only, the service log, and a hash check
+of the recovered copy. The store and the source session were not modified.
+
+## Source event (2026-12)
+
+A durable corruption investigation joined persisted assistant messages with
+their parts because the parent assistant rows had empty `content` arrays. The
+review retained message and part identity, part ordinal and type, UTC time, and
+available generation identity. Each finding pointed to a marker in the exact
+text payload rather than to a combined message string.
+
+One assistant message exposed the channel distinction directly: its visible
+text acknowledged the earlier stray output and stayed clean, while its
+reasoning quoted that earlier corrupt text. A role-only scan or a concatenated
+text-plus-reasoning scan would have labeled the clean visible text as another
+independent corruption event. The validated finding set used visible assistant
+text as positives, linked the reasoning quotation to its original part as
+context, and retained clean visible text and non-text channel hits as controls.
+
+Verification rejoined every finding to the source message and part, recomputed
+the marker's zero-based character offset, and repeated the offset check against
+the exported JSONL payload. Text, reasoning, and tool payloads remained separate
+in the export. A repeated deterministic export produced byte-identical content.
+The live store stayed read-only. Repository, issue, model, user, session, and
+storage identifiers are intentionally omitted from these notes.

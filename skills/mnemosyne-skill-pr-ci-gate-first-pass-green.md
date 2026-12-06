@@ -1,14 +1,16 @@
 ---
 name: mnemosyne-skill-pr-ci-gate-first-pass-green
 license: BSD-3-Clause
-description: "Prepare Mnemosyne skill changes for existing validation and Markdown checks. Use for required sections, table pipes, overlapping amendments, and pre-existing corpus failures."
+description: "Prepare Mnemosyne skill changes for existing validation and Markdown checks. Use for required sections, table pipes, overlapping amendments, pre-existing corpus failures, the 30,000-byte main-file limit, and the CI privacy gate."
 category: tooling
-date: 2026-06-13
-version: "1.2.1"
+date: 2026-12-04
+version: "1.3.0"
 user-invocable: false
 verification: verified-ci
 tags:
   - ci-cd
+  - skill-size-budget
+  - privacy-gate
   - markdownlint
   - skills
   - mnemosyne
@@ -22,10 +24,10 @@ history-cleanup-date: "2026-09-20"
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-06-13 |
-| **Objective** | Author a Mnemosyne `/learn` skill PR (`skills/*.md` plus optional notes) that passes the required CI gate on the FIRST push, instead of discovering a red `markdownlint` or `validate` check after the PR is open |
+| **Date** | 2026-12-04 |
+| **Objective** | Author a Mnemosyne `/learn` skill PR (`skills/*.md` plus optional notes) that passes the required CI gate on the FIRST push, instead of discovering a red `markdownlint`, `validate`, or privacy step after the PR is open |
 | **Required gate** | Observed 2026-10-30: the active ruleset `homeric-main-baseline` on `main` requires one context, `required-checks-gate`; its required pipeline runs the `validate` job (ruff + `python3 scripts/validate_plugins.py` over the WHOLE `skills/` dir + mypy + pytest) and the `markdownlint` job (markdownlint-cli2 with `.markdownlint.yaml`), both SUCCESS on PR #3628. At capture time the required contexts were literally `["validate","markdownlint"]` |
-| **Outcome** | A four-step local validation order (section self-check, markdownlint-cli2, validate\_plugins.py, pre-commit) plus an open-PR amend-lock that prevents the mutually-DIRTY duplicate-PR cluster seen across 117 open Mnemosyne skill PRs |
+| **Outcome** | A four-step local validation order (section self-check, markdownlint-cli2, validate\_plugins.py, pre-commit) extended by v1.3.0 with the CI privacy step and the 30,000-byte main-file measurement, plus an open-PR amend-lock that prevents the mutually-DIRTY duplicate-PR cluster seen across 117 open Mnemosyne skill PRs |
 | **Verification** | verified-ci — local markdownlint + `validate_plugins.py` + the section self-check pass on this file. The carrier ProjectHephaestus PR #1323 merged 2026-06-14 with its gate green, and Mnemosyne PR #3628 (merged 2026-10-29) ran the four-step local order below and passed the required gate on the first push |
 | **Verified On** | ProjectHephaestus PR #1323 (origin carrier; merged green 2026-06-14) and Mnemosyne PR #3628 (a consumer `/learn` skill PR that ran this four-step order and merged green 2026-10-29). The dedup query reproduced the duplicate-PR cluster, and the section self-check flagged the exact 4 missing sections in PR #2417's real file |
 
@@ -39,6 +41,8 @@ history-cleanup-date: "2026-09-20"
 - A full-suite `pytest` run before your first commit fails `tests/test_writing_policy.py::test_active_guidance_inventory_is_closed` with the set difference listing exactly your new skill files, and you need to tell this not-yet-committed artifact apart from breakage.
 - `scripts/check-symlinks.sh` flags interpreter symlinks under an untracked `.venv/` that a package runner (for example `uv run`) created in the worktree.
 - You are about to label a skill `verified-ci` and want to confirm the gate is actually observed green first.
+- You are amending a MAIN skill file and need to know whether it may approach or cross the 30,000-byte guideline, and what to remove to stay under it.
+- You ran the validators locally and did not run `scripts/check_pii.py` even though CI does.
 
 ## Verified Workflow
 
@@ -75,6 +79,15 @@ LOCAL VALIDATION ORDER (run all four from the worktree root BEFORE committing):
   3) PRE-COMMIT — only your file:
        pre-commit run --files skills/<name>.md
 
+  4) PRIVACY GATE — CI runs it; a local miss reddens the PR:
+       python3 scripts/check_pii.py
+
+SIZE BUDGET (an amended MAIN file must be <= 30,000 bytes):
+     wc -c skills/<name>.md
+   Count BYTES, not characters: a pretty apostrophe costs 3 bytes.
+   Notes files are not limited. Over budget: delete redundant prose, never a
+   rule, threshold, decision branch, or example.
+
 AMEND-LOCK (run BEFORE forking origin/main, to avoid the DIRTY duplicate cluster):
    gh pr list --repo HomericIntelligence/Mnemosyne --state open \
      --search "<name> in:title" --json number,headRefName,title
@@ -94,7 +107,9 @@ VERIFIED-CI HONESTY:
 5. **pre-commit (step 3).** `pre-commit run --files skills/<name>.md`.
 6. **Full-suite pytest ordering (new-file runs).** `tests/test_writing_policy.py::test_active_guidance_inventory_is_closed` discovers active skills from the FILESYSTEM but closes the inventory over `git ls-files`. A new, not-yet-committed skill file appears in the discovery set only, so the test fails with the difference listing exactly your new files. This is a third attribution class — a commit-ordering artifact, neither pre-existing breakage nor a regression. Run steps 0–3 before committing; run the full `pytest` suite again AFTER committing the new files, when it passes. Steps 0–3 are state-independent and stay green pre-commit.
 7. **Symlink check sees environment artifacts.** `scripts/check-symlinks.sh` walks the whole tree, including untracked directories, and reports "symlink escapes repo" for interpreter links under a `.venv/` that `uv run` created. Classify these as environment artifacts: remove the runner-created environment directory before the check (or expect the report); they are not a repository defect and CI does not see them.
-8. **verified-ci honesty.** Only after the PR's required gate (`validate` + `markdownlint`) is observed green via `gh pr view <PR> --json mergeStateStatus,statusCheckRollup` may you label the skill `verified-ci`. Local green is `verified-local`.
+8. **Main-file byte budget.** `wc -c skills/<name>.md` before you commit. The resolved main-skill limit is 30,000 BYTES for a new or changed retrievable main file; notes files are not limited. A file that already sits near the limit leaves no room for an addition, so the addition must be paid for by deleting pre-existing prose that restates what a table or example already says. Delete redundancy, never a rule, threshold, decision branch, parameter, or example case. Count bytes, not characters: one typographic quote is 3 bytes. Exceeding the guideline is an editorial note in the delivery; splitting one retrieval intent to pass a byte count is not an option.
+9. **The privacy gate runs in CI.** `scripts/check_pii.py` is a step of the required pipeline, so a clean local `validate` + `markdownlint` run is not the whole gate. Run it before the first push and treat a hit as a blocking finding, not noise.
+10. **verified-ci honesty.** Only after the PR's required gate (`validate` + `markdownlint`) is observed green via `gh pr view <PR> --json mergeStateStatus,statusCheckRollup` may you label the skill `verified-ci`. Local green is `verified-local`.
 
 ## Failed Attempts
 
@@ -107,6 +122,8 @@ VERIFIED-CI HONESTY:
 | Blamed validate errors on my own change | Saw red `validate` and assumed my new file broke it | The errors were in files I never touched — a single broken file already on main reddens EVERY PR's whole-dir `validate` | When validate errors point at untouched files, it is pre-existing main breakage; surface a separate fix PR and do not misattribute |
 | Ran full-suite pytest with new files uncommitted | Ran `pytest tests/` in a new-skill worktree before the first commit (per "run all four BEFORE committing") | `test_active_guidance_inventory_is_closed` failed; the set difference listed exactly the new skill files. Filesystem discovery counts them, the `git ls-files` closure does not | The inventory-closure failure on a pre-commit new-file run is a commit-ordering artifact: commit the new files and re-run the suite; it passes. Do not misclassify it as pre-existing breakage or a regression |
 | Ran the symlink check with a runner-created `.venv` | Ran `scripts/check-symlinks.sh` after `uv run` created `.venv/` in the worktree | The check reported "symlink escapes repo" for three interpreter symlinks under the untracked `.venv/` | The check walks untracked directories too; remove the runner-created environment directory (or expect the report) — an environment artifact, not a repository defect, and not visible to CI |
+| Appended a new decision branch to a main file already near the limit | Added the whole new lesson below the existing body of an amended main skill | The file reached 32,290 bytes against a 30,000-byte limit, and the usual "copy the rest of the page into the PR body" habit would have failed the next step too | Before the first edit, run `wc -c skills/<name>.md`. If headroom is under the size of the addition, plan the deletions up front: cut prose that restates a table or example, then re-measure. Re-measure after EVERY edit; re-checking while still over budget is the loop |
+| Assumed the local validators were the whole gate | Ran the documented validation order and stopped there | The required pipeline also runs `python3 scripts/check_pii.py`; that step was never run locally during several amend cycles | Read the required workflow once, then keep the PRIVACY GATE step in the local order. A validator set that omits a CI step gives false confidence |
 
 ## Results & Parameters
 
@@ -120,7 +137,9 @@ VERIFIED-CI HONESTY:
 - **Amend-lock query.** `gh pr list --repo HomericIntelligence/Mnemosyne --state open --search "<name> in:title" --json number,headRefName,title` plus a files-based check. If an open PR already amends the skill, stack on its branch — do not fork main. This is what prevents the ~35-PR DIRTY duplicate cluster.
 - **Three attribution classes for a red check.** (a) Your regression: the failure names your change. (b) Pre-existing main breakage: whole-dir tools (`validate_plugins.py`, repo-wide markdownlint) fail in files you did not touch. (c) Commit-ordering artifact: `test_active_guidance_inventory_is_closed` fails with the difference listing exactly your new, uncommitted skill files, because discovery reads the filesystem while the closure side reads `git ls-files`. Class (c) resolves by committing the new files and re-running.
 - **Symlink-check noise from environment directories.** `scripts/check-symlinks.sh` scans untracked directories as well; interpreter links under a runner-created `.venv/` (for example from `uv run`) report "symlink escapes repo". Remove the environment directory before the check; CI never sees it.
-- **Local validation order (canonical).** (0) section self-check, (1) `markdownlint-cli2 --config .markdownlint.yaml`, (2) `python3 scripts/validate_plugins.py`, (3) `pre-commit run --files <the file>`.
+- **Main-file byte budget.** The limit is 30,000 BYTES (`wc -c`) per new or changed retrievable main file; notes are not limited. Measure before the first edit and after every edit. A file with less than the addition's size in headroom needs deletions in the same change: cut restated prose, keep every rule, threshold, decision branch, parameter, and example case. Over-budget by a few bytes is editorial information, not a reason to split the intent.
+- **The CI gate is wider than `validate` + `markdownlint`.** `scripts/check_pii.py` also runs in the required pipeline. Read `.github/workflows/_required.yml` once and keep every step it runs in the local order.
+- **Local validation order (canonical).** (0) section self-check, (1) `markdownlint-cli2 --config .markdownlint.yaml`, (2) `python3 scripts/validate_plugins.py`, (3) `pre-commit run --files <the file>`, (4) `python3 scripts/check_pii.py`, then `wc -c` on each main file.
 - **verified-ci is observed, not assumed.** Only `gh pr view <PR> --json mergeStateStatus,statusCheckRollup` showing the gate green earns `verified-ci`. A passing local run is `verified-local`.
 
 ### Uncertain assumptions / risks (re-check before relying on this)

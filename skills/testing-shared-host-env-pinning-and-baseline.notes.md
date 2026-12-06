@@ -187,3 +187,17 @@ mutating it trades a local fix for an unowned regression elsewhere.
 one variable. Verify the location the runner resolves
 (`python -c 'import tempfile; print(tempfile.gettempdir())'`) rather than assuming a
 default: an ambient `TMPDIR` overrides the platform default in both Python and pytest.
+
+## Sixth host measurement: batch candidate validation (2026-11-28)
+
+Three unrelated candidate heads ran the same full profile under one shared-host harness. Each produced exactly 156 non-passing outcomes (87 failed + 69 errors) out of about 11,850 tests. The identical set was the signal: no candidate had a distinct failure. The shared causes were a long temp root that forced a fallback, a group-writable root from `umask 0002`, a partial clone whose secret-scan setup failed, an absent systemd user database, an inaccessible shared runtime root, a real model path that one test assumed absent, and stale scratch roots from earlier runs.
+
+A complete disposable clone, an 8-character `0700` temp root, and `umask 022` reduced the set to 7 host failures: 6 `PermissionError` cases on the shared runtime root and 1 test that assumed a model path was absent. The candidate-only set was empty. A separate run on a group-writable root had 43 group-writable failures; `umask 022` and a `0700` root cleared them.
+
+The socket path bound was 107 bytes. The fixed suffix was 99 bytes, so 7-, 8-, 9-, and 14-character temp roots produced 106, 107, 108, and 113 bytes. A mode-correct `0700` root with a 14-character path still failed. Use a fresh root for each run; reused roots retained scratch directories and drift logs.
+
+A single-process full profile reached the runner's 5,400-second session limit after 18,532 of 21,083 tests. Two shards selected 10,529 and 10,554 tests; their union was 21,083. The completed run had 43 host failures and no code failure. A shard that stops at the limit is not coverage.
+
+A linked worktree with a `.git` file made checkout tests fail. A partial clone made the secret-scan setup fail. A complete disposable clone removed both classes. The clone also made the full selection and the secret scan repeatable.
+
+The baseline-only set was not candidate evidence. It contained tests that changed between the base and the candidate, stale-base artifacts, and host-only noise. Only the candidate-only set supported attribution.

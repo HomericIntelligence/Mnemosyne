@@ -39,6 +39,34 @@ newline. Use an explicit terminator or compare whole output strings.
 A harness that runs `git tag <name>` respects a repository or user `tag.gpgSign` setting. It
 then opens an interactive editor and blocks. Pass `-c tag.gpgSign=false` or `GIT_EDITOR=true`.
 
+## Record-set receipt branch (2026-11)
+
+A release rehearsal driver wrote a receipt from a run's step ledger. A new run
+on a lane that already met the target wrote an empty `steps` map. The final
+check excluded only `failed` and `running` states, so the empty map passed and
+the driver reported a complete result.
+
+The driver also recorded a step that was already done as `step-skipped`, never
+as `complete`. The receipt could not adopt that row, although the step was
+done.
+
+The fix used a positive allowlist:
+
+- at least one step must be `complete`;
+- every recorded state must be `complete`;
+- an empty ledger exits 1;
+- a missing run directory exits 1;
+- a reused step reports a partial result (exit 4) and is not adoptable.
+
+Verification used fake executables for the release CLI and the forge CLI. The
+harness covered an empty ledger, an all-reused ledger, an unknown state, and an
+all-complete ledger. It asserted the exit status and the receipt text. No live
+lane was touched.
+
+Limits: the branch is proved against fakes, not a live lane. The driver still
+records a done-before step only as `step-skipped`; the receipt now fails
+closed, but the driver gap remains.
+
 ## Provenance
 
 - Date: 2026-11-01
@@ -46,3 +74,6 @@ then opens an interactive editor and blocks. Pass `-c tag.gpgSign=false` or `GIT
   documentation build and the repository documentation tests passed.
 - Limits: the case comes from one repository. The rules generalize to any procedure that
   reads stdout as its pass signal.
+- Added 2026-11-30: the record-set branch. A fake-executable harness proved the empty,
+  reused, and unknown states. No live lane ran.
+- Limits for the added branch: local fake-executable evidence only.

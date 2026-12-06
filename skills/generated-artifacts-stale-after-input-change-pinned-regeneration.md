@@ -1,10 +1,10 @@
 ---
 name: generated-artifacts-stale-after-input-change-pinned-regeneration
 license: BSD-3-Clause
-description: "Regenerate byte-checked generated artifacts with CI-pinned tool versions after any input-content change, renames included. Use when artifact freshness gates fail after a green-test merge, or when freshness checks fail only on a dev host."
+description: "Keep checked-in generated artifacts reproducible from the committed generator: regenerate byte-checked outputs with CI-pinned tool versions after an input change, and prove a clean rerun matches the committed bytes when no freshness gate exists. Use when a freshness gate fails after a green-test merge, when a dev-host check disagrees, when a one-off script has revised figures or report assets, or when a change to a public dataclass or model object has left its exported schema output stale."
 category: ci-cd
-date: 2026-10-16
-version: "1.0.0"
+date: 2026-11-28
+version: "1.2.0"
 user-invocable: false
 verification: verified-local
 tags:
@@ -18,6 +18,9 @@ tags:
   - regeneration
   - ci-repair
   - matplotlib
+  - no-freshness-gate
+  - one-off-script
+  - reproducibility-proof
 ---
 
 # Checked-in Generated Artifacts Go Stale After Input Changes: Regenerate With CI-Pinned Tools
@@ -26,18 +29,21 @@ tags:
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-10-16 |
-| **Objective** | Keep byte-exact CI freshness gates green after a change alters any input of checked-in generated artifacts. A repository-wide identifier rename changed the content of a hashed index input, so every artifact that embeds an input digest went stale while the full test suite stayed green. |
-| **Outcome** | Successful: all freshness steps were enumerated from the workflow up front, every drifted tree was regenerated in a dependency-pinned environment (41 files, digest-only diff), and all seven CI check steps exited 0 locally in the pinned environment. |
-| **Verification** | verified-local — all CI check invocations re-run and green in the pinned environment; the repair PR gate was still pending at capture time. |
+| **Date** | 2026-11-28 |
+| **Objective** | Keep checked-in generated artifacts reproducible. With a byte-exact gate, regenerate under the CI pins after an input change. Without a gate, prove the committed generator reproduces each committed byte before you commit it. |
+| **Outcome** | Successful: all freshness steps were enumerated from the workflow up front, every drifted tree was regenerated in a dependency-pinned environment (41 files, digest-only diff), and all seven CI check steps exited 0 locally in the pinned environment. A later case had no freshness gate: figures revised by a one-off script were reverted by the committed generator until the logic was ported into the generator and a clean rerun matched the committed bytes. |
+| **Verification** | verified-local — all CI check invocations re-run and green in the pinned environment; the no-gate case was verified by a clean-room generator run with a byte comparison. The repair PR gate was still pending at capture time. |
 
 ## When to Use
 
 - A repository checks in generated artifacts (audit summaries, coverage files, rendered figures, ledgers, lockfiles) and CI re-renders them and compares the bytes as a required step (a `--check` or freshness gate).
 - Any merged change alters the content of an input those artifacts fingerprint. A pure identifier rename inside a hashed input file is a content change: it shifts the input digest and fans out into every artifact that embeds input bindings, with zero data or metric changes.
+- A change adds fields to a public dataclass or model object whose JSON schema or comparable generated description is checked in, and CI fails a freshness step with a message such as "generated schema outputs are not current" on an otherwise green build. The model definition is the generator input; the exported schema is the artifact.
 - CI fails at an artifact freshness step after a merge whose tests were all green. Test suites usually do not exercise artifact gates, so a green test run proves nothing about artifact freshness.
 - A local freshness check fails on the dev host but the tree looks correct. Suspect tool version skew before you believe drift: renderer output bytes depend on installed library versions.
 - A report generator emits one file per CLI invocation from an expensive deterministic build, so a full regeneration loops for hours.
+- The repository has no freshness gate, and a one-off script produced the current figures or report assets. The committed generator is still the source of truth and overwrites them on the next pipeline run.
+- A reviewer or a rerun shows output that differs from the committed artifact, although the tests pass.
 - You are about to "fix" embedded digests or hashes by hand. Never hand-edit generator-owned bytes.
 
 ## Verified Workflow
@@ -89,6 +95,9 @@ git diff | grep -oE '[0-9a-f]{12}' | sort -u   # the input-digest substitution
    regeneration form (the same command without `--check`) and immediately re-run the exact CI
    check invocation to exit 0. Then audit the diff: content propagated from the input change
    (digest strings, renamed paths) is expected; any metric, row, or threshold change is not.
+   For a model-field change, the expected propagation class is the additive schema diff: new
+   optional properties, and no removals or type changes. Name the field addition in the commit
+   so a reviewer can map every added schema line to one input change.
 
 5. **Use the single-pass builder behind `--check` for multi-stream reports.** When the CLI
    renders one file per invocation against an expensive deterministic build, the `--check` path
@@ -98,7 +107,17 @@ git diff | grep -oE '[0-9a-f]{12}' | sort -u   # the input-digest substitution
    load dozens of times; independent invocations can also be parallelized when no shared state
    exists.
 
-6. **Deliver as a scoped follow-up PR.** Commit only the regenerated artifact trees, with the
+6. **When no gate exists, prove reproducibility yourself.** If a one-off script produced the
+   committed figures or report assets, the committed generator is still the source of truth. Port
+   the one-off logic into the generator first. Then run the generator against the committed inputs
+   in an empty directory and compare every output byte with the committed file. If any byte
+   differs, the generator is not the source of the artifact; fix the generator and repeat. Commit
+   the generator change and the regenerated artifacts together.
+   A shared registry can keep a legacy artifact available while one report omits it: add a
+   report-level exclusion list, and verify that a run without that list still emits every
+   registered artifact.
+
+7. **Deliver as a scoped follow-up PR.** Commit only the regenerated artifact trees, with the
    root cause (which input changed and how its digest propagates) in the commit and PR body.
    Do not include unrelated work.
 
@@ -110,6 +129,7 @@ git diff | grep -oE '[0-9a-f]{12}' | sort -u   # the input-digest substitution
 | Repaired only the step CI reported | Regenerated the one tree the failing step named | That step went green and the next freshness step failed on different trees | CI stops at the first stale step; inventory all freshness steps from the workflow and repair them in one pass |
 | Regenerated with unpinned local tools | Ran the checks and renderers under a newer local plotting library than the CI pin | Unrelated checks failed locally on trees that were never stale, and bytes rendered under the wrong version would have failed CI after commit | Regenerate and verify in an environment pinned from the CI install step; treat dev-host-only check failures as suspected skew and A/B before editing |
 | Looped the report CLI once per stream | Ran the audit renderer 45 times, once per report stream | Every invocation rebuilt the same expensive intermediate result (several minutes each), serializing into hours | Drive the single-pass builder the `--check` path uses: one load, render all streams, verify with the stock check |
+| Revised committed figures with a one-off script | Rendered better charts from an ad hoc script and committed the images | The committed generator still held the old style. A reviewer reran it and reproduced the old output, so the new charts were not durable | Port the rendering change into the committed generator, then prove a clean rerun matches the committed bytes |
 
 ## Results & Parameters
 
@@ -129,6 +149,15 @@ regeneration:
     rule: never loop the CLI once per stream against an expensive deterministic build
     action: drive the single-pass builder behind --check (one load, all streams), or parallelize independent runs
 diff_rule: only digest or renamed-string propagation allowed; metric values must be unchanged
+model_field_change:
+  trigger: fields added to a public dataclass or model object with a checked-in exported schema
+  expected_diff: additive schema properties only (no removals, no type changes)
+  repair: run the export script without --check; commit only the regenerated outputs
+no_gate_reproduction:
+  source_of_truth: the committed generator, never the committed image
+  action: port one-off logic into the generator; run it against the committed inputs in an empty directory; compare every output byte
+  pass: every generated file is byte-identical to the committed file
+  registry_compatibility: a per-report exclusion list keeps a legacy artifact registered for older reports
 delivery: scoped follow-up PR containing only the regenerated artifact trees
 ```
 
@@ -145,6 +174,7 @@ delivery: scoped follow-up PR containing only the regenerated artifact trees
 | Project | Context | Details |
 | --------- | --------- | --------- |
 | Python benchmark-telemetry repository with checked-in audit reports, coverage trees, and rendered figure assets | A repository-wide identifier rename (thousands of substitutions) merged green; master CI then failed at the model-data-audit freshness step | The rename changed a hashed index input; its new digest invalidated every artifact embedding input bindings. Enumerated seven freshness steps from the workflow; regenerated the audit summary and all coverage trees in an environment pinned to the CI renderer stack (41 files, a single digest substitution across the diff); all seven steps exit 0 locally. See [generated-artifacts-stale-after-input-change-pinned-regeneration.notes.md](generated-artifacts-stale-after-input-change-pinned-regeneration.notes.md) for the propagation mechanics and timings. |
+| Weekly report pipeline with checked-in figures and a PDF | A one-off script revised 10 of 15 figures; the repository has no freshness gate | A clean run of the committed generator reverted the revised figures to the old palette and chart form, and emitted two figures the report had excluded. Porting the rendering rules into the generator and rerunning produced 15 figures with all 15 images byte-identical to the committed assets. | The committed generator, not the committed image, is the artifact source of truth. Prove a clean rerun before commit. See the notes for the reproduction command and the per-report exclusion list. |
 
 ## References
 
