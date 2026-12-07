@@ -4,10 +4,10 @@ license: BSD-3-Clause
 description: "Find the first cause, and why the outage lasted, when a scheduler-managed network service accepts TCP connections but never answers, and node access is denied. Use when: (1) every HTTP request hangs while the port is open and a published status record still says UP, (2) you cannot SSH to the node, (3) service logs show repeated health-probe timeouts or the supervisor and monitor logs stopped, (4) component logs report that a bound root changed its mode or identity, or (5) another operator already restarted the service and you must bound the onset and the duration from preserved logs and scheduler accounting, or (6) you review code that puts a file lock on a shared directory and must replace it, or (7) you retire a process record that still states the rule."
 category: debugging
 date: 2026-10-24
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 verification: verified-live
-tags: [hang, shared-filesystem, flock, fuse, virtiofs, slurm, srun-overlap, request-wait-answer, accept-queue, proc, outage-diagnosis, root-identity-drift, estale, watchdog, no-file-lock, o-excl, atomic-replace, generation-check, compare-and-swap]
+tags: [hang, shared-filesystem, flock, fuse, virtiofs, slurm, srun-overlap, request-wait-answer, accept-queue, proc, outage-diagnosis, root-identity-drift, estale, watchdog, no-file-lock, o-excl, atomic-replace, generation-check, compare-and-swap, elapsed-over-deadline, event-loop-blocked, deadline-parity]
 ---
 
 # Shared-Filesystem Hang Diagnosis From Inside The Allocation
@@ -31,6 +31,7 @@ tags: [hang, shared-filesystem, flock, fuse, virtiofs, slurm, srun-overlap, requ
 - Another operator already restarted the service; only preserved logs, the scheduler record and the new generation remain.
 - You must review, or write, code that locks a file on a shared directory.
 - You retire a process record that states the rule, and the maintained policy page must take the claim.
+- Deadline-wrapped storage operations report elapsed seconds several times larger than their configured deadlines, across many wrapped operations at once. The wrappers did not fail; the loop thread that runs them is blocked by unbounded inline work.
 
 ## Verified Workflow
 
@@ -48,6 +49,8 @@ free -g | head -2; ulimit -n
 ps -eo pid,ppid,etimes,nlwp,rss,stat,wchan:22,args --sort=-rss | head -15
 for t in /proc/<pid>/task/*; do echo "$(cat $t/comm) $(cat $t/wchan)"; done | sort | uniq -c
 ls -l /proc/<pid>/fd | awk '{print $NF}' | grep -E 'lock|\.lck'   # open lock files on shared storage
+# Wrapped ops log elapsed far above their deadline: the loop thread is blocked
+# by unbounded inline work on the same loop. Fix the peer without deadlines.
 ```
 
 ### Suggested Approach
@@ -66,10 +69,11 @@ ls -l /proc/<pid>/fd | awk '{print $NF}' | grep -E 'lock|\.lck'   # open lock fi
    | Scheduler walltime kill | Job accounting shows the job within its walltime limit, with no scheduler kill record. |
 
 5. **Read the kernel wait channel of every thread.** `wchan = request_wait_answer` means the thread waits for a reply to a pending FUSE or virtiofs request. A blocking `flock`, or any call on a stuck shared-storage path, shows this state. Threads in `futex_wait` or `ep_poll` are idle or waiting for the blocked thread. A blocked event loop makes every request hang while the port stays open. An `ESTALE` (stale file handle) error in any component log corroborates a storage-side event (server restart, failover or remount); it supports this branch and asks for a check of the storage event logs where they are readable.
-6. **Find the blocking call in the code.** List open file descriptors of the blocked process that point to lock files on shared storage. Search the source for `fcntl.flock` with `LOCK_EX` or `LOCK_SH` and no `LOCK_NB`. A repository rule that "shared storage takes no file lock" does not prove that every call site follows it. Report the lock as inferred if the thread stack is not readable.
-7. **Fix the cause class, not only the process.** Do not replace a blocking lock with a bounded `LOCK_NB` loop. A file lock on shared storage can wait without limit, even when the call is non-blocking, because the wait can be inside the storage client. Remove the lock itself. Restart only to restore service.
-8. **Record the duration cause when it differs from the first cause.** If a wedged worker ran for many minutes, read the supervisor gate. A gate that counts a live PID or a fresh aggregate heartbeat as liveness preserves a wedged child without limit. The gate must ask for progress evidence from each worker and bound how often a disagreeing freshness signal may extend preservation before the supervisor restarts the child.
-9. **Keep a backstop for any remaining shared-path call.** The replacement from step 7 removes the lock. The file call beside it can still stop against a dead storage server. Keep a progress-based watchdog as the backstop, and test the fix against a dead-server path, not only a contested-lock path.
+6. **Read the elapsed-over-deadline signal.** A deadline wrapper reports elapsed time only after it returns. When many wrapped operations at once report elapsed seconds several times their configured deadline, the wrappers did not fail. Their timers could not fire because the loop thread that runs them is blocked by unbounded inline work. Find the operation that shares that loop without a deadline, such as a periodic snapshot write or a per-request read, and move it behind the same bounded off-loop mechanism. Do not treat a wrapped component as healthy only because the wrapper exists: its elapsed includes the blocked stretches, and a component without the deadline mechanism is the outage path even when its peers are protected.
+7. **Find the blocking call in the code.** List open file descriptors of the blocked process that point to lock files on shared storage. Search the source for `fcntl.flock` with `LOCK_EX` or `LOCK_SH` and no `LOCK_NB`. A repository rule that "shared storage takes no file lock" does not prove that every call site follows it. Report the lock as inferred if the thread stack is not readable.
+8. **Fix the cause class, not only the process.** Do not replace a blocking lock with a bounded `LOCK_NB` loop. A file lock on shared storage can wait without limit, even when the call is non-blocking, because the wait can be inside the storage client. Remove the lock itself. Restart only to restore service.
+9. **Record the duration cause when it differs from the first cause.** If a wedged worker ran for many minutes, read the supervisor gate. A gate that counts a live PID or a fresh aggregate heartbeat as liveness preserves a wedged child without limit. The gate must ask for progress evidence from each worker and bound how often a disagreeing freshness signal may extend preservation before the supervisor restarts the child.
+10. **Keep a backstop for any remaining shared-path call.** The replacement from step 8 removes the lock. The file call beside it can still stop against a dead storage server. Keep a progress-based watchdog as the backstop, and test the fix against a dead-server path, not only a contested-lock path.
 
 ### Rule: shared storage takes no file lock
 
@@ -113,7 +117,7 @@ The live wedge is gone, so steps 3 to 5 have no target. Prove recovery first, th
 
 1. Prove recovery on the live path: the published record has a new generation, the health route answers 200, and one real request completes. Do not call the service restored from the status record alone.
 2. Bound the onset with throughput buckets. Count timestamped requests in fixed windows (for example 5 minutes) in each preserved component log. Decay in the buckets comes before the full stop and marks the onset window.
-3. Bound the duration from the onset window to the time the old job left the scheduler queue. A long duration with a supervisor that looks healthy means its liveness gate did not detect the wedge (step 8).
+3. Bound the duration from the onset window to the time the old job left the scheduler queue. A long duration with a supervisor that looks healthy means its liveness gate did not detect the wedge (step 9).
 4. Use scheduler accounting for the remaining rule-outs: the walltime limit, `MaxRSS` against the reservation, and the job end state.
 5. Treat a job, deploy or command that starts near the onset as correlation only. Name it a trigger after you show a mechanism: a lock conflict, captured IO saturation, or a cgroup overlap.
 
@@ -137,6 +141,7 @@ The live wedge is gone, so steps 3 to 5 have no target. Prove recovery first, th
 | Onset attribution | Named a neighbour job that started in the onset window as the trigger | Correlation in time is not a mechanism | Prove a resource or lock interaction before you name a trigger. |
 | Bounded lock wait | Replaced a blocking lock with a bounded `LOCK_NB` retry loop and a typed timeout | The lock call can still wait without limit inside the storage client, so the process still stops | Remove the shared-path lock. Use an exclusive create, an atomic replace, or a generation check. |
 | Rule home | Left the rule claim in a decision record that a sweep retired | The claim went stale, and a repository test that guards the policy text then failed the sweep | Change the retiring record and its policy claim together. Run the check that asserts the policy text. |
+| Elapsed accounting | Treated deadline-wrapped operations as healthy because each wrapper had a timeout | Wrapped operations logged elapsed several times their configured deadline during a storage stall; a timer can only fire when the loop is free | Elapsed far above the deadline shifts suspicion to the unbounded inline operation that shares the loop; move it behind the same bounded mechanism |
 
 ## Results & Parameters
 
