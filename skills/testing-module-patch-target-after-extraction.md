@@ -1,10 +1,10 @@
 ---
 name: testing-module-patch-target-after-extraction
 license: BSD-3-Clause
-description: "Patch mocks at every module import binding after extracting collaborators, including direct and delegated dual call paths. Use when: (1) a refactor moves code from a god-class to collaborators, (2) tests have unexpected mock call counts or exhausted side effects, (3) the same symbol is called by both a driver and a collaborator, (4) resolving rebase conflicts in patch targets, (5) distinguishing shared stdlib module-object patches from named-function bindings that must move, (6) retargeting object-form `monkeypatch.setattr(module, \"name\", ...)` patches that string greps do not find, or (7) proving with an executable hasattr sweep that no test still patches a moved symbol at its old home."
+description: "Patch mocks at every module import binding after extracting collaborators, including direct and delegated dual call paths. Use when: (1) a refactor moves code from a god-class to collaborators, (2) tests have unexpected mock call counts or exhausted side effects, (3) the same symbol is called by both a driver and a collaborator, (4) resolving rebase conflicts in patch targets, (5) distinguishing shared stdlib module-object patches from named-function bindings that must move, (6) retargeting object-form `monkeypatch.setattr(module, \"name\", ...)` patches that string greps do not find, (7) proving with an executable hasattr sweep that no test still patches a moved symbol at its old home, or (8) a compatibility re-export keeps a moved name patchable without error, so the test reads real host state and passes only on a host that has it."
 category: testing
 date: 2026-07-17
-version: "2.2.0"
+version: "2.3.0"
 user-invocable: false
 verification: verified-ci
 tags:
@@ -26,6 +26,9 @@ tags:
   - call-paths
   - monkeypatch
   - ci-tiering
+  - re-export-shim
+  - host-coupled-test
+  - false-green
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/testing-module-patch-target-after-extraction.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -52,6 +55,8 @@ history-cleanup-date: "2026-09-20"
 - When a patch at `old_module.stdlib_function` still works after extraction (stdlib module-object exception) but `old_module.named_helper` does NOT (named-function patches must follow the symbol to its new namespace)
 - When tests patch with the object form `monkeypatch.setattr(old_module, "some_function", stub)` — string greps for `@patch("...")` do not find these targets, and a stale one raises `AttributeError` when the test sets up its mocks
 - When PR CI is green but a nightly or path-gated test tier fails after merge with `AttributeError: module 'X' has no attribute 'Y'` at mock-setup time — tests outside the PR CI tier kept stale patch targets
+- When a module keeps `from .new_module import helper as helper` for compatibility, so `patch("old_module.helper")` resolves without error while the new module's function reads its own binding
+- When a test passes on a developer host and fails in CI (or the reverse) because the patch never intercepts the real call
 
 ## Verified Workflow
 
@@ -343,6 +348,47 @@ Read the result:
 
 The sweep resolves imports per function scope, so the same alias can bind different modules in different test functions. For string-form targets it checks the first name after the module.
 
+### Compatibility re-export shim: patchable but not a call site
+
+After an extraction, the old module can keep a name for compatibility:
+
+```python
+# old_module.py
+from .new_module import helper as helper
+```
+
+`patch("old_module.helper")` succeeds because the attribute exists. The function
+in `new_module` reads `new_module.helper`, which is its own binding. The patch
+changes no call. No error reports the mistake.
+
+The error appears as a host dependency. Two examples from one release gate:
+
+- The test patched the signing-config reader through the re-export. The new
+  module reads its own name. The real reader returns the host Git identity. The
+  test passed on a host with SSH signing configured and failed in CI, where the
+  global config has no identity.
+- The test replaced `old_module.time` with a fake clock. The new module's
+  deadline builder reads `new_module.time`, so the deadline mixed a fake base
+  time with the real `monotonic()`. The absolute deadline `fake_now + timeout`
+  is already expired when host uptime is more than `timeout`. The test passed on
+  a fresh CI runner and failed on a host with 36 days of uptime.
+
+Decision rule: patch each module whose function reads the name. Find the reader
+with `grep -n "helper(" new_module.py`. A re-export is a compatibility alias.
+It is not a call site.
+
+#### Attribute replacement is not object mutation
+
+| Patch form | Reaches the new module? | Why |
+| --- | --- | --- |
+| `patch("old_mod.time.monotonic")` | YES | Changes the shared `time` module object |
+| `patch.object(old_mod, "time", fake)` | NO | Changes only `old_mod.time`; each module has its own reference |
+| `patch("old_mod.helper")` with a re-export | NO | The new module reads its own binding |
+
+A green CI run does not prove the patch is correct. A fresh runner can hide a
+mixed-clock deadline. To prove the patch, run the test on a host with high
+uptime, or assert that the fake clock received the call.
+
 ### Preferred patch targets during rebase conflict resolution
 
 When rebasing a test file after parallel cluster extraction, you may encounter a conflict where:
@@ -393,6 +439,7 @@ grep -rn 'patch("pkg.old_module\.' tests/
 | Retargeted `subprocess.run` patches after extraction | Moved `@patch("old_module.subprocess.run")` to `@patch("new_module.subprocess.run")` assuming all patches need moving | Both reference the same underlying `subprocess` module object; the original patch still intercepted calls from the new module | Apply the module-object exception: `import subprocess; subprocess.run()` patches work across module boundaries; only named-function patches (`from old_module import named_fn`) require retargeting |
 | Took branch's patch targets during rebase conflict on test file | During an add/add rebase conflict, took REBASE_HEAD's version of patch targets instead of HEAD's | Branch's version used stale `old_module.*` targets; HEAD (main's already-merged PR) had already corrected them to `new_module.*` | Inspect the combined lookup binding and both versions; preserve intended test changes while correcting stale targets |
 | Kept object-form `monkeypatch.setattr(old_module, "moved_symbol", ...)` targets after a module move | The audit grepped only for `@patch("module.symbol")` strings, so object-form targets at the old binding survived every string audit | Tests outside the PR CI tier kept the stale targets; after merge they raised `AttributeError` at mock-setup time | Audit object-form `setattr(<module>, "<name>"` targets together with string-form patches, and prove zero stale targets with the executable hasattr sweep |
+| Patched a compatibility re-export because the name resolved | `patch("old_module.moved_helper")` after the new module re-exported the name | `patch()` succeeded, but the new module read its own binding; the test used real host state and passed only where that state existed | A re-export is a compatibility alias, not a call site. Patch the module whose function reads the name. |
 
 ## Results & Parameters
 
@@ -438,3 +485,4 @@ grep -l "import get_repo_info\|from.*import.*get_repo_info" hephaestus/automatio
 | ProjectHephaestus | PR #1292 (issue #1179) — decompose CIDriver into 4 collaborators (`pr_discovery.py`, `ci_check_inspector.py`, `ci_fix_orchestrator.py`, `post_merge_processor.py`) | verified-ci — 146 existing tests + 22 new tests pass |
 | ProjectHephaestus | PR #1360 (issue #1360) — parallel cluster extraction of `loop_repo_manager.py` from `loop_runner.py`. During rebase after #1361 merged: `subprocess.run` patches at `loop_runner.subprocess.run` still intercepted calls from `loop_repo_manager.py` (stdlib module-object exception); `loop_runner.resilient_call` patches did NOT intercept calls from `loop_repo_manager.py` (named-function, must retarget to `loop_repo_manager.resilient_call`). HEAD's test targets were already correct — preferred HEAD during conflict resolution. | verified-ci — 1747 tests passed after rebase |
 | A large Python service monorepo | Follow-up fix after a scheduler-symbol module move: three stale patch targets in a test tier that PR CI does not run | verified — executable hasattr sweep over the complete test tree reported zero stale targets after retargeting; the affected test passed |
+| ProjectHephaestus | PR #3799 — a worker-pool split re-exported the signing-config reader and moved the workspace-lease clock into a leaf module | verified-ci — the 4 signing cases pass with an empty `HOME`; the 14 deadline cases pass on a host with about 3.15M s of `monotonic()` uptime; the release gate passed |
