@@ -4,9 +4,9 @@ license: BSD-3-Clause
 description: "Classify serving-pool replica loss from scheduler and engine evidence before incident response, and audit recovery placement and startup validators. Use when: (1) replicas fail together, (2) replacement jobs do not register, (3) you are about to attribute outage to hardware, (4) a multi-node launch reports a rendezvous timeout or a validator uses a hand-copied subset of the production launch recipe, (5) a startup failure names a flag that the source repository already fixed, (6) an error names a diagnostic flag but the current logs do not show the underlying cause, or (7) a running job returns to PENDING under the same job ID and the current record hides the prior terminal state."
 category: debugging
 date: 2026-10-26
-version: "1.6.0"
+version: "1.7.0"
 user-invocable: false
-tags: [stale-deployed-recipe, serving, outage-diagnosis, replica, poison-request, preemption, slurm, sacct, recovery-placement, gateway-registration, startup-failure, distributed-startup, rendezvous-timeout, canary-parity, container-mount, engine-arguments, failure-breaker, diagnostic-verbosity]
+tags: [stale-deployed-recipe, serving, outage-diagnosis, replica, poison-request, preemption, slurm, sacct, recovery-placement, gateway-registration, startup-failure, distributed-startup, rendezvous-timeout, canary-parity, container-mount, engine-arguments, failure-breaker, diagnostic-verbosity, component-version-skew, model-rename, no-job-created]
 ---
 
 # Serving-Pool Simultaneous Replica Outage Diagnosis
@@ -31,6 +31,7 @@ tags: [stale-deployed-recipe, serving, outage-diagnosis, replica, poison-request
 - New replicas reach RUNNING, then end FAILED within seconds to about fifteen minutes, with no registration, and every resubmission ends the same way.
 - A multi-node engine launch ends in a distributed rendezvous timeout, or its shared log does not preserve each node's initialization failure.
 - A canary or reproduction script constructs its own engine arguments or environment instead of reading the full recipe that production uses.
+- A pool stays below its floor, its holders or control jobs are RUNNING, and no replica job was created after a release swap. Scheduler accounting shows no failed job to classify.
 - A startup error names a diagnostic flag, such as a debug level, but the available logs do not name the underlying cause. An isolated development lane can accept one instrumented launch.
 
 ## Verified Workflow
@@ -69,6 +70,11 @@ scontrol show partition <name> | grep -E 'PriorityTier|PreemptMode|Nodes'
 #   -> compare the engine's own logged effective arguments with the source
 #      recipe, then read the recipe copy inside the deployed release.
 
+# No job was created and the pool is below its floor
+#   -> read the supervisor log, not job logs: a refusal such as "not issued",
+#      "no registered runtime", or "cookbook not readable" names the cause.
+#      Compare the supervisor's start time with the release it reads.
+
 # The launch spec of a job that still waits shows the rendered flags and mounts.
 scontrol write batch_script <job-id> -
 ```
@@ -93,6 +99,7 @@ scontrol write batch_script <job-id> -
    - A stale runtime artifact: the recipe names one engine image, but the failing frame or fix does not match the code you read. The recipe is the intended artifact, not the running one. Read the image digest from the running job's replica record, and compare it with the digest in the recipe and in the deployed release copy. A difference means that you analyzed the wrong code. Take the source, the failing frame and any patch from the image that the replica record names. A patch that you mount over one image file matches one digest only. Check the digest again before each reuse.
    - An error that names a diagnostic flag: copy the exact flag from the error text into one isolated development launch, and keep the flag out of the production recipe. Capture the verbose log and read the first underlying cause. When the cause is a missing dynamic library, copy the library from the host into a read-only location under an approved artifact root and mount that copy; a direct host path is usually refused as an unapproved mount source. Build the fix without the diagnostic flag. Re-stage the development lane from the clean fixed source before you count the lane as a proof of the fix.
    - The same first error on every replica of the pool means configuration, not hardware. Stop the resubmission loop. The pool failure breaker can trip after a small number of identical failures and stop all relaunches, so reset it after the fix and not before.
+7a. No-job-created branch: use it when the pool is below its floor, its holders run, and accounting shows no failed replica job. Nothing failed to start, so the cause is a refusal in the control plane. Filter the supervisor log for the pool name and group the lines by message. A refusal that repeats on every pass, such as a replica "not issued", "no registered runtime", or "no config entry", names the check that blocks the pool. Then test version skew. A long-running supervisor keeps the code and pool list that it started with, while a hot swap changes the release tree that it reads. A model or pool rename that the new release ships is the usual trigger. The supervisor still reconciles the retired name and looks for a cookbook, config entry, or registration that exists only under the new name. Confirm it three ways: the administrative status for the retired name reports "not configured", the status for the new name reports a release pin, and the pool directory, holders, and model directory still use the old name. An administrative registration command for the retired name cannot repair this. Do not hand-edit the release tree. Check the source branch first; when its context, recipes, and alias table already use the new name, no source change is needed. The correction is a release or blue/green reload of the control plane onto the renamed configuration, then these steps: cancel holders that were registered under the retired name, remove the stale pool directory after cutover, and keep a reversible symlink from the new model path to the old one until then. Record those steps in the release plan.
 8. Keep a canary or reproduction harness equivalent to production. Generate global and per-cluster engine arguments, environment, served name, port, and topology from the same declarative recipe and cluster block that production uses. A hand-copied subset runs a different experiment and can omit the field or environment value required during initialization. Include each maintained recipe variant that selects the changed engine image, including inactive qualification artifacts; their inactive routing status does not change their launch requirements.
 9. Prove a startup fix with one replica: the job stays RUNNING past the earlier failure time, the replica registers with the gateway, and a real request returns a completion. Then scale the pool. When scheduler capacity prevents this proof, record the diagnosis and the static or render checks separately from the pending live validation.
 
