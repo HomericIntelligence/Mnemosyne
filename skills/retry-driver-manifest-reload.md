@@ -50,7 +50,7 @@ After you edit the manifest, restart the driver. Do not assume that the running 
 
 ## Failed Attempts
 
-| Attempt | What Was Tried | Why It Failed | Lesson |
+| Attempt | What Was Tried | Why It Failed | Lesson Learned |
 | --- | --- | --- | --- |
 | Edit the manifest in place | The operator corrected the bad work and waited. | The driver held the old list in memory. It retried removed work until it reached its attempt limit. | A file edit does not change an in-memory list. |
 | Restart only the wrapper | The operator restarted the process that starts the driver. | The existing driver still held the cached list. | Stop the driver process, not only its parent. |
