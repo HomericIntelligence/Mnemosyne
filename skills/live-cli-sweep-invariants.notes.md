@@ -67,6 +67,14 @@ NO-GO with two blocking findings, round 2 returned GO after one code fix.
 - Exit codes verified: 0 clean, 1 failure, 2 usage (unknown selector,
   non-executable client, invalid model characters).
 
+## Post-run classification evidence
+
+- A full run against a freshly published client after a release reported an exit of 1 and passed the rest of the cases. Every red and skip row was read against the sweep's defect-binding table, its optional precondition list, and the tracker before anything was declared new.
+- One red row carried no defect binding in the sweep table. Its symptom was fingerprinted from the mechanism string in the detail and matched to a known open tracker issue. The honest finding was a reporting gap between the binding table and the tracker, not a new product defect: the case needed a binding so that future red rows carry the issue number.
+- One red row was defect-bound and used a documentation issue that was already closed. The observed behavior still matched the bound defect shape, so the row stayed red. The issue state was not used as evidence of the defect; the observed behavior was.
+- Both skip rows named documented preconditions (an active registration that left the no-registration case without input); one unavailable row reported a precondition that the run could not satisfy (no non-terminal fixture) and was reported as an unavailability, not a failure.
+- The run exited 1 with zero unexpected red rows. That result was only after the classification, not as an initial read.
+
 ## Delivery notes
 
 - The sweep lives in the product repository; this entry is the generalized
