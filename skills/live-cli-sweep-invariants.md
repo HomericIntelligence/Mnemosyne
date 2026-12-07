@@ -64,7 +64,6 @@ Keep these four invariants. Each one has a distinct failure mode; check all four
 
 When a sweep cannot run against the live deployment (review context, no credential), verify the invariants statically: compare the listing to the bodies, check each raw body for the timeout guard, and check each mutating invocation for its gate.
 
-
 ### Read a Finished Run
 
 The invariants decide whether the sweep can be trusted before a run. A finished run still prints verdict lines, and a verdict is only a claim. Classify every red and skip row before you treat any of it as a failure to fix.
