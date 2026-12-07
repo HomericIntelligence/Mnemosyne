@@ -48,9 +48,25 @@ tags: [naming, canonical-name, slug, visible-surface, rename, alias, frozen-hist
 
 ## Failed Attempts
 
-- Sweep-and-pray: one global replace across the whole tree. Historical assertion tests invert, and rename inventories built from stale checkouts target files that no longer exist or names that no longer hold the old value; the feature-set drift silently between branch and merge.
-- Bending the validator: lowering a schema minimum so a requirement becomes legible in the declaration block. The unblocked runtime never reads that block on unbound lanes, so the guarantee takes no effect at all; the correct site is the resolution source with a relayable reference from the declaration.
-- Two separate schema limits (a declared bound cannot be below one, and a declaration cannot omit its bounds) forced exactly this split in the verified case; both limits stood, and the guarantee went to the layer that resolves it.
+| Attempt | What Was Tried | Why It Failed | Lesson Learned |
+| --- | --- | --- | --- |
+| Sweep-and-pray | One global replace across the whole tree. | Historical assertion tests inverted, and rename inventories built from stale checkouts targeted files that no longer exist or names that no longer hold the old value; the feature set drifted silently between branch and merge. | Sweep whole tokens on forward-facing surfaces only, and keep frozen artifacts in the historical spelling. |
+| Bending the validator | Lowered a schema minimum so the requirement became legible in the declaration block. | The unblocked runtime never reads that block on unbound lanes, so the guarantee took no effect at all. | Keep the declared field at its minimum-legal face value and write the real guarantee at the resolution source. |
+| Expressing the bound in the declaration | Tried to carry the guarantee in the declaration while both schema limits stood. | A declared bound cannot be below one, and a declaration cannot omit its bounds, so the declaration could not express the request. | Do not bend the validator; delegate to the layer that resolves the value and reference it from both sides. |
+
+## Results & Parameters
+
+### Configuration
+
+- Derivation grammar: keeps the characters the canonical form uses, with guards for the newly allowed characters (`..` and a leading or trailing dot fail closed).
+- Rename scope: forward-facing surfaces only — source files, text fixtures, documentation, scripts, configuration. Migrations, seed projections, and snapshot documents keep the historical spelling.
+- Alias layer: keeps the old spelling resolvable through persistence layers (alias tables, filesystem symlinks) while the fleet moves.
+
+### Expected Output
+
+- The authority spelling is canonical on every user- and filesystem-visible surface; the derived spelling stays internal to plumbing.
+- The operational guarantee holds at the source the runtime resolves the bound from, not in a declaration block the runtime does not read.
+- Residual check after the sweep: zero occurrences of the historical spelling on forward surfaces, one live spelling in frozen artifacts plus the alias and symbol layers.
 
 ## Notes
 
