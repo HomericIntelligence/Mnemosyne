@@ -1,13 +1,13 @@
 ---
 name: ci-failure-triage-and-diagnosis
-description: "Diagnose CI failures from run logs and revision-specific workflows. Distinguish source defects, missing required contexts, infrastructure failures, stale runs, rerun identity rejections, and runs that merge conflicts suppressed. Also use when a concluded job still refuses its log because the run is unfinished, when a red run predates repairs already on main, when an open PR already owns the failing node and its diff must be checked against every failing condition, or when a task's stated defect may already be reverted so the patch has no base."
+description: "Diagnose CI failures from run logs and revision-specific workflows. Distinguish source defects, missing required contexts, infrastructure failures, stale runs, rerun identity rejections, and runs that merge conflicts suppressed. Also use when a concluded job still refuses its log because the run is unfinished, when a red run predates repairs already on main, when an open PR already owns the failing node and its diff must be checked against every failing condition, when a task's stated defect may already be reverted so the patch has no base, or when a gated release or promotion run fails repeatedly and each failure must be classified by mode with one repair pull request per defect class."
 category: ci-cd
 date: 2026-10-15
-version: "2.7.0"
+version: "2.8.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: verified-local
-tags: [ci-failure, triage, log-analysis, core-dump, forensics, gdb, podman, mojo, libkgen, github-actions, rate-limit, subprocess, signal, cpu-survey, workflow-dispatch, merge-conflict, log-gating, run-status, fix-ancestry, open-pr-audit, premise-staleness]
+tags: [ci-failure, triage, log-analysis, core-dump, forensics, gdb, podman, mojo, libkgen, github-actions, rate-limit, subprocess, signal, cpu-survey, workflow-dispatch, merge-conflict, log-gating, run-status, fix-ancestry, open-pr-audit, premise-staleness, gated-delivery-loop]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/ci-failure-triage-and-diagnosis.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -29,6 +29,9 @@ are indexed in [the notes](ci-failure-triage-and-diagnosis.notes.md).
   already fixes the failing node and you must decide whether that fix is complete.
 - A task states a defect to repair, but the code the defect describes may already be reverted or
   retired on the default branch, so the patch has no base to land on.
+- A gated release or promotion run (a required-checks gate on a promotion pull request or a
+  release job) fails repeatedly on the same source: the failures fall into distinct modes, each
+  with a different fix class, and the fix must land on the default branch before the gate can pass.
 - Several unrelated PRs fail in the same job/file, or main may already be broken.
 - A PR is `BLOCKED` with no failed check because a required context never posted.
 - A push to a PR branch produced no `pull_request` runs at that head at all: the rollup and the
@@ -267,6 +270,29 @@ Prefer one `gh pr list --json ...` over a per-PR `gh pr view` loop. Stop bulk lo
 with the repository package manager, commit the lockfile, push, then rerun the failed run tied to
 the current head SHA.
 
+### 7. Deliver a gated release or promotion across reruns
+
+A repeated red gate is a defect signal, not a retry trigger. A rerun executes the same source
+and the same invocation, so it cannot clear the defect that lives in the source. Do not count on
+rerun attempts to make the gate pass; the gate passes only when the defects land on the default
+branch.
+
+1. Classify each observed failure into a mode before any further action: an artifact or identity
+   race, a timing budget, runner capacity or disk, a wrapper or job deadline, or a flaky test.
+   Each mode has a distinct fix class. Do not fix by guessing the mode; read the failure.
+2. Repair each mode with exactly one pull request against the default branch. One pull request per
+   defect class. A flaky-test or budget failure is a test-only change — a wait, a deadline, or a
+   tolerance — and it never weakens a required check, a floor, or a hard invariant. Never lower a
+   gate, raise a threshold, or skip a check to make a red gate go green.
+3. Do not rerun-chase. A repeated same-signature failure after a rerun means the defect is still
+   in the source, not that the run needs another attempt. A pass after a fix is evidence about the
+   fixed source only; it is evidence that the old invocation was bad, never that the old source
+   was good. Never merge past a red gate.
+4. After each repair lands on the default branch, re-promote or re-cut from the new tip — a new
+   promotion pull request, or an authorized re-run of the promotion whose head is the fixed commit.
+   A re-cut or re-promotion on the fixed tip is the supported trigger; a rerun of the original
+   failing invocation is not.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -284,6 +310,7 @@ the current head SHA.
 | Decorated-view match as evidence | Cited a failure line from a filtered or decorated log view as the root cause in a report and a fix dispatch | The bare job log contained zero occurrences of the quoted text; the ghost hypothesis and the dispatch built on it were wrong | Verify quoted lines in the bare authenticated log before attribution; record the view type with each quote |
 | Concluded job treated as readable log | Retried a single job's log while other jobs in the same run still ran | Every attempt returned "run is still in progress"; the conclusion belonged to the job, not the run | Gate on the run status, not the job conclusion, before log retrieval |
 | Open PR treated as the finish line | Recommended merging the open fix for a two-trigger failure without reading its diff | The open diff covered one trigger only and would have left the node red | Read the open diff against every condition in the assertion; merge both or amend one |
+| Rerun-chasing a red gate | Re-ran the promotion with failed-job reruns across many attempts while the promotion pull request was still open | Every attempt re-executed the same defective source; the gate failed identically and the promotion never landed | Classify each failure by mode, repair each mode with one pull request to the default branch, and re-promote from the fixed tip; never merge past a red gate |
 | Stale task premise repaired | Rebased a green-at-the-time patch onto the current default branch for a defect the task named | Another lane had already reverted the helper the patch extended, so the rebase resolved everything toward the default branch and left nothing to land, and the stated failure no longer reproduced | Confirm the subject symbol still exists on the default branch before diagnosing; a zero count means the defect was retired, so report the patch as superseded and re-derive the current red |
 
 ## Results & Parameters
@@ -292,6 +319,7 @@ the current head SHA.
 | --- | --- |
 | Failing evidence | `gh run view --job=<JOB_ID> --log-failed` before diagnosis |
 | Premise check | `git show origin/<default-branch>:<path> \| grep -c '<subject-symbol>'`; `0` means the defect was retired, so the patch has no base |
+| Gated delivery loop | Classify each red-gate failure by mode (identity race, timing budget, disk, deadline, flaky test), repair each mode in exactly one pull request to the default branch, and re-promote or re-cut from the fixed tip; never merge past a red gate |
 | Quote verification | Bare-log fetch plus an occurrence count above 0 for each quoted token |
 | Log availability | Run status `completed`; a concluded job alone does not unlock its log |
 | Fix ancestry | `git merge-base --is-ancestor <fix> <tested-sha>` before attributing a failure |
