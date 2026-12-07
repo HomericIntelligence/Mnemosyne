@@ -71,7 +71,7 @@ CONSOLIDATIONS: list[Consolidation] = [
     },
     {
         "canonical": "testing-module-patch-target-after-extraction",
-        "version": "2.2.0",
+        "version": "2.3.0",
         "absorbed": ["testing-dual-patch-multiple-call-paths"],
     },
     {
