@@ -1,16 +1,16 @@
 ---
 name: git-worktree-parallel-execution-lifecycle
-description: "Use when parallel agents need isolated Git state; one issue is split across disjoint owners; worktree creation races across processes; branch ownership, stale, locked, dirty, submodule, or foreign-repository worktrees must be classified; hundreds of stale worktrees need a bulk audit and removal; or cleanup is constrained by preservation and destructive-action policy."
+description: "Use when parallel agents need isolated Git state; one issue is split across disjoint owners; worktree creation races across processes; branch ownership, stale, locked, dirty, submodule, or foreign-repository worktrees must be classified; hundreds of stale worktrees need a bulk audit and removal; or cleanup is constrained by preservation and destructive-action policy; or a worktree-creation helper fails on an unsupported Git version."
 category: tooling
 date: 2026-08-06
-version: "2.4.0"
+version: "2.5.0"
 license: BSD-3-Clause
 verification: unverified
 user-invocable: false
 tags: [worktree, git, parallel-agents, wave-execution, cleanup, branch-collision, contamination,
   locked-worktree, staged-files, rebase-merge, myrmidon, safety-net, lifecycle, submodule,
   squash-merge, hand-to-user, first-writer-wins, branch-ownership, superseded, porcelain,
-  nul-delimited, path-safety, bulk-cleanup, dry-run, archive]
+  nul-delimited, path-safety, bulk-cleanup, dry-run, archive, creation-helper-fallback]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/git-worktree-parallel-execution-lifecycle.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -47,6 +47,8 @@ The complete superseded source is in
   space, and the worktree root holds hundreds of worktrees.
 - Hundreds of worktrees accumulated and only a few dozen have an open pull request.
 - Old release trees or evidence directories must be retired by age.
+- A worktree-creation helper or driver fails at preparation because the installed Git rejects
+  `git worktree list --porcelain -z`.
 
 ## Verified Workflow
 
@@ -82,6 +84,47 @@ git diff --name-only --cached
 If several logical items resolve to the same branch, admit exactly one writer. Reuse is safe only
 for the requesting item's expected path. Treat later writers as permanently superseded; retrying
 cannot create ownership.
+
+### 1A. Creation helper failure on an old Git version
+
+A creation helper (or a driver that wraps one) can fail at preparation before it creates anything.
+The signature is a hard preflight error, not a race: the helper calls
+`git worktree list --porcelain -z` to resolve the primary project root, and the installed Git
+rejects the switch:
+
+```text
+error: unknown switch `z'
+```
+
+`git worktree list --porcelain -z` needs a Git with `-z` support for the list command (Git 2.36 or
+newer). An older build, such as Git 2.34.x, aborts the helper with exit 128 before the worktree is
+created. The failure happens at the start of preparation, not during the `git worktree add` call.
+
+Use a native fallback. Do not hand-edit the helper to drop or fake the `-z` call: the helper is a
+trusted tool, and the fallback must be a presentation of the same checks, not a workaround of the
+guard. Record the evidence in the delivery report:
+
+```bash
+git --version                                     # e.g. git version 2.34.1
+<helper> --dry-run ...                             # capture the exact failed command
+```
+
+Then rerun the preparation as plain commands with the checks the helper performs:
+
+```bash
+git fetch origin                                   # exact base SHA (e.g. origin/main)
+git ls-remote --exit-code --heads origin <branch>  # branch must be absent locally and remotely
+git branch --list <branch>                          # no local branch yet
+git worktree list                                  # path must be absent
+git worktree add -b <unique-branch> <absolute-path> <exact-base-SHA>
+git -C <absolute-path> rev-parse HEAD              # must equal the recorded base SHA
+```
+
+Confirm the destination is inside the same primary project and that the `.worktrees/` ignore rule
+is present, and verify the worktree HEAD equals the exact base SHA before every commit. Use
+`git -C <path>` (or a `cd` chained with `&&`) instead of bare `cd`, and report the broken helper
+honestly: the delivery report states that the helper was not used and why (the exact failure
+signature, the Git version, and the fallback commands run), instead of claiming helper success.
 
 ### 2. Split work by dependencies and hot files
 
@@ -292,6 +335,7 @@ create a new owned worktree and redo the work there. To recover the vanished wor
 | Branch reuse for a second logical issue | Branch reuse for a second logical issue | Creates two writers for one head | First writer wins; later item is superseded |
 | `cd` into a worktree that a host had removed, then a git command | The `cd` failed and the next command ran in the current directory | A fetch and a rebase ran in the shared checkout | Verify the path or use `git -C`; after a slip check head, rebase directories, status, and stash list |
 | Diffing a worktree's `HEAD` against the PR's squash/rebase merge commit as a content-equivalence proxy | Used because the PR's recorded `headRefOid` was already pruned after the host auto-deleted the merged branch | The merge commit also carries every unrelated change `main` picked up since the merge-base, so the diff reports noise regardless of whether the candidate's own content landed | Treat a missing `headRefOid` as unverifiable, not as proof either way; preserve the worktree and report the exact mismatch |
+| Patch the creation helper or re-spell the `--porcelain -z` call to sneak past the guard | The helper dies at preparation because the installed Git rejects it | A helper patch is not authority over the target repository; the wrapper records a false success and hides the real failure | Report the failure, the Git version, and the fallback commands in the delivery report; run the native preparation instead |
 
 ## Results & Parameters
 

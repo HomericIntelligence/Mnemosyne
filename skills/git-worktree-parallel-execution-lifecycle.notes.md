@@ -17,6 +17,7 @@ The byte-exact prior main is archived once in the history companion and is not d
 | Submodule worktree removal refusal | [Immutable source snapshot](https://github.com/HomericIntelligence/Mnemosyne/blob/1ae0cb498e5250c341c2a4bf585f97e2a28060af/skills/git-worktree-parallel-execution-lifecycle.md) of the Odysseus cleanup, 2026-07-13; ProjectOdyssey [PR #5582](https://github.com/HomericIntelligence/Odyssey/pull/5582) context | verified-local | Plain remove and deinit failed; force command handed to user |
 | First-writer-wins shared branch | [Immutable source snapshot](https://github.com/HomericIntelligence/Mnemosyne/blob/1ae0cb498e5250c341c2a4bf585f97e2a28060af/skills/git-worktree-parallel-execution-lifecycle.md) of the ProjectHephaestus design review, 2026-07-26 | unverified | Proposed typed ownership/admission contract |
 | NUL-safe porcelain parser | [Immutable source snapshot](https://github.com/HomericIntelligence/Mnemosyne/blob/1ae0cb498e5250c341c2a4bf585f97e2a28060af/skills/git-worktree-parallel-execution-lifecycle.md) of the ProjectHephaestus cleanup plan, 2026-08-06 | unverified | Proposed `--porcelain -z` stateful parser |
+| Creation helper failed on an old Git | Observed local case, 2026-12 | verified-local | Native fallback; helper reported broken in the delivery report |
 
 ## Detailed Evidence
 
@@ -54,6 +55,17 @@ foreground time limit, and the installed Git was older than the stale-worktree m
 script did the work. Separately, 169 old record directories belonged to another user with mode 0700.
 They returned "Permission denied", so the owner received the exact `rm` command, and the empty
 state was verified afterward. The counts are approximate and come from one session.
+
+The creation-helper case came from a fresh worktree preparation in a repository client whose Git
+was too old for `git worktree list --porcelain -z`. The helper rejected the construction at the very
+start of preparation, before any worktree was created. The observed signature was a hard preflight
+error (`error: unknown switch \`z\``, exit 128) from the CLI call. The installed build was
+Git 2.34.1. A native fallback sequence (branch and path absence checks against the exact base SHA,
+then `git worktree add -b <branch> <path> <base>`) produced the same isolated worktree the helper
+would have created. The native sequence recorded the same checks and the same exact base SHA, so
+the fallback stayed within the same contract as the helper. The helper was reported broken honestly
+in the delivery evidence instead of claiming success through a patched wrapper. The global
+helper-failure policy is not verified beyond this one local case; treat the branch as `unverified`.
 
 ## Provenance
 
