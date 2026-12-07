@@ -1,8 +1,8 @@
 ---
 name: git-commit-signing-failures-and-setup
-description: "Use when required-signature policy blocks a conflict-free PR; GitHub reports unsigned, no_user, unknown_key, unverified_email, or bad signatures; local cryptographic checks disagree with GitHub; noninteractive workers silently fail to sign; a fresh headless host needs SSH signing; a restored host or later session inherits a stale signing-key path; email privacy rejects a push; amend produced a signed sibling that the PR did not adopt; a healthy signing host still yields an unsigned commit; a single-introduced-commit range needs only a tip amend; or an aggregate required job fails as a cascade of the named failing job; a merge-queue repository never admits an armed, CI-green PR and no `merge_group` run appears for it; Diagnose with REST, align identity and registered key, re-sign every affected commit without changing content, verify an embedded signature in place after key registration, separate verification noise from a real fault, and verify the exact remote PR head before merge."
+description: "Use when required-signature policy blocks a conflict-free PR; GitHub reports unsigned, no_user, unknown_key, unverified_email, or bad signatures; local cryptographic checks disagree with GitHub; noninteractive workers silently fail to sign; a fresh headless host needs SSH signing; a restored host or later session inherits a stale signing-key path; email privacy rejects a push; amend produced a signed sibling that the PR did not adopt; a healthy signing host still yields an unsigned commit; a single-introduced-commit range needs only a tip amend; an aggregate required job fails as a cascade of the named failing job; local verify-commit reports that gpg.ssh.allowedSignersFile needs to be configured and exist; a merge-queue repository never admits an armed, CI-green PR and no `merge_group` run appears for it; Diagnose with REST, align identity and registered key, re-sign every affected commit without changing content, verify an embedded signature in place after key registration, separate verification noise from a real fault, and verify the exact remote PR head before merge."
 category: tooling
-date: 2026-12-06
+date: 2026-12-07
 version: "2.10.0"
 user-invocable: false
 license: BSD-3-Clause
@@ -50,6 +50,9 @@ not completed through a green merge. Case evidence is in
 - A signed amend creates a sibling SHA and the open PR remains pinned to the old head.
 - Local `verify-commit` prints `No principal matched` or `invalid key` while the same output also
   says `Good "git" signature`.
+- Local `verify-commit` exits non-zero with `gpg.ssh.allowedSignersFile needs to be configured and
+  exist for ssh signature verification` and no `Good "git" signature` line, although the commit
+  carries an SSH signature block.
 - Local `verify-commit` cannot check commits authored by other people.
 - Fleet tooling might rewrite a bot or another owners PR.
 - A worker runs commands with an isolated `HOME` and `git commit -S` fails with `No secret key`,
@@ -218,6 +221,8 @@ home-directory move or host replacement, and signing then fails at commit time:
 git config --get gpg.format
 git config --get user.signingkey
 test -f "$(git config --get user.signingkey)"   # SSH: the key file must exist now
+git config --get gpg.ssh.allowedSignersFile    # SSH verify only; signing does not need it
+test -f "$(git config --get gpg.ssh.allowedSignersFile)"   # unset or missing: verify-commit cannot run
 git log -1 --pretty=format:'%G?' || true
 ```
 
@@ -384,6 +389,7 @@ must all pass independently.
 | Local output | Cause | Action |
 | --- | --- | --- |
 | `Good "git" signature` then `<file>: invalid key` or `No principal matched` | The `allowed_signers` file that the command used is not valid for this key | Inspect the file the command **actually** read. Do not conclude the repository configuration is wrong |
+| `error: gpg.ssh.allowedSignersFile needs to be configured and exist for ssh signature verification` (exit non-zero, no `Good` line) | Signing succeeded, but no allowed-signers file is configured or the configured file does not exist; verification never starts | Bootstrap the file from the public signing key and set the config (below). Do not re-sign or re-amend: the signature is already in the object |
 | `using RSA key <id>` then `Can't check signature: No public key` | The commit is GPG-signed by another person; this host is configured for SSH signing | Expected. This says nothing about your commits |
 | `Good "git" signature` with no error | Signing and local verification both work | Stop. There is no signing problem |
 
@@ -406,6 +412,22 @@ Do not modify the shared `allowed_signers` file because a temporary or self-gene
 failed to parse. A malformed helper file that a test command created is not evidence about
 the real configuration.
 
+Bootstrap a missing file only when the config is unset or names a file that does not exist.
+Each row is `<principal> <key-type> <public-key-body>`; fields 1–2 of the public key file give
+the last two parts. Test a candidate file with `-c` before you persist it, then set the config
+and re-verify the same commit object:
+
+```bash
+printf '* %s\n' "$(cut -d' ' -f1,2 <path-to-signing-key>.pub)" > ~/.config/git/allowed_signers
+git -c gpg.ssh.allowedSignersFile=~/.config/git/allowed_signers verify-commit HEAD
+git config --global gpg.ssh.allowedSignersFile ~/.config/git/allowed_signers
+git verify-commit HEAD   # expect: Good "git" signature for * ...
+```
+
+Use a principal pattern that the signer accepts (for example `*`, the account login, or the
+commit email) instead of `*` when a narrower row is required. Do not store a private key or a
+real public-key body in guidance or notes.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -426,6 +448,7 @@ the real configuration.
 | Diagnose an aggregate gate as an independent defect | Investigated the summary job after the named policy job already reported the failure | The aggregate mirrors its failing dependencies; there was no separate defect | Read the dependency list; fix the named failing job and the aggregate follows |
 | Recreate the commit through the REST git API | Created a commit with `gh api repos/<O>/<R>/git/commits` to obtain a hosted signature | The created commit returned `unsigned`; that token type received no hosted signature | Register the signing key or use a signing-capable hosted path (section 1); check `verified/reason` before you move the ref |
 | Treat `No principal matched` as a broken config | Reported the shared `allowed_signers` file as malformed without reading it | The file was valid and unchanged; the message came from a malformed temporary file that a test command generated | Read the `Good "git" signature` line and inspect the file that the command actually read |
+| Treat a missing allowed-signers file as an invalid signature | `verify-commit` exited non-zero with `gpg.ssh.allowedSignersFile needs to be configured and exist` after a successful `-S` amend, with no `Good` line | Signing had succeeded; only local verification configuration was absent, so the signature was never checked | Confirm the SSH signature block is present, bootstrap the allowed-signers file from the public key, test it with `-c`, set the config, and re-verify the same object. Do not rewrite the commit again |
 | Treat `Can't check signature` on a base commit as a fault | Diagnosed a signing problem from commits authored by other people | Those commits are GPG-signed and the host uses SSH signing, so the check cannot succeed | Test your own commit, not the base history, when you diagnose signing |
 | Trust a recorded key path | Reused the signing-key path that a prior session recorded | The path did not exist on the current host; signing failed when composing the commit | Preflight `gpg.format` and `user.signingkey`, and confirm the key file exists on the live host before you commit |
 | Trust arming as the diagnosis | Re-armed every stuck PR and re-polled for over half the session | Auto-merge status reports intent, never the admission reason; the queue simply never scheduled a batch | Probe the enrollment mutation (section 2) at the first unexplained long BLOCKED |
@@ -440,6 +463,7 @@ the real configuration.
 | Identity source | `git config --show-origin --get user.email` resolves to a verified email or canonical noreply; author, committer, and sign-off agree |
 | SSH key registration | Signing key, not authentication-only |
 | Signing preflight | `gpg.format` set, `user.signingkey` set, and the key file present on this host |
+| Verification preflight (SSH) | `gpg.ssh.allowedSignersFile` set and the file exists before you require a local `verify-commit` pass; a missing file blocks verification, not signing |
 | Content preservation | `git diff <old-head> HEAD` empty after pure re-sign |
 | In-place key repair | `unknown_key` only: register the key, re-run the check, no force-push |
 | Object classification | `git cat-file commit <sha>`: `gpgsig` present means signed, missing means unsigned |
@@ -471,6 +495,11 @@ the real configuration.
   `unsigned`, while merge commits created by the Merge API read `valid`. A GitHub UI upload
   produced a signed commit through a path that could not complete in the session, so its
   signature was not observed.
+- Missing allowed-signers bootstrap (operator session, 2026-12): verified-local. A pure
+  re-sign amend kept the tree unchanged, but `git verify-commit` exited non-zero because
+  `gpg.ssh.allowedSignersFile` was unset. A candidate file built from the public signing key
+  verified the same object through `-c`; after the config was set, plain `git verify-commit`
+  passed on that unchanged SHA. No second rewrite was needed.
 
 ## Companions
 

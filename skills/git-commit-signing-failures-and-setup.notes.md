@@ -17,6 +17,7 @@ prior main is archived in [history](https://github.com/HomericIntelligence/Mnemo
 | Unsigned object from a healthy signing host (operator session, 2026-11) | this amendment | verified-ci | Added object-level unsigned classification (`git cat-file`, no `gpgsig` header) and the sole-commit amend boundary |
 | Aggregate required job fails as a cascade (operator session, 2026-11) | this amendment | verified-ci | Documented that the aggregate mirrors its named failing dependency; fixing the dependency passes both jobs |
 | Hosted path signs or does not sign (operator session, 2026-12) | this amendment | verified-local | Added the hosted-path table: Git Data API commit is unsigned, the UI edit and the Merge API are signed; the UI path was not completed |
+| Missing allowed-signers file blocks local verification (operator session, 2026-12) | this amendment | verified-local | Added the missing-file diagnostic and bootstrap: a re-signed object verified in place after the file was built from the public key and the config was set; no second rewrite |
 
 ## Case Details
 
@@ -100,6 +101,18 @@ upload page accepted the intended file, but the file-content control did not reg
 the session did not commit through the UI. The REST check on the new SHA, not the path name,
 decided each result.
 
+### Missing allowed-signers file blocks local verification
+
+A pure re-sign amend produced a signed object with an unchanged tree. The next
+`git verify-commit` exited non-zero with `gpg.ssh.allowedSignersFile needs to be configured
+and exist for ssh signature verification` and printed no `Good "git" signature` line. The
+signing configuration named a public key file that existed on the host, but the
+allowed-signers config was unset. A candidate file built from fields 1–2 of that public key
+verified the same object when supplied through `-c gpg.ssh.allowedSignersFile=...`. After the
+config was set to that file, plain `git verify-commit` passed on the unchanged SHA. The
+diagnostic split is therefore: signing needs `gpg.format` and `user.signingkey`; local
+verification also needs a configured, existing allowed-signers file.
+
 ### Merge-queue admission held by an unsigned ancestor
 
 CI-backed. `enqueuePullRequest` returned `UNPROCESSABLE` with `Commits must have verified
@@ -113,6 +126,7 @@ authors preserved), the required gate re-ran green and the merge queue admitted 
   preservation, force-with-lease scope, PR-head proof, sibling recovery boundary, the
   in-place `unknown_key` repair, object-level unsigned classification, the sole-commit amend
   boundary, the email-attribution classification and config-origin preflight, the
-  aggregate-gate cascade reading, and the hosted-path signing table.
+  aggregate-gate cascade reading, the hosted-path signing table, and the missing
+  allowed-signers verification bootstrap.
 - Moved here: repository-specific PRs, incident chronology, and fleet statistics.
 - Archived only: exhaustive status-code tables, command transcripts, and repeated examples.
