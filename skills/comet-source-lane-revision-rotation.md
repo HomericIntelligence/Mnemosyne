@@ -87,6 +87,14 @@ GENERATION  in-allocation restart refused? -> the expected branch across a revis
    files fail it), the staging umask is 022 (group-writable entries fail an
    inventory policy), and the context argument is the absolute canonical
    packaged path (a relative path is refused).
+   One preflight remains: the install directories must carry the mode the
+   stage requires. Both `venv` and `venv/sources` must be mode 0o700. A legacy
+   release-era root carries a 0o755 venv and is refused with `the private
+   installation directory has unsafe metadata`. Fix it in place, metadata only
+   — `chmod 0700 <admin>/venv` (and the same for `venv/sources` when it is not
+   already 0o700). Owner, group, content, and the sibling release-era
+   directories (`dependencies`, `releases`, `dependency-artifacts`) stay
+   untouched, and the aside records are never chmod'ed or deleted.
 3. **Roll the operator onto the control identity of its new build.** The
    context identity changes with the source revision even when the registered
    context YAML bytes are identical (the identity derives the runtime-control
@@ -156,6 +164,7 @@ GENERATION  in-allocation restart refused? -> the expected branch across a revis
 | Revert the records to the new build with `gateway bootstrap-reconcile`. | Refused: `the exact scheduler identity proof failed` because the live job carried the old revision as its worker identity. | The reconcile of a live job obeys the same identity proof. | The typed reconcile corrects nothing after a revision change. |
 | Wait for the gateway keeper to repair the mismatch alone. | `gateway keeper skipped one pass: the accounting observation of job <id> failed: ValueError` printed once per pass, forever. | The keeper's designed off-state needs one valid live-job observation, and the proof itself failed. | The keeper's skip-empty loop ends only when a coherent recorded identity exists again, after the records-aside move. |
 | Start once before the stale public record is gone (`gateway up`). | Refused with `the public gateway does not match the selected context`. | An existing foreign, malformed, or linked public record keeps the fail-closed rule. | The public record must go with the stale set; the fresh generation republishes a coherent one during activation. |
+| Re-run the stage on a legacy root without checking the install directory modes. | Started the bootstrap on a root that carried a 0o755 `venv` or `sources` directory. | Refused with `the private installation directory has unsafe metadata` at the `venv` or `sources` preflight. | Check `venv` and `venv/sources` for mode 0o700 and chmod metadata only before the clean re-run. |
 
 ## Results & Parameters
 
