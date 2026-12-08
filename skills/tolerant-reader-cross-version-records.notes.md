@@ -65,3 +65,65 @@ helper, plugin, refresher, or scheduled job must store an absolute path, or
 resolve the path at read time against a stable base. The behavior test must
 execute the generated consumer from a different working directory. A test that
 runs only in the selection directory does not show this failure.
+
+## Preserved values during a runtime-policy migration
+
+Source evidence: a reviewed and merged runtime-policy migration moved per-record
+scaling limits to one global budget. Two supported predecessor releases still
+read paired per-record limits and enforced dependent floors. The first design
+kept the old record shape but recalculated the old limit from the new budget.
+Review showed that this could reduce work that the older release had accepted.
+Zero and sub-unit current values also had no valid representation under the old
+validation contract.
+
+The accepted design captured the exact old values before the first current
+write and carried those values through later compatibility projections. The
+current release ignored the old policy fields. Changes to the global budget did
+not rewrite predecessor records. A deployment with no supported predecessor
+reader emitted no compatibility record. A record first created during the
+mixed-release window used the documented predecessor initialization contract,
+validated before any externally visible side effect, while the current release
+continued to use only the global budget.
+
+## Shared dependent fields and legacy writers
+
+A later review found that preserving the old maximum was insufficient when a
+shared minimum or dependent offset changed. A current write could be valid
+under the global budget but leave the old minimum above its preserved maximum,
+remove one member of a required pair, or make minimum plus offset exceed the
+maximum. Direct field writes and unset operations bypassed the grouped command
+that had previously checked the pair.
+
+The accepted design validated both generations before the existing atomic
+compare-and-swap publication. A rejected shared write published nothing and
+left both generations on their previous valid record. It did not clamp the old
+constraint or silently remove one member of a pair. Older writers retained
+their own behavior. Current readers used tolerant last-good handling for an
+invalid current candidate, and a later current writer started from the actual
+older-writer document.
+
+A deprecated record-scoped command also retained its old validation, scope, and
+single-document grouped write. Translating that command into a global write
+would have changed other records and broken its failure contract.
+
+Verification: **verified-ci**. The merged implementation exercised both real
+predecessor generations, old and new writers, intermediate publication states,
+zero and sub-unit current values, dependent-floor refusals, and no-side-effect
+failures. The required hosted checks passed.
+
+## Decision value
+
+Shape compatibility does not preserve runtime behavior when the old reader
+enforces values. Preserve the accepted old values, not a conversion of the new
+policy. Treat every shared dependent-field write as a two-generation contract
+check before one atomic publication. Keep a legacy compatibility writer's
+scope and validation until that interface retires.
+
+## Source links
+
+- Public requirements and design reviews: https://github.com/LLM360/comet/issues/7220
+- Public merged implementation and verification: https://github.com/LLM360/comet/pull/7239
+
+The evidence above is generalized. It omits environment, user, cluster, and
+credential identifiers. The links identify the public source review and merged
+change; no secret or private payload is copied here.
