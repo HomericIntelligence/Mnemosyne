@@ -61,7 +61,7 @@ was too old for `git worktree list --porcelain -z`. The helper rejected the cons
 start of preparation, before any worktree was created. The observed signature was a hard preflight
 error (`error: unknown switch \`z\``, exit 128) from the CLI call. The installed build was
 Git 2.34.1. A native fallback sequence (branch and path absence checks against the exact base SHA,
-then `git worktree add -b <branch> <path> <base>`) produced the same isolated worktree the helper
+then `git worktree add -b &lt;branch&gt; &lt;path&gt; &lt;base&gt;`) produced the same isolated worktree the helper
 would have created. The native sequence recorded the same checks and the same exact base SHA, so
 the fallback stayed within the same contract as the helper. The helper was reported broken honestly
 in the delivery evidence instead of claiming success through a patched wrapper. The global
