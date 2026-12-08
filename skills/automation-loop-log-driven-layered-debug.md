@@ -52,7 +52,7 @@ Trigger phrases / situations that should route to this skill:
 
 1. Debugging `hephaestus-automation-loop` or a multi-stage `plan → implement → drive-green` pipeline from its `output.log`.
 2. A single symptom ("PR not reviewed", "issue not implemented", "loop did nothing") turns out to be a STACK of layered bugs revealed one at a time as each prior blocker is removed.
-3. A PR sits open with no review traffic at all. Check the [reachability precheck](#reachability-precheck-a-pr-that-no-lane-can-reach) before you change pipeline code.
+3. A PR sits open with no review traffic at all. Check the [reachability precheck](#0-reachability-precheck-a-pr-that-no-lane-can-reach) before you change pipeline code.
 3. A fix "didn't work" — but the loop runs the EDITABLE working-tree code and the fix was never dev-installed.
 4. `--issues` was given PR numbers instead of ISSUE numbers (planner "Could not resolve to an Issue").
 5. Validating an automation-loop fix with a scoped re-run before declaring victory.
