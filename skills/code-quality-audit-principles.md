@@ -310,7 +310,6 @@ permits it; an early safe action does not excuse fabricating a successful outcom
 - Use focused observable checks for bugs, unchanged characterization behavior for valid rewrites, and
   regression tests for decisions that are user-visible or load-bearing through old/new readers.
 
-
 ### Evidence recorded from the verified implementation
 
 | Evidence | Result |
