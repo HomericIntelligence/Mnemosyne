@@ -52,3 +52,23 @@ machinery:
   decision because the architecture text discourages persistent services on
   login-class hosts while the transport requires the daemon on each
   administrator host.
+
+### A restart owner inside the failure domain
+
+A later case applied the same rule to a keeper-enabled operator. The operator
+ran as a step of the long-lived inference allocation that it was meant to
+replace. When the allocation reached its multi-day time limit, the operator
+step ended with it. No process remained to submit a replacement, and the
+service and its client discovery record went down together.
+
+Two read-only checks settled the diagnosis:
+
+- The submitted job record showed the old time limit, although an operator had
+  extended the walltime in the deployment root profile. The running release
+  read packaged profile data, which shadowed the edited root file.
+- The keeper state record still named the ended job. The keeper had been alive
+  only inside that job.
+
+The recovery started the keeper-enabled operator in a standing allocation
+that outlived the service. It then submitted the service again from that host
+and confirmed the new job in the keeper state record.
