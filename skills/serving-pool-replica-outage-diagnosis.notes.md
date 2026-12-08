@@ -223,3 +223,7 @@ current record and the victims' partition. That classification was wrong.
   scheduler fields are described generically. No secret, credential, regulated
   record, or erasure-requested material appears in the selected current or prior
   content inspected at the delivery base.
+
+## No-job-created branch: supporting evidence (v1.7.0)
+
+A production pool sat at zero live replicas for three days after a hot swap. Three holder jobs were RUNNING and accounting showed no failed job. The supervisor log held four repeating refusals, each hundreds of times: a cookbook that could not be read under the retired model name, "no config entry", a replica "not issued" because the pool had no registered artifact, and "holder does not serve yet". The release tree shipped the cookbook only under the renamed model. The administrative status for the retired name failed with "not configured"; the status for the renamed model reported a release pin. The source branch already used the new name in its context and alias table, so the fix was a release, not a source change.
