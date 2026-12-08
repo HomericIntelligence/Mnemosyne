@@ -1,9 +1,9 @@
 ---
 name: pr-ci-failure-triage-preexisting-vs-introduced
-description: "Classify red PR checks as introduced, pre-existing, flaky, environmental, stale-commit, or status-rollup artifacts before fixing or rerunning. Use after rebases/force-pushes, unrelated failures, merge-preview coverage changes, or hosted-only process-launch errors. Also use when the required check is a fan-in gate reported by a ruleset, when the failing symbol on the base was deliberately removed, when a base update turns a green branch red without a textual conflict, when grouped or sharded logs hide individual failed node identities, when failures reproduce only on the local host, or when a path-filtered check fails on stale in-repo plan inputs that main already repaired. Also use when an aggregate gate fails its own report step because a producer job output key is absent from `needs` while every upstream job succeeded. Also use when a green comparison lane may never execute the failing node because event-scoped profiles or shard planners select different test sets on identical trees. Also use when the default branch's CI is red at or immediately after your squash merge and a task gate requires green main CI before you report, or when per-commit run lookups return empty because the branch does not run every push. Also use when only some failing nodes reproduce on a pristine trunk worktree, or when a test fails as an absent exception because a derived identity stopped covering the edited dimension. Also use when a pre-existing classification leaves a follow-up-issue obligation while an aggregate tracker may already own the failing group — dedupe against open trackers before filing. Also use when a rebase or push gate must decide whether a red local run of the change's own test files belongs to the rebased head or reproduces unchanged at the pristine base commit. Also use when a content guard fails with an expected-versus-actual version or constant mismatch that you did not edit, or when your change's own content checks pass but one repository-wide guard fails on an unchanged file. Also use when a second lane drives the identical artifact from the identical prompt and pushes or reruns checks during your session. Also use when a fail-closed guard asserts a stat invariant such as a directory `st_nlink >= 2` and a whole module goes red on this host, because a shared-storage mount can report metadata values a local filesystem cannot produce. Also use when a guard that the branch adds reads a host-bound input such as the local deployment context and refuses a test fixture built to an older shape that passed at the base commit."
+description: "Classify red PR checks as introduced, pre-existing, flaky, environmental, stale-commit, or status-rollup artifacts before fixing or rerunning. Use after rebases/force-pushes, unrelated failures, merge-preview coverage changes, or hosted-only process-launch errors. Also use when the required check is a fan-in gate reported by a ruleset, when the failing symbol on the base was deliberately removed, when a base update turns a green branch red without a textual conflict, when grouped or sharded logs hide individual failed node identities, when failures reproduce only on the local host, or when a path-filtered check fails on stale in-repo plan inputs that main already repaired. Also use when an aggregate gate fails its own report step because a producer job output key is absent from `needs` while every upstream job succeeded. Also use when a green comparison lane may never execute the failing node because event-scoped profiles or shard planners select different test sets on identical trees. Also use when the default branch's CI is red at or immediately after your squash merge and a task gate requires green main CI before you report, or when per-commit run lookups return empty because the branch does not run every push. Also use when only some failing nodes reproduce on a pristine trunk worktree, or when a test fails as an absent exception because a derived identity stopped covering the edited dimension. Also use when a pre-existing classification leaves a follow-up-issue obligation while an aggregate tracker may already own the failing group — dedupe against open trackers before filing. Also use when a rebase or push gate must decide whether a red local run of the change's own test files belongs to the rebased head or reproduces unchanged at the pristine base commit. Also use when a content guard fails with an expected-versus-actual version or constant mismatch that you did not edit, or when your change's own content checks pass but one repository-wide guard fails on an unchanged file. Also use when a second lane drives the identical artifact from the identical prompt and pushes or reruns checks during your session. Also use when a diff touches only unclassified paths and a fail-closed CI classifier runs every optional check family and a deterministic failure in a check family unrelated to the diff reproduces on a re-run with no migrations or SQL in the diff — classify that as pre-existing main breakage, report it with evidence, and do not fold the repair into the PR. Also use when a fail-closed guard asserts a stat invariant such as a directory `st_nlink >= 2` and a whole module goes red on this host, because a shared-storage mount can report metadata values a local filesystem cannot produce. Also use when a guard that the branch adds reads a host-bound input such as the local deployment context and refuses a test fixture built to an older shape that passed at the base commit."
 category: ci-cd
-date: 2026-11-07
-version: "2.14.0"
+date: 2026-12-08
+version: "2.15.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: verified-ci
@@ -107,6 +107,13 @@ and the complete prior version is in
 - A guard that the branch adds reads a host-bound input, such as the local deployment context,
   and refuses a test fixture built to an older shape that the same node accepted at the base
   commit.
+- A diff touches only unclassified paths (for example a model cookbook YAML or a docs-generator
+  script that the CI path selector does not recognize), so the selector fails closed and every
+  optional check family — including postgres-integration — runs on a docs/config-only PR. A
+  deterministic failure in a check family unrelated to the diff is main breakage, not introduced:
+  classify as pre-existing, report the failure with evidence (a deterministic re-run, and a diff
+  with no migrations or SQL), and do not fold the repair into the PR. Do not fix main's migration
+  from a docs PR; file the failure separately.
 
 ## Verified Workflow
 
@@ -399,6 +406,17 @@ the real payload. Do not amend an arbitrary tip when the unwanted commit is lowe
   rewrites it hides the defect and expands scope. Record the bracket evidence in the PR, name the
   owning change, and keep the disposition on the strength of the change's own passing checks. Edit
   the literal only when the pin is in your write allowlist and the task owns it.
+- Fail-closed every-family failure, unrelated to the diff: a diff that touches only unclassified
+  paths makes the CI path selector fail closed and every optional check family runs — including
+  postgres-integration. When a deterministic failure in one such family reproduces on a re-run
+  and the diff carries no migrations or SQL, classify it as pre-existing main breakage. Report
+  the evidence (the re-run outcome, the diff shape); do not fix main's migration in this PR; do
+  not fold the repair into the docs/config change. File or name the follow-up separately.
+  Example: a docs-only PR edits a model cookbook and a docs generator; the selector runs the
+  full battery; postgres-integration fails deterministically with a SQL syntax error in a
+  main-code migration the PR never touches. No migrations in the diff; a re-run reproduces the
+  identical error. That is main breakage — record it, leave the repair to main, and keep the PR
+  on its own passing checks.
 - Rollup artifact: no code change; wait for/read the current-head run.
 - New-check failure: fix the check or product contract; do not compare it to a nonexistent main run.
 
