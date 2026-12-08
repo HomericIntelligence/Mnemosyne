@@ -15,7 +15,7 @@ readers use the versioned path. An older strict reader keeps parsing the
 path it already knows. A behavior test parses the predecessor projection
 with a strict reader and the new record with the current reader.
 
-## Decision value
+### Decision value
 
 A tolerant read model fixes additive-field failures in readers that can be
 rebuilt. It cannot repair a reader already deployed with a strict model and
@@ -40,7 +40,7 @@ exists, the reader keeps the predecessor path. Tests published both records,
 exercised every reader boundary, and compared the predecessor bytes before and
 after each run. A predecessor-only deployment kept its existing behavior.
 
-## Decision value
+### Decision value
 
 Path-level versioning has two sides. The writer must keep the predecessor shape
 at the old path for deployed strict readers. Every current reader must resolve
@@ -111,7 +111,7 @@ predecessor generations, old and new writers, intermediate publication states,
 zero and sub-unit current values, dependent-floor refusals, and no-side-effect
 failures. The required hosted checks passed.
 
-## Decision value
+### Decision value
 
 Shape compatibility does not preserve runtime behavior when the old reader
 enforces values. Preserve the accepted old values, not a conversion of the new
