@@ -10,6 +10,11 @@ is retained here.
   revision. Focused tests had already passed before the live smoke.
 - A read-only gateway catalog query supplied the available models. The selected low-cost
   instruct model accepted the intended chat-generation route during preflight.
+- A catalog row that is first in the list is not proof of liveness: the served rows arrive
+  sorted by name, not by liveness, and rows the serving system reports not live can sort
+  first. Filtering to the rows the gateway reports live — before selecting — is required,
+  and a check that finds nothing reported live must stop instead of firing at a not-live
+  target.
 - Three public dataset configurations supplied two-row slices with multiple-choice,
   arithmetic, and symbolic-reasoning inputs. Each derived configuration retained its real
   parser and grader, used a unique smoke identity, and declared the actual slice length.
@@ -43,5 +48,6 @@ Existing guidance separately covers real producer-to-consumer contract tests, pe
 CLI sweep verdicts, synthetic training smoke gates, request-boundary invariants, and durable
 artifact redaction. This entry combines the different decisions needed for a live evaluator
 smoke: real dataset slices, explicit external-call budgets, generation-to-grade artifact
-reconciliation, terminal-finish checks, observed-versus-configured retry coverage, and a
-strict prohibition on quality claims from tiny scores.
+reconciliation, terminal-finish checks, observed-versus-configured retry coverage, a
+strict prohibition on quality claims from tiny scores, and the live-presence filter:
+selection must derive from the served rows' own liveness report, never from list order.

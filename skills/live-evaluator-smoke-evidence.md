@@ -3,7 +3,7 @@ name: live-evaluator-smoke-evidence
 description: "Prove that a live endpoint-backed evaluator completes generation and grading without treating a tiny benchmark as model-quality evidence. Use when smoke-testing an evaluator through a multi-model inference gateway, selecting real dataset slices and request limits, checking response and artifact completeness, or reporting a smoke run without credentials and internal endpoint details."
 category: evaluation
 date: 2026-12-08
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 tags: [evaluation, smoke-test, live-gateway, dataset-slice, artifact-validation, truncation, retry, redaction]
 ---
@@ -23,6 +23,7 @@ tags: [evaluation, smoke-test, live-gateway, dataset-slice, artifact-validation,
 - Focused tests pass for an evaluator change, and you need live evidence before a full benchmark.
 - The evaluator calls a shared multi-model inference gateway and writes generation, grade, and score artifacts.
 - You must select an available model and keep endpoint and credential values out of commands and generated files.
+- A validation step picks a target from a served list (a model, a slot, a route from a live catalog), and the list order is not a liveness signal: the first row is not the only served row, and not every row is served.
 - A small run must detect empty, truncated, missing, or ungraded outputs while it limits concurrency and attempts.
 - A tiny score is available, but the evidence supports only a pipeline-mechanism claim.
 
@@ -36,7 +37,7 @@ Do not use this skill to compare model quality or serving performance. Use a rep
 | -------- | ---- | -------------------------- |
 | Source | Run the exact candidate revision in an isolated runtime. | A result from an older installed package or another checkout. |
 | Data | Materialize a small slice from each real dataset. Make its configured row count equal the actual slice length, and retain the real input schema and grader. | A hand-built fixture that misses the real producer, parser, or grader contract. |
-| Model and route | Select a low-cost available model from the live catalog. Preflight the intended route. | A static model name or route that the gateway does not serve. |
+| Model and route | Filter the live catalog to the rows the gateway reports live (its own per-row state and live-replica count, never the row order) and select the first one, preferring a low-cost model. Preflight the intended route. If no row is reported live, stop the check. | A static model name, or a check that fires at a row that is first in the list but not served. |
 | Secrets | Pass endpoint and credential values through environment variables. Store only their variable names in generated configuration. | Secrets in command arguments, configs, logs, or retained artifacts. |
 | Work limits | Start with two rows per task, request concurrency `2`, grading parallelism `2`, and at most `2` total attempts per request. | An accidental full benchmark or unbounded external calls. |
 | Response gate | Require nonempty output and the intended terminal finish. For a short-answer smoke, require a normal stop and fail on truncation. | Exit zero with empty or truncated generations. |
@@ -47,7 +48,7 @@ Do not use this skill to compare model quality or serving performance. Use a rep
 ### Suggested Approach
 
 1. **Bind the run to the candidate source.** Record the immutable source revision. Use an isolated checkout and runtime so imports and the command entry point come from that revision.
-2. **Discover the live route.** Refresh or query the model catalog with a read-only operation. Select a real model that the gateway currently serves and that is suitable for a low-cost smoke. Run the evaluator's preflight against the intended generation route.
+2. **Discover the live route.** Refresh or query the model catalog with a read-only operation. Filter to the rows the gateway reports live — the per-row state and live-replica count, not the row order — and select the first one. If no row is reported live, stop the check instead of firing it against a not-live target. Run the evaluator's preflight against the intended generation route.
 3. **Prepare real slices.** Select a small number of representative task types. Derive each slice and configuration from the real dataset and grader configuration. Preserve row identifiers, inputs, ground truth, and parser selection. Give each smoke dataset a unique identity so it cannot resume or overwrite a full benchmark. Start with two rows per task when that budget can exercise the path.
 4. **Keep sensitive values at the process boundary.** Load the credential directly into an environment variable without printing it. Pass the endpoint through a separate environment variable. Do not put either value in command arguments, dataset files, generated model configuration, or reports.
 5. **Bound the live call graph.** Limit request concurrency, grading parallelism, and total attempts. Enable the evaluator's truncation failure policy. Keep the attempt budget finite even when the client has its own retry defaults.
@@ -79,7 +80,7 @@ data:
   unique_smoke_identity: true
   preserve_real_grader: true
 route:
-  model_selection: live_catalog
+  model_selection: live_catalog_liveness_filter
   preflight: intended_generation_route
 credentials:
   endpoint_transport: environment_variable
