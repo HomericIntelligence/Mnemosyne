@@ -59,13 +59,37 @@ source /tmp/env
 "$CMAKE" --version   # must print in the scrubbed shell, e.g. env -i $CMAKE --version
 ```
 
-## Parameters Observed
+## Failed Attempts
+
+| Attempt | What Was Tried | Why It Failed | Lesson Learned |
+| --------- | ---------------- | --------------- | ---------------- |
+| 1 | Install the CLI package via pip and invoke the console script (`/usr/local/bin/cmake`) inside the scrubbed build environment. | The console script is a thin Python launcher. In the scrub, the `cmake` package is not importable, so launch fails with `ModuleNotFoundError` before any tool logic runs. | Do not invoke a pip console script inside a scrub. Invoke the wheel's ELF wrapper directly. |
+| 2 | Add the package via pip and verify with a `--version` probe in the outer shell (PR #7193). | The outer probe passed. CI green proved only the outer shell. The recipe's scrubbed stage still failed with `ModuleNotFoundError` during the wheel build. | A probe in the normal shell hides a scrubbed-env failure. Verify the tool inside the scrub, e.g. `env -i <wrapper> --version`. |
+
+## Results & Parameters
+
+### Configuration
+
+```bash
+# Resolve the wheel's data directory (the ELF wrapper's location)
+python3 -c "import cmake, os; print(os.path.join(os.path.dirname(cmake.__file__), 'data'))"
+# Invoke the wrapper directly; do not invoke the console script in the scrub
+env -i /path/to/cmake/data/bin/cmake --version
+```
+
+### Parameters Observed
 
 - Console script shape: `#!<python>` + `from cmake import cmake` + `import sys; sys.argv[0] = '<name>'; cmake()`.
 - Failure signature (rust/cargo build script): `cargo rustc --lib --manifest-path ../rust/<crate>/Cargo.toml --release -v --features <features> --locked --crate-type cdylib` exits 101; pip reports `Failed building editable for <crate>` → `failed-wheel-build-for-install`.
 - Verified on: cmake 4.5.1 (manylinux wheel); cargo/turbojpeg-sys v1.2.0 custom build step inside a sglang editable install; recipe stage 30 of `scripts/build-sglang-base-image.sh`.
 - Evidence: job 5049640 (cpuonly) COMPLETED 2026-12-07T23:50Z with probes `PASS`; artifact `sglang-cu131-17c88d2f86.sqsh` SHA256 verified `sglang-cu131-17c88d2f86.sqsh: OK`. PR #7215 (head 4da8cce).
 - Env-i proof: `env -i` on the console script fails with `ModuleNotFoundError: No module named 'cmake'`; `env -i` on `cmake/data/bin/cmake` prints `cmake version 4.5.1`. With PYTHONPATH set to the wheel's data dir, the console script works — useful as a fallback only.
+
+### Expected Output
+
+- `env -i /path/to/cmake/data/bin/cmake --version` prints `cmake version <version>`; the scrubbed launch no longer fails with `ModuleNotFoundError`.
+- Recipe stage passes the wrapper absolute path explicitly; the recipe does not depend on the console script being on the scrubbed `PATH`.
+- CI and build probes pass with `PASS` and the artifact SHA256 verified.
 
 ## Limits
 
