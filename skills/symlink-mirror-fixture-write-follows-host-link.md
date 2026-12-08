@@ -48,7 +48,6 @@ tags: [python, pytest, fixtures, symlink, environment-composition, write-follows
 | Unlink the symlink defensively | Remove the mirrored link just before the write | Masks real collisions between the mirrored tree and fixture-owned files | A name the fixture mirrors and later writes is a design conflict, not a race |
 | Capability skip | Skip the test when the host ships the entry | Loses the CI coverage the fixture exists for | Excluding the written name from the mirror keeps all assertions |
 
-
 ## Results & Parameters
 
 - Failure signature: `PermissionError: [Errno 13] Permission denied: '<prefix>/<name>'` where `<prefix>/<name>` resolves outside the prefix (`os.path.realpath` on the failing path shows the host target).
