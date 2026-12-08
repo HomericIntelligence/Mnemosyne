@@ -22,6 +22,7 @@ SHA-256 `dbfeed396bb4cb23d547fc0d9077a6e5756b9f71b820cda2b4e2ee6acd83e592`.
 | Confirmed merge-conflict suppression of PR runs | CI drive-green session, 2026-10 (public project; identifiers withheld) | verified-ci | Empty per-head run list plus the conflict state at the same head plus `git merge-tree` isolation plus an immediate post-resolution wave establishes the cause; the conflict-resolving push is the supported trigger |
 | Run-gated job logs | Promotion-lane validation, 2026-11 (public project; identifiers withheld) | verified-local | A concluded failing job still refuses its log until every sibling job finishes; gate on run status |
 | Stale tested source and incomplete open-PR fix | Promotion-lane validation, 2026-11 (public project; identifiers withheld) | verified-local plus a merged correction | Test fix ancestry before attribution, and read an open diff against every failing condition instead of trusting the open state |
+| Gated promotion across reruns | Promotion-tier validation, 2026-12 (public project; identifiers withheld) | verified-local; the gate was still pending at capture time | A repeated red required-checks gate is a defect signal, not a retry trigger: classify the failure mode, repair each mode with exactly one pull request to the default branch, and never merge past a red gate |
 
 ## Detailed Case Notes
 
@@ -176,3 +177,25 @@ evidence is a local run per condition.
 The source case identifiers and operational details are intentionally omitted. The
 ancestry and per-condition checks are verified-local; the merged pair was later confirmed by
 a successful run of the full profile.
+
+### Gated promotion across reruns
+
+A required-checks gate on a promotion pull request failed repeatedly on the same source. The
+failures split into distinct modes, each with a different fix class: an artifact or identity
+drift between the gate and its steps, timing or deadline budgets that elapsed on slower shards,
+runner disk exhaustion, and a handful of flaky assertions.
+
+Three rules held the work down. First, classify before repair: each mode demanded a different
+repair, and the classification settled which file to touch and whether the fix was test-only
+(a wait, a deadline, or a tolerance) or code-side. Second, one pull request per defect class:
+the budget fixes landed as test-only changes, the identity-race fix landed as a workflow-side
+change, and no mode was fixed by rerunning the gate. Third, the gate was never merged past: the
+armed promotion stayed pending and had not landed while the gate was red; at capture time the
+gate was still in flight, so the green outcome is unverified.
+
+Failed-job reruns of the original invocation re-executed the same defective source and reproduced
+the same failures. A pass after a fix is evidence about the fixed source only. The supported
+trigger after the repair lands is a re-cut or a fresh promotion at the fixed tip, never a rerun
+of the original invocation. The gate was still in flight at capture time, so the landed-green
+outcome is unverified; the classification and one-pull-request-per-class discipline are recorded
+as the reusable result.
