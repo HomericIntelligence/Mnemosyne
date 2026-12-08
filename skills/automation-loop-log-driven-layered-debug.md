@@ -3,8 +3,8 @@ name: automation-loop-log-driven-layered-debug
 license: BSD-3-Clause
 description: "Debug layered automation-loop failures from phase logs, verify the executed revision, and select scoped checks that respect live publication authorization."
 category: debugging
-date: 2026-06-20
-version: "1.2.0"
+date: 2026-12-04
+version: "1.3.0"
 verification: verified-ci
 user-invocable: false
 tags:
@@ -24,6 +24,9 @@ tags:
   - artifact-chain-signals
   - merged-pr-closed-issue
   - zero-error-health-check
+  - reachability-precheck
+  - label-producer-dependency
+  - routing-gate-reachability
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/automation-loop-log-driven-layered-debug.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -49,6 +52,7 @@ Trigger phrases / situations that should route to this skill:
 
 1. Debugging `hephaestus-automation-loop` or a multi-stage `plan → implement → drive-green` pipeline from its `output.log`.
 2. A single symptom ("PR not reviewed", "issue not implemented", "loop did nothing") turns out to be a STACK of layered bugs revealed one at a time as each prior blocker is removed.
+3. A PR sits open with no review traffic at all. Check the [reachability precheck](#0-reachability-precheck-a-pr-that-no-lane-can-reach) before you change pipeline code.
 3. A fix "didn't work" — but the loop runs the EDITABLE working-tree code and the fix was never dev-installed.
 4. `--issues` was given PR numbers instead of ISSUE numbers (planner "Could not resolve to an Issue").
 5. Validating an automation-loop fix with a scoped re-run before declaring victory.
@@ -76,6 +80,42 @@ pixi run hephaestus-automation-loop --issues <a,few,real,issues> 2>&1 | tee outp
 ```
 
 ### Detailed Steps
+
+#### 0. Reachability precheck: a PR that no lane can reach
+
+Before you read pipeline code for a "PR not reviewed" symptom, prove that a
+running lane can reach the PR at all. Two checks, both cheap, answer most of
+these reports.
+
+**Check 1 — is the coordinator scoped to this repository?** A loop started
+with `--org <org> --repos <repo>` only sees that scope. A loop that runs on the
+host for a different repository stays busy and healthy while the target
+repository gets no work. Read the process arguments and grep the log for the
+target repository name:
+
+```bash
+ps -eo pid,etime,args | grep -E 'automation-loop|hephaestus-automation-loop' | grep -v grep
+grep -c '<target-owner>/<target-repo>' output.log   # 0 means the loop never saw it
+```
+
+**Check 2 — does every label the routing gate reads have a producer for this
+entry path?** A seeding gate such as "an open PR routes to review only when its
+issue carries `state:plan-go`" is one-way: it works only if a lane in the same
+run writes that label. A PR opened by a human, or by a batch outside the loop,
+carries no such label, and the issue stays at `state:needs-plan`. The gate then
+correctly refuses to route, and the report looks like a review bug.
+
+Read the classifier and write the dependency down:
+
+1. Find the label comparison in the seeding classifier.
+2. Find every code site that writes that label.
+3. Confirm one of those sites runs in the selected `--stages` for this entry
+   path.
+
+If step 3 fails, the PR is unreachable by design. The correct fix starts the
+lane that writes the label, so the real reviewer issues it. Do not relax the
+gate and do not write the label by hand: a hand-written `plan-go` claims a plan
+review that never happened.
 
 #### 1. The run log IS the diagnostic instrument
 
@@ -239,6 +279,9 @@ What is NORMAL in a verify log and must NOT be mistaken for failure:
 | Mistook the loop's internal `/learn` step for my own `/learn` or a hang | Saw `claude --resume ... /learn ... --model claude-haiku-4-5` late in the implement phase and assumed something went wrong | That step is NORMAL post-implementation behavior baked into the loop; follow-up + worktree-cleanup run after it, then the phase reports done | Recognize the internal `/learn` line as expected; wait for `Removed worktree` + `phase implement done (rc=0)` before judging |
 | Assumed a long implementer step was stuck | Saw the log "stalled" at `agent=implementer ... mode=create` and thought it hung | The implementer legitimately takes 10–15 min: it edits files and runs the FULL `pytest` suite in the worktree to self-validate before committing | Confirm progress via the nested `claude` child CPU usage and edits in `build/.worktrees/issue-<N>/` (`git -C <wt> status --short`) before declaring a hang |
 | Flagged the marketplace-path WARNING as a verify failure | Treated `prompts: Path '...marketplace.json' is not under repo_root ...; injecting absolute path` as an error | It is a once-per-phase working-as-designed WARNING, not a failure | Exclude it from the zero-error health check; only `429`/`Traceback`/`[ERROR]`/`- ERROR -`/`Failed to remove worktree`/`No JSON object found` count as failures |
+| Debugged review routing while the only running loop was scoped elsewhere | Read the seeding classifier and planned a gate fix, with an open PR that had no review traffic | The only live loop was started with `--org`/`--repos` for a different repository and had never seen the target PR; no code change could have routed it | Run check 1 first: confirm a coordinator is scoped to the target repository before you read routing code |
+| Assumed the label gate and its label writer were both in the run | Found "an open PR routes to review only when the issue carries `state:plan-go`" and expected the loop to add it | Only the planning lane writes that label; the selected stages never ran planning for those issues, so the gate refused every PR by design | Run check 2 first: every label a routing gate reads needs a producer that runs in the selected stages for the entry path |
+| Hand-labelled the issue to make the gate pass | Considered adding `state:plan-go` so the open PR would route to review | The label records a plan review that never ran, and later readers treat it as real approval | Start the lane that produces the label and let the real reviewer issue it; do not relax the gate and do not write the label by hand |
 
 ## Results & Parameters
 
