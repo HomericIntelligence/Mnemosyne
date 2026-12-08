@@ -67,6 +67,36 @@ NO-GO with two blocking findings, round 2 returned GO after one code fix.
 - Exit codes verified: 0 clean, 1 failure, 2 usage (unknown selector,
   non-executable client, invalid model characters).
 
+## Post-run classification evidence
+
+- A full run against a freshly published client after a release reported an exit of 1 and passed the rest of the cases. Every red and skip row was read against the sweep's defect-binding table, its optional precondition list, and the tracker before anything was declared new.
+- One red row carried no defect binding in the sweep table. Its symptom was fingerprinted from the mechanism string in the detail and matched to a known open tracker issue. The honest finding was a reporting gap between the binding table and the tracker, not a new product defect: the case needed a binding so that future red rows carry the issue number.
+- One red row was defect-bound and used a documentation issue that was already closed. The observed behavior still matched the bound defect shape, so the row stayed red. The issue state was not used as evidence of the defect; the observed behavior was.
+- Both skip rows named documented preconditions (an active registration that left the no-registration case without input); one unavailable row reported a precondition that the run could not satisfy (no non-terminal fixture) and was reported as an unavailability, not a failure.
+- The run exited 1 with zero unexpected red rows. That result was only after the classification, not as an initial read.
+
+## Service-side failure evidence
+
+- A live validation sequence across a donate, pull, load, and smoke chain ran against a
+  production deployment with an ordinary-user credential. One step — the pull — failed
+  because the service's async stage job failed in 1m42s with a Python `ValueError` about a
+  canonical path. The harness had already registered the donation, waited for it to reach
+  active with its control job RUNNING, and only then submitted the pull, so the harness
+  steps passed.
+- The job log was service-owned and unreadable from the operator account, and the job
+  expired from the live scheduler record. The failure was reported as an internal
+  service-side error, not a placement or capacity failure: the control job ran RUNNING for
+  minutes, and the stage job's reason was null, not a group-cap reason.
+- The scheduler record was read before the report: the job's start, end, elapsed, state,
+  and null reason. In under a minute and a half, the copy and download could not have
+  finished — the job failed early, not at the seal.
+- The donation was deregistered and reached `deregistered` in about 90 seconds. Nothing
+  was left holding capacity.
+- The finding was filed as a tracker issue carrying the request id, the job id and name,
+  the scheduler record, the exact cause line, what was ruled out, what remains unknown,
+  and the investigation steps. No root cause was claimed. The other steps of the sequence
+  were reported as unvalidated, not as skipped.
+
 ## Delivery notes
 
 - The sweep lives in the product repository; this entry is the generalized
