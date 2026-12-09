@@ -18,6 +18,7 @@ prior main is archived in [history](https://github.com/HomericIntelligence/Mnemo
 | Aggregate required job fails as a cascade (operator session, 2026-11) | this amendment | verified-ci | Documented that the aggregate mirrors its named failing dependency; fixing the dependency passes both jobs |
 | Hosted path signs or does not sign (operator session, 2026-12) | this amendment | verified-local | Added the hosted-path table: Git Data API commit is unsigned, the UI edit and the Merge API are signed; the UI path was not completed |
 | Missing allowed-signers file blocks local verification (operator session, 2026-12) | this amendment | verified-local | Added the missing-file diagnostic and bootstrap: a re-signed object verified in place after the file was built from the public key and the config was set; no second rewrite |
+| Conversation-blocked queue admission (operator session, 2026-12) | this amendment | verified-ci | Added the conversation probe row and fix-first recovery: signed fix, resolve remaining outdated thread, re-probe to already-in-queue, queue merged |
 
 ## Case Details
 
@@ -113,6 +114,19 @@ config was set to that file, plain `git verify-commit` passed on the unchanged S
 diagnostic split is therefore: signing needs `gpg.format` and `user.signingkey`; local
 verification also needs a configured, existing allowed-signers file.
 
+### Conversation-blocked queue admission
+
+CI-backed (operator session, 2026-12). An armed PR with every check green, every introduced
+commit verified, and `mergeable` MERGEABLE stayed `BLOCKED` with no queue entry. It was also
+behind its base, but the ruleset strict-policy parameter was off, so behind-base alone did not
+name the blocker. The `enqueuePullRequest` probe returned `UNPROCESSABLE` with
+`A conversation must be resolved before this pull request can be merged. All comments must be
+resolved.` Two bot threads flagged one code issue. A single signed fix commit removed the
+flagged code; one thread auto-resolved and the other became outdated but stayed unresolved.
+Resolving that remaining thread and re-probing returned `Pull request is already in the
+queue`; `mergeQueueEntry` showed position 1 in `AWAITING_CHECKS`, and the queue merged the PR
+after its merge-group checks passed.
+
 ### Merge-queue admission held by an unsigned ancestor
 
 CI-backed. `enqueuePullRequest` returned `UNPROCESSABLE` with `Commits must have verified
@@ -126,7 +140,8 @@ authors preserved), the required gate re-ran green and the merge queue admitted 
   preservation, force-with-lease scope, PR-head proof, sibling recovery boundary, the
   in-place `unknown_key` repair, object-level unsigned classification, the sole-commit amend
   boundary, the email-attribution classification and config-origin preflight, the
-  aggregate-gate cascade reading, the hosted-path signing table, and the missing
-  allowed-signers verification bootstrap.
+  aggregate-gate cascade reading, the hosted-path signing table, the missing
+  allowed-signers verification bootstrap, and the conversation-admission probe row with its
+  fix-first recovery order.
 - Moved here: repository-specific PRs, incident chronology, and fleet statistics.
 - Archived only: exhaustive status-code tables, command transcripts, and repeated examples.
