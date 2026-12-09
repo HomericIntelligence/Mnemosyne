@@ -1,13 +1,13 @@
 ---
 name: git-commit-signing-failures-and-setup
-description: "Use when required-signature policy blocks a conflict-free PR; GitHub reports unsigned, no_user, unknown_key, unverified_email, or bad signatures; local cryptographic checks disagree with GitHub; noninteractive workers silently fail to sign; a fresh headless host needs SSH signing; a restored host or later session inherits a stale signing-key path; email privacy rejects a push; amend produced a signed sibling that the PR did not adopt; a healthy signing host still yields an unsigned commit; a single-introduced-commit range needs only a tip amend; an aggregate required job fails as a cascade of the named failing job; local verify-commit reports that gpg.ssh.allowedSignersFile needs to be configured and exist; a merge-queue repository never admits an armed, CI-green PR and no `merge_group` run appears for it; Diagnose with REST, align identity and registered key, re-sign every affected commit without changing content, verify an embedded signature in place after key registration, separate verification noise from a real fault, and verify the exact remote PR head before merge."
+description: "Use when required-signature policy blocks a conflict-free PR; GitHub reports unsigned, no_user, unknown_key, unverified_email, or bad signatures; local cryptographic checks disagree with GitHub; noninteractive workers silently fail to sign; a fresh headless host needs SSH signing; a restored host or later session inherits a stale signing-key path; email privacy rejects a push; amend produced a signed sibling that the PR did not adopt; a healthy signing host still yields an unsigned commit; a single-introduced-commit range needs only a tip amend; an aggregate required job fails as a cascade of the named failing job; local verify-commit reports that gpg.ssh.allowedSignersFile needs to be configured and exist; an enqueue probe on a green, armed, BLOCKED PR reports that a conversation must be resolved; a merge-queue repository never admits an armed, CI-green PR and no `merge_group` run appears for it; Diagnose with REST, align identity and registered key, re-sign every affected commit without changing content, verify an embedded signature in place after key registration, separate verification noise from a real fault, and verify the exact remote PR head before merge."
 category: tooling
-date: 2026-12-07
-version: "2.10.0"
+date: 2026-12-08
+version: "2.11.0"
 user-invocable: false
 license: BSD-3-Clause
 verification: mixed
-tags: [git, commit-signing, gpg, ssh-signing, required-signatures, github, identity, headless, force-with-lease, pr-head, isolated-home, gitconfig-scope, ssh-auth-sock, ssh-agent, signer-fallback, no-secret-key]
+tags: [git, commit-signing, gpg, ssh-signing, required-signatures, github, identity, headless, force-with-lease, pr-head, isolated-home, gitconfig-scope, ssh-auth-sock, ssh-agent, signer-fallback, no-secret-key, merge-queue, enqueue-probe, conversation-resolution]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/git-commit-signing-failures-and-setup.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -64,6 +64,8 @@ not completed through a green merge. Case evidence is in
   covers the whole range, and a whole-range re-sign rewrite is unnecessary.
 - An aggregate required job fails and its dependency list names the failing job — treat the
   aggregate as a cascade of that dependency, not as an independent defect.
+- The enrollment probe returns `A conversation must be resolved before this pull request can be
+  merged` while every check is green, signatures verify, and the queue entry is empty.
 - A required-signature rule blocks a PR after a push, and the pushing agent has no signing key on
   its host.
 
@@ -150,10 +152,19 @@ The enrollment mutation is the only interface that names the blocked policy. `en
 | --- | --- | --- |
 | `Commits must have verified signatures.` | The repository requires verified commit signatures, and admission verifies every commit in the introduced range — not only the head | Classify each introduced commit (section 1), then rewrite and verify the whole range (section 4) |
 | `Required status check "<name>" is expected.` | No successful run of the named check exists for the current head | Wait for the gate that the latest push must trigger |
+| `A conversation must be resolved before this pull request can be merged. All comments must be resolved.` | Required conversation resolution is unsatisfied: an unresolved review thread blocks admission, including after its diff line moves | Fix the flagged issue first in a signed commit, then resolve each remaining thread (evidence reply per [the auto-merge entry](./github-auto-merge-ci-gating-merge-method.md)), and re-probe |
 
 After a successful probe, call `dequeuePullRequest` to remove the temporary entry, unless the PR
 was already queued by auto-merge. Toggling auto-merge off and on does not surface the admission
 reason; that cycle changed nothing in the face of the unsigned-ancestor rejection.
+
+For the conversation row, order matters. Fix the flagged code first and push it as a signed
+commit; the fix makes its thread outdated (some threads auto-resolve, the rest stay unresolved),
+then resolve each remaining thread. Re-probe: an armed PR returns `Pull request is already in
+the queue`, and `mergeQueueEntry` state and position confirm admission. Do not infer this row
+from a behind-base count alone: read the ruleset `strict_required_status_checks_policy`
+parameter before you rebase for freshness, because a green PR behind its base can still be
+blocked by a checkless conversation rule instead.
 
 ### 3. Align author, committer, and key
 
@@ -452,6 +463,7 @@ real public-key body in guidance or notes.
 | Treat `Can't check signature` on a base commit as a fault | Diagnosed a signing problem from commits authored by other people | Those commits are GPG-signed and the host uses SSH signing, so the check cannot succeed | Test your own commit, not the base history, when you diagnose signing |
 | Trust a recorded key path | Reused the signing-key path that a prior session recorded | The path did not exist on the current host; signing failed when composing the commit | Preflight `gpg.format` and `user.signingkey`, and confirm the key file exists on the live host before you commit |
 | Trust arming as the diagnosis | Re-armed every stuck PR and re-polled for over half the session | Auto-merge status reports intent, never the admission reason; the queue simply never scheduled a batch | Probe the enrollment mutation (section 2) at the first unexplained long BLOCKED |
+| Guess the admission cause from PR state | Read BLOCKED + behind-base + green checks as a freshness or signature fault | Admission had failed on conversation resolution; the strict up-to-date policy was off, so behind-base was not the named rule | Probe `enqueuePullRequest` first (section 2); let the exact `UNPROCESSABLE` text select the repair |
 
 ## Results & Parameters
 
@@ -473,6 +485,7 @@ real public-key body in guidance or notes.
 | Rewrite push | Owned branch, fetched remote, `--force-with-lease` |
 | PR-head proof | `headRefOid` equals verified remote tip |
 | Queue reason | No PR-state field carries it; read the `enqueuePullRequest` UNPROCESSABLE message |
+| Conversation admission | Probe names unresolved threads: fix the flagged code in a signed commit, resolve remaining threads, re-probe to `already in the queue`, and confirm `mergeQueueEntry` |
 | Admission chain verdict | Every introduced commit must be valid at queue admission; a valid tip does not cover an unsigned ancestor |
 | Fleet scope | Author/owner allowlist; never rewrite third-party PRs |
 
@@ -500,6 +513,11 @@ real public-key body in guidance or notes.
   `gpg.ssh.allowedSignersFile` was unset. A candidate file built from the public signing key
   verified the same object through `-c`; after the config was set, plain `git verify-commit`
   passed on that unchanged SHA. No second rewrite was needed.
+- Conversation-blocked admission (operator session, 2026-12): verified-ci. An armed, all-green
+  PR stayed `BLOCKED` with an empty queue entry; the probe returned the conversation message
+  (the ruleset strict-policy parameter was off, so behind-base was not the named cause). A
+  signed fix for the flagged code, resolution of the remaining outdated thread, and a re-probe
+  (`already in the queue`) admitted it; the merge queue then merged it.
 
 ## Companions
 
