@@ -1,9 +1,9 @@
 ---
 name: concurrency-and-process-reliability-patterns
-description: "Debug Python concurrency and process failures: blocked stdin, broken signal delivery, worker-thread terminal calls, global parallelism, OOM, optional-import traps, transient subprocess errors, leaked child trees, and finite timeout cleanup."
+description: "Debug Python concurrency and process failures: blocked stdin, broken signal delivery, worker-thread terminal calls, global parallelism, OOM, optional-import traps, transient subprocess errors, leaked child trees, nested session leaders that escape a group kill, finite timeout cleanup, and flaky must-not-block test deadlines."
 category: debugging
-date: 2026-08-06
-version: "2.1.0"
+date: 2026-12-09
+version: "2.2.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: verified-local
@@ -47,6 +47,8 @@ and complete prior content is in
 - Agent fan-out exhausts a host despite a `ThreadPoolExecutor` limit.
 - Executor shutdown leaves an already-running child or descendant alive.
 - A direct subprocess needs a validated timeout, tree cleanup, stable diagnostics, and portability.
+- A test that a lock or queue must not block a writer fails only on slow or instrumented CI runs.
+- A group kill leaves a grandchild alive because that grandchild started its own session.
 
 ## Verified Workflow
 
@@ -241,6 +243,28 @@ bytes-or-text values. Test real descendant termination, missing metadata, non-PO
 invalid override values. This generalized pattern is design-stage until implementation evidence
 for issue #2398 is recorded.
 
+### Reach descendants that start their own session
+
+A group kill reaches only the group. If the supervised child starts its own grandchild with
+`start_new_session=True` or `setsid`, that grandchild leaves the group. `os.killpg(child_pid, sig)`
+then kills only the supervisor, and `os.killpg(child_pid, 0)` reports an empty group while the
+grandchild still runs. On Linux, collect the descendants by walking
+`/proc/<pid>/task/*/children` recursively, kill them by pid, then signal the group. Alternatively,
+make the supervisor a child subreaper so that orphans stay in its tree. Collect the pids before the
+first signal, because a killed parent re-parents its children. A child that forks during the walk
+can still be missed, so keep the group kill as the last step. In the test, record the real
+grandchild pid and assert that it is dead; a group probe cannot prove this.
+
+### Size a must-not-block deadline for a hang, not for speed
+
+A test that holds a lock and expects a writer to finish is a hang detector. A blocked writer never
+finishes, so any finite wait detects it. A short wait, such as one second, also fails when a loaded
+or coverage-instrumented runner is slow, and then it reports a block that does not exist. Use a
+generous wait, for example 30 s, that is still far below the suite timeout. Make the join bound
+larger than the wait. Keep the assertions that the worker is dead and recorded no failure. Keep the
+test; remove the speed claim only. A failure in only the instrumented job, with a pass in the plain
+job on the same commit, indicates this timing cause.
+
 ## Decision Rules
 
 - Give every subprocess explicit stdin, output handling, and a finite duration.
@@ -252,6 +276,8 @@ for issue #2398 is recorded.
 - Retry only classified transient failures of idempotent operations.
 - Optional import guards include only the optional dependency.
 - Memory limits and process-group behavior are platform capabilities, not assumptions.
+- A group kill does not reach a descendant in a different session; track descendants by pid.
+- Size a must-not-block wait for a hang (tens of seconds), not for speed (one second).
 
 ## Failed Attempts
 
@@ -267,6 +293,8 @@ for issue #2398 is recorded.
 | 8 | Call `shutdown(cancel_futures=True)` | Running child continues after executor shutdown | Track and terminate owned process groups |
 | 9 | Kill only the direct child | Grandchildren survive | Terminate group with direct-child fallback |
 | 10 | Wait forever during cleanup | Shutdown fix becomes another hang | Bound TERM grace, KILL, and reap phases |
+| 11 | Kill the supervisor's group and probe it with signal 0 | A grandchild in its own session survives and the probe sees nothing | Kill descendants by pid and assert on the real grandchild |
+| 12 | Wait one second for a writer to pass a held lock | Flaky on a slow or coverage-instrumented runner | Wait tens of seconds; a real block never finishes |
 
 ## Results & Parameters
 
@@ -289,6 +317,9 @@ for issue #2398 is recorded.
 - Test retry success, permanent failure, exhausted attempts, and timeout.
 - Spawn a real sleeping descendant and prove shutdown completes within a fixed bound.
 - Confirm no owned PID or process group remains after timeout or cancellation.
+- Include a grandchild that starts its own session and assert its own pid is dead.
+- Check that each must-not-block wait is longer than a slow runner needs and shorter than the suite
+  timeout, with the join bound above the wait.
 - Prefer focused checks for the changed lifetime or resource contract. Expand to the relevant
   concurrency/process suite when integration risk or repository policy warrants it.
 
