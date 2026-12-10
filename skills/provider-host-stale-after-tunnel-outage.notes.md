@@ -1,0 +1,60 @@
+# Notes: provider-host-stale-after-tunnel-outage
+
+Supporting evidence for the main entry. All environment-specific identifiers are generalized.
+
+## Incident sequence (verified live)
+
+1. A laptop tunnel fleet (per-row `ssh -L` forwards in one tmux session, re-armed by a launchd
+   supervisor) collapsed while the login profile was expired. The supervisor log showed the
+   designed sequence: `cycle skipped (profile expired)`, then `profile is back; backoff reset`,
+   then per-row re-arm lines (`edge up ...`, `forward ... is healthy`). No setup re-run and no
+   forward-session kill was needed; the supervisor recovered every row after re-login.
+2. During triage, a bare `lsof -nP -iTCP:<range> -sTCP:LISTEN` sweep printed zero rows and looked
+   like total listener loss. Per-PID inspection (`lsof -a -p <ssh-pid> -iTCP`) showed the same
+   ssh processes holding `127.0.0.1:<port> (LISTEN)`, and per-port `/healthz` probes answered
+   `{"status": "ok", ... "credential_ok": true}`. Decision: treat per-port HTTP answers and
+   per-PID socket inspection as ground truth; do not conclude from a bare sweep.
+3. A suspected spawn regression (`ssh -N -T <host> -L <spec>`, forward spec after the hostname)
+   was disproved by direct probes on scratch ports: both argument orders bound the listener.
+   No spawn code was changed.
+4. After transport recovery, the agent host listed zero entries for both tunnel-backed providers
+   and a real run failed with `Model unavailable: <provider>/<model>`. The provider plugin was
+   executed in isolation with a mock host context and registered its full model list with live
+   replica counts, proving the plugin, registry, and transport healthy.
+5. The long-lived host background service (about 1.6 days old, parented by the desktop app) was
+   terminated once; the parent respawned it. Immediately after the restart, the model listing
+   showed all provider entries again (34 across two providers, including down-but-selectable
+   entries with `0 live` state), and one real chat completion through a live model succeeded.
+
+## Isolation check pattern
+
+Run the provider plugin's registration path without the host service. The mock captures what the
+plugin would register; a full model list here plus an empty list in the host proves host-side
+staleness, not a plugin defect.
+
+```js
+import plugin from "<provider-plugin>/index.js"
+let added = null
+const ctx = {
+  provider: {
+    transform: async (fn) => {
+      const editor = { add: (x) => { added = x }, remove: () => {} }
+      await fn(editor)
+    },
+    reload: async () => {},
+  },
+}
+const cleanup = await plugin.setup(ctx)
+if (cleanup) cleanup()
+console.log(added ? added.models.length + " models" : "nothing registered")
+```
+
+## Verification limits
+
+- The exact in-memory transition that emptied the host's provider registrations during the outage
+  was not root-caused to a code line. The verified facts are: the isolated plugin registers
+  correctly, the pre-restart host did not serve the provider, and the post-restart host does.
+  Treat the restart as the verified recovery, not as proof of a plugin bug.
+- The health probes, isolation check, listing, and live completion were all run after the same
+  recovery; no claim is made about earlier states beyond the supervisor log and the observed
+  process ages.
