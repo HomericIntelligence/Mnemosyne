@@ -35,6 +35,31 @@ repository, organization, host, path, or identifier names.
   The scaffolding clone was removed after the run because it held no unique
   work.
 
+## Incident (date of record: 2026-12-10)
+
+- Target: a branch-tidy delegation prepared against the standing automation
+  checkout of the same production toolchain. The checkout's local default
+  branch was stale and its HEAD was detached on the remote tip.
+- Trigger: the dependency-resolution contract requires the checkout on the
+  default branch of the origin, fast-forwarded, before the delegation may run.
+- Observed state: `git status --short --branch` clean (no staged, unstaged, or
+  untracked entries); `git rev-parse HEAD` equal to the remote tip; the local
+  default branch behind its remote; the contract-required revision an ancestor
+  of the checked-out commit.
+- Reconciliation:
+  - `git checkout <default-branch>` — the worktree was clean, so no local work
+    was discarded; HEAD moved from the detached tip back onto the default
+    branch.
+  - `git merge --ff-only origin/<default-branch>` — the default branch
+    fast-forwarded to the remote tip.
+  - Re-verified `git status --short --branch`, the origin identity, and
+    `git merge-base --is-ancestor <required-sha> HEAD`.
+- Delegation: the locked tidy helper re-invoked with the resolved checkout as
+  its first operand and completed without branch failures. The tidy output
+  reported the merged worktrees and branches it removed, and kept the dirty,
+  unlanded, and unverifiable worktrees. The local default branch now tracks
+  the remote tip with no detached state.
+
 ## Command sequence (generalized)
 
 ```bash
@@ -49,6 +74,12 @@ git pull --ff-only
 
 # 4. Gate
 git status --porcelain=v1 -b        # branch line only
+
+# 5a. Dependency repair (clean detached checkout)
+git -C <checkout> checkout <default-branch>
+git -C <checkout> merge --ff-only origin/<default-branch>
+git -C <checkout> status --porcelain=v1 -b
+git -C <checkout> merge-base --is-ancestor <contract-required-sha> HEAD
 
 # 5. Dependency replacement (dirty or diverged checkout)
 git clone <canonical-upstream-url> <primary-project>/.worktrees/<dependency>-<purpose>
@@ -74,9 +105,18 @@ rm -rf <clone-path>                 # only when it holds no unique work
   bypassed those safeguards.
 - The delegated exit status remained the terminal status of the whole
   invocation, per the delegation contract.
+- A clean checkout whose HEAD is detached on the remote tip is a repairable
+  state, not a dirty or diverged state. The repair is local and reversible:
+  check out the default branch and fast-forward. The fresh-clone path is for
+  a dirty or diverged checkout; a clean checkout carries no work to preserve,
+  so a clone discards the standing checkout's identity and wastes a fetch.
+- The clean-detached gate is positive-evidence: clean status, HEAD equal to
+  the remote tip, and the required revision re-verified after the repair.
+  Any of those three failing sends the checkout to the fresh-clone path or a
+  stop, never to a blind fast-forward.
 
 ## Related evidence limits
 
-- Single verified incident; the workflow generalizes the invariant (reconcile
-  preconditions, preserve foreign and dependency-local work, one bounded retry)
-  but has one data point per case branch.
+- The clean-detached case has one data point. The workflow generalizes the
+  invariant (reconcile preconditions, preserve foreign and dependency-local
+  work, one bounded retry) but has one data point per case branch.
