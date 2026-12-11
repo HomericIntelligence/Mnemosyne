@@ -3,7 +3,7 @@ name: inference-image-cuda-runtime-fit
 description: "Fit a released inference image to the CUDA ABI floor of the fleet driver before trusting it with a new model. Use when (1) a GPU accelerator is present but a released LLM serving image fails at first CUDA call with 'driver too old (found version XYZXYZ)', (2) the newest image is wanted but the fleet driver is older than the image's CUDA runtime, or (3) an upstream platform gate (for example a Blackwell-only variant check) stands between a supported accelerator and a delivered model."
 category: tooling
 date: "2026-12-04"
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 tags: [cuda, driver, abis, torch, image, serving, gpu, sglang, vllm, sgl-kernel, gate]
 ---
@@ -16,7 +16,7 @@ tags: [cuda, driver, abis, torch, image, serving, gpu, sglang, vllm, sgl-kernel,
 | ------- | ------- |
 | **Date** | 2026-12-04 |
 | **Objective** | Decide the minimal image surgery that lets a released LLM serving image run on an accelerator whose driver is older than the image's CUDA runtime. |
-| **Outcome** | Operational — triage recipe and image-adaptation branches documented. |
+| **Outcome** | Operational — triage recipe and image-adaptation branches documented, including the runtime overlay for revisions that differ from any checkout. |
 
 Check two independent facts before investing in a serving image:
 
@@ -100,6 +100,26 @@ Interpret the answer:
   model-family kernel if another runner path (e.g. Triton) exists.
 - Final test: the correctness probe of step 4.
 
+#### Branch: runtime overlay (target revision differs from the repo checkout)
+
+Use a runtime overlay when the target image's source revision differs from any
+checkout or patch stack you can reuse. A stack patch targets the wrong revision
+and silently fails to apply; a full-tree replacement breaks the proven runtime.
+
+- Commit one source file that the engine imports at a fixed path (e.g. a model-override module).
+  Stage it on the shared root and mount it read-only at the container's python path
+  in the launched image. Do not rebuild the image; do not copy the whole tree.
+- Apply the patch against the EXACT source text of the target image's revision
+  (message strings change across revisions). Fail loudly when the pattern is
+  absent. Never guess a patch text against a different revision.
+- Digest-check the staged overlay file against the committed repo file
+  (byte-for-byte) and record the overlay digest with the image digest in the cookbook.
+- Record the image name + sha256 and run the native probe (present file,
+  expected functions, patched gate behavior). If the owner rejects the numeric
+  probe, the first-generation smoke through the patched engine path is the
+  functional ceiling; mark quantitative results unverified.
+- Keep the gate's log line. Grep the log. Never silently remove the gate.
+
 #### Branch: unknown ABI mismatch (no worked sample)
 
 - Compute both facts (driver major+minor) with `nvidia-smi` and the runtime
@@ -119,6 +139,7 @@ nvidia-smi | grep -i driver
 | Replace the whole image and rely on the editable install | Overwrote the base's Python space with the newer tree including a full Python including the newer runtime | Mixed-Python install destroyed the runtime (torch updated to 2.15) | Only replace the model/fork Python layer; structure the merged runtime to keep the proven one |
 | Use `srun --gres=gpu:1 --pty` for the probe on a login node | Scheduling on the login node rejected the GPU step-line with "Invalid generic resource" | Login node hosts no GPU-allocs; use sbatch | The probe must be a Slurm batch job; login nodes lack the scheduler grant |
 | Patch a single gate blindly | Dropped a raise in a model-overrides file and launched | Wrong leaf: the exact patch pattern didn't match the image's revision (message strings change) | Match the exact source text before operating; fail loudly when a gate text pattern is absent |
+| Overlay the wrong line | Edited an installed file in the base image, or pointed the container at an uncommitted staged file, and recorded the overlay digest as the image's identity | The committed source no longer matches the mounted file; the digest is the only honest identity of what the engine runs | Stage one committed, digest-verified source file and mount it read-only; record the overlay digest with the image sha256 |
 
 ## Results & Parameters
 
