@@ -4,7 +4,7 @@ license: BSD-3-Clause
 description: Systematically identify and close duplicate or resolved GitHub issues
 category: ci-cd
 date: 2026-02-15
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/deduplicate-issues.history"
 history-cleanup-date: "2026-09-20"
@@ -69,6 +69,26 @@ Use this skill when:
    # Check git history for related changes
    git log --all --grep="keyword"
    ```
+
+5. **Check in-flight work before closing as resolved, retired, or not needed.**
+   A merged-code search does not see a pull request that is still in review.
+   Parallel agents or humans can open one while you analyze.
+
+   ```bash
+   gh pr list --state open --search "<number> in:body" --json number,title,labels,headRefName
+   gh pr list --state open --search "<number> in:title" --json number,title,labels,headRefName
+   gh issue view <number> --json comments --jq '.comments[].body' | grep -oE '#[0-9]+'
+   ```
+
+   - If an open pull request implements the issue's approved plan, do not
+     close the issue and do not retire the planned change. The pull request
+     owns the closure (`Closes #<number>`). Existing checks that overlap the
+     plan do not override it; ask the plan owner before you replace it.
+   - Run the search again immediately before you post the closure. A "no pull
+     request exists" result goes stale within minutes when other lanes run.
+   - If you already closed or retired the issue and then find the pull
+     request, post a correction on the issue that names the pull request and
+     says it is the closing record.
 
 ### Phase 2: Systematic Closure
 
@@ -161,7 +181,7 @@ Copy-paste ready configurations and expected outputs.
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
 | --------- | ---------------- | --------------- | ---------------- |
-| N/A | Direct approach worked | N/A | Solution was straightforward |
+| Retire as covered | Closed an issue as "no change needed" after finding existing checks that overlap its approved plan | An open pull request already implemented that plan; the retirement contradicted it | Search open pull requests, and run the search again just before the closure; defer to the plan |
 ## Parameters & Configuration
 
 ### GitHub CLI Settings
@@ -191,7 +211,7 @@ Closing as duplicate of #<kept-issue>. [Brief explanation of why they're duplica
 1. **Explain closures** - Prefer a concise reason and canonical link when closing within the requested scope
 2. **Link to the kept issue** - Make it easy to find the canonical issue
 3. **Keep older issues** - Maintains issue number continuity and references
-4. **Verify resolution claims** - Search codebase before closing as "completed"
+4. **Verify resolution claims** - Search codebase before closing as "completed", and search open pull requests before closing as "retired" or "not needed"
 5. **Document patterns** - If duplicates came from a workflow, note it for fixing
 6. **Resolve uncertainty proportionately** - Inspect differing acceptance criteria; leave ambiguous candidates open and continue confirmed cleanup. Ask when a material scope decision remains.
 
