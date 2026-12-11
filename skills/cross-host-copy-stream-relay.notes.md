@@ -56,3 +56,38 @@ complete but unpublished stage.
 - A multihour transfer that dies at a fixed bound with an unpublished stage.
 - A retry loop that restarts large copies from byte zero after each
   interruption.
+
+## New variants verified 2026-12-11
+
+The scheduler-limit fallback and the read-only target directory trap were
+exercised on one production cross-cluster copy.
+
+### The scheduler-limit fallback
+
+The source cluster did not offer the requested compute node: the account,
+partition, and QOS combination either did not exist or left every matching
+node allocated. The source-side hash was run on the source login node anyway,
+as a read-only operation, and the fallback was recorded in the delivery report.
+The destination-side hash ran on the destination cluster's compute node through
+the scheduler, and it confirmed the whole file. The confirmation is the trust
+check; the login-node read-only check does not replace it.
+
+### The read-only target directory trap
+
+The target store was mode 555 with owner-only write permission. The operation:
+
+- opened the store with `chmod 755` inside one session,
+- streamed the bytes into an owner-private stage file,
+- hashed the stage on the destination compute node,
+- on a digest match, made the file read-only, renamed it into place, and
+  removed the stage,
+- restored mode 555 via an `EXIT` trap in the same session, even on failure.
+
+The publish happened after the digest match. A digest mismatch removes or
+retains the stage according to the task instruction; the trap still restores
+mode 555 either way.
+
+### What the notes do not record
+
+No hostnames, tenant identifiers, paths, account names, or job identifiers are
+kept here. The verification record is intentionally generalized.
