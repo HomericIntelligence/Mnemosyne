@@ -1,10 +1,10 @@
 ---
 name: automation-loop-early-exit-zero-work-convergence
 license: BSD-3-Clause
-description: "Implement automation-loop convergence and summaries using the same work signal; distinguish finite explicit selections from repeatable discovery."
+description: "Implement automation-loop convergence and summaries using the same work signal; distinguish finite explicit selections from repeatable discovery. Bound every retry with a terminal outcome so a parked item cannot keep the idle predicate false forever."
 category: tooling
-date: 2026-08-05
-version: "1.3.0"
+date: 2026-12-10
+version: "1.4.0"
 user-invocable: false
 verification: verified-local
 tags: [automation, loop-runner, early-exit, convergence, testing, summary, work-units, zero-items, drain-crash, rate-limit]
@@ -18,8 +18,8 @@ history-cleanup-date: "2026-09-20"
 
 | Field | Value |
 |-------|-------|
-| **Date** | 2026-08-05 (v1.2.0); 2026-06-21 (v1.1.0); 2026-05-28 (v1.0.0) |
-| **Objective** | Break `run_loop` when a full pass produces 0 new work AND keep the human-facing per-loop summary (`_summarize_loop`) reading the same `work_units` signal the early-exit predicate reads, so the two never contradict each other |
+| **Date** | 2026-12-10 (v1.4.0); 2026-08-05 (v1.2.0); 2026-06-21 (v1.1.0); 2026-05-28 (v1.0.0) |
+| **Objective** | Break `run_loop` when a full pass produces 0 new work AND keep the human-facing per-loop summary (`_summarize_loop`) reading the same `work_units` signal the early-exit predicate reads, so the two never contradict each other. (v1.4.0) A convergence/exit predicate that requires "no timers, no in-flight work, all sources drained" is never reachable while any item retries without a terminal path — bound every retry so the run can always drain and exit |
 | **Outcome** | Successful — convergence, summary consistency, and discovery-only reseeding behavior verified locally. |
 | **Verification** | verified-local (pre-commit + pytest; CI pending for #1564) |
 | **History** | [changelog](https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/automation-loop-early-exit-zero-work-convergence.history) |
@@ -132,6 +132,41 @@ pass can still admit newly discovered work. Do not infer scope from a list
 being non-empty after discovery has populated it; preserve whether the caller
 made an explicit selection at the command boundary.
 
+## Bound Every Retry With a Terminal Outcome (v1.4.0)
+
+A coordinator that exits only on quiescence — all queues empty, no timers, no
+in-flight work, all sources drained — can idle forever when any item retries
+without a terminal path. An unbounded `RETRY` keeps parking the item on the
+timer heap, so `timers` is never empty, the idle predicate is never true, and
+the run hangs with zero agent work while the summary shows nothing running.
+
+### The failure mode (real 2026-12-09 run)
+
+Two implement runs stalled idle for hours: one behind a dependency-blocked item
+whose dependency had already failed, one behind a parked admission source. The
+coordinator slept with zero agent processes while the log showed only the block
+reason. Both shared one root: an item could park indefinitely, so quiescence was
+unreachable.
+
+### The fix
+
+1. Cap every stage-local retry: below the cap park, at the cap finish the item
+   as blocked. Mirror whatever pattern the codebase already uses for its other
+   retry funnels — do not invent a second vocabulary.
+2. Add a global per-item retry budget at the single funnel every `RETRY`
+   outcome passes through. Stage caps fire first; the global budget is the
+   safety net that catches any unbounded retry loop, including ones added
+   later.
+3. Prove both with tests: an item retried to the stage cap finishes blocked;
+   an item retried to the global budget finishes blocked with no new park.
+
+### Diagnostic corollary
+
+If the hang persists after disabling the suspected mechanism, the theory is
+wrong. Disabling overlap serialization (running one worker) did not remove the
+stall, which disproved the admission-park theory and exposed the retry funnel
+as the real cause. Disable the suspect early; a surviving symptom is evidence.
+
 ## Keep the Human Summary Consistent with the Convergence Signal (v1.1.0)
 
 The early-exit predicate above reads `work_units` / `produced_work`. The
@@ -206,6 +241,7 @@ NOT "phase did work". Any human-facing summary must read the same `work_units` /
 | Read `items: 0` as an empty queue | Treated the zero-item summary as proof that the explicit issue set had no eligible work | The log held a traceback from the selection step: a GitHub API rate-limit error aborted the drain before any item existed, so the summary could not describe the queue | Search the log for a traceback before concluding the queue was empty; verify the quota and retry after recovery |
 | Warning on every empty pass | Considered warning whenever `filter()` returns nothing | A converged repo under AUTO-discovery legitimately empties every pass → re-introduces loop spam | Warn only when an EXPLICIT `--issues` set fully filters out. Capture the explicit-vs-discovered distinction at the CLI boundary (`planner.main`, before discovery overwrites `args.issues`), since by `filter()` time `options.issues` is always populated either way |
 | Re-seed every drained input | Treated the loop budget as permission to recreate both discovery and explicitly selected input cursors | A finite operator selection was processed again outside its stage-local retry routes | Re-seed only a repository or organization discovery source; explicit selections drain once and queue transitions own rework |
+| Bound the suspected admission park | Added a bounded re-scan to a parked admission source, believing the park itself caused an idle hang | The park recomputes its claim set every tick and resolves once its holders finish; the real holder was an item retrying without a terminal path, so the bounded park changed nothing | A park that recomputes its blocker each tick is a symptom, not the cause; when a hang survives disabling a suspected mechanism, chase the item that never terminalizes, not the predicate that never turns true |
 
 ## Results & Parameters
 
@@ -300,3 +336,4 @@ def _unknown_work_result(repo, loop_idx):
 |---------|---------|---------|
 | ProjectHephaestus | Issue #614 — early-exit loop on zero-work pass | PR #669; 736 automation tests pass locally; all pre-commit hooks pass |
 | ProjectHephaestus | Issue #1563 — summary/convergence divergence (`_summarize_loop` counted "ran" not "work done") | PR #1564; 1851 automation tests pass locally; ruff/mypy clean; CI pending |
+| (generalized) | Two implement runs stalled idle for hours with zero agent processes; one behind a dependency-blocked item, one behind a parked admission source | The dependency funnel gained a stage cap and the retry funnel a global per-item budget; a dedicated test proves an item retried to the budget finishes blocked; focused suites green and the full stage suite passed with only pre-existing base failures |
