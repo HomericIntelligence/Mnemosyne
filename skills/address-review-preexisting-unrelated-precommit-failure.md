@@ -4,7 +4,7 @@ license: BSD-3-Clause
 description: "Classify unrelated pre-commit or pre-push failures against a clean base, verify the changed behavior, and report a host policy block without bypassing hooks."
 category: tooling
 date: 2026-11-23
-version: "1.3.0"
+version: "1.5.0"
 user-invocable: false
 verification: verified-local
 tags:
@@ -63,6 +63,17 @@ Follow the [agent authority and host permissions policy](https://github.com/Home
   PR-specific post-rebase tests passed.
 - A repository's GitHub base branch is not named `main` (for Inference Service PR #327 it
   was `master`); verify the PR `baseRefName` and `origin/HEAD` before rebasing.
+- A pre-commit hook auto-fix loop rejects the commit repeatedly — e.g. a deliberate frozen-dataclass
+  assignment whose lint tool insists on plain assignment and whose type checker flags the plain
+  assignment as a read-only property, or a hook that reverts the one line the commit needs. The
+  reflex is to skip the hooks; do not. The fix is to resolve the disagreement in the source, not
+  to bypass the gate.
+- A hook fails only because host Git config leaks into a test the hook runs — e.g. a global
+  `tag.gpgSign` or `commit.gpgSign` makes a test that runs `git tag` or `git commit` open an editor,
+  the test is killed, and the failure looks like a signal or a timeout. Treat it as host config,
+  not a product defect.
+- The push succeeds but the forge auto-closes the PR at once (a contribution gate, a required
+  maintainer approval, or a policy bot). Delivery succeeded; acceptance is external.
 
 Do NOT conflate the four noise traps: (1) an unrelated hook you didn't touch
 failing (this skill's core — stash-verify), (2) a coverage-gate `FAIL` on a partial
@@ -204,6 +215,63 @@ git push --force-with-lease origin <branch>
    `refs/heads/master`. Rebasing against a guessed `origin/main` would have been
    wrong; the correct command was `git rebase origin/master`.
 
+### Defective hook-bypassed commit recovery
+
+If a defective hook-bypassed commit already exists on the local branch, do not force-push it, do
+not add a fix-up around it, and do not delete other commits to hide the bypass. Discard the
+defective commit, re-create the commit on the last hooked, verified state, and push only after
+the hooks pass:
+
+```bash
+git reset --hard <last-good-hooked-commit>                       # discard ONLY the defective commit
+# redo the redo (merge or rebase onto the current base), resolve conflicts, then
+git commit -s                                                    # hooks must pass, exit 0
+git push --force-with-lease origin <branch>                      # after the clean commit
+```
+
+Never discard a hooked commit to avoid re-running the chain. If the redo still blocks, stop and
+report the exact command and block. A squash-style history makes a re-do cheap and safe; do the
+redo before the branch is reviewed.
+
+### Host Git config leaking into a test the hook runs
+
+Do not repair the repository and do not change the global config. Confirm that the failure is
+config-dependent, then override the setting for this run only and report it:
+
+```bash
+# Inspect the culprit with its origin file.
+git config --show-origin --get-regexp '^(tag|commit)\.(gpgSign|gpgsign)$'
+
+# Re-run the checks with the setting off for the child processes only.
+GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=tag.gpgsign GIT_CONFIG_VALUE_0=false \
+  <package-manager> run <check-script>
+```
+
+Two rules separate this case from a product defect:
+
+1. Run the broad check again with the override. If it becomes green, the host config caused the
+   failure.
+2. Do not put the override in the commit. Keep the change set to the scoped files.
+
+When the failing test is a hermetic harness that must not inherit the operator's Git config, the
+durable repair belongs in the test: pass `-c tag.gpgSign=false` to its `git` calls or set a
+non-interactive editor. Propose that repair separately. It is not part of this delivery.
+
+### Forge gate closed the PR after a successful push
+
+A successful `git push` proves transport only. Read the PR state and comments before you report
+delivery:
+
+```bash
+gh pr view <n> --repo <upstream> --json state,comments,reviews,mergeable
+```
+
+If a bot closed the PR and states the acceptance condition, record that condition as the exact
+remaining action. Do not re-push, do not open a second PR for the same change, and do not try to
+reopen repeatedly. Report three separate facts: the branch is pushed, the commit is sound and
+validated, and acceptance is blocked on the named external action. Keep any local tracking item open
+until the external action happens.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -215,7 +283,10 @@ git push --force-with-lease origin <branch>
 | Trust `git log --show-signature` to confirm the commit is signed | Ran `git log --show-signature -1` locally, saw it look signed, and moved on | Local git can report a commit as signed while pr-policy treats it as unsigned when the committer email does not match the GPG key | Set `-c user.email=<key-email>` on the commit and verify via `gh api .../commits/<sha> .commit.verification` (`.verified == true`), not local git |
 | Rebase against a guessed `origin/main` | User asked to rebase a PR "against main", so the branch name looked obvious | Inference Service has no `origin/main`; PR #327's `baseRefName` and `origin/HEAD` were both `master`. Rebasing against a non-existent or stale guessed branch would produce the wrong base | Query `gh pr view <n> --json baseRefName`, `git symbolic-ref refs/remotes/origin/HEAD`, and `git ls-remote --heads origin main master` before rebasing |
 | Treat a full local pre-push failure as proof the PR is bad | `git push --force-with-lease` launched the pre-push hook (`pytest -q`) and failed with 30 tests red | The failures were unrelated macOS Bash assumptions (`/usr/bin/bash` missing; `mapfile`, `${var,,}`, namerefs under Bash 3.2), while the PR-specific post-rebase target passed and `git diff --check` was clean | Run and record focused validation against the PR diff first. If it passes, document the full-hook failure signature and stop; do not bypass the hook |
+| Skip hooks after a repeated auto-fix rejection | One line disagrees with its own lint/type pair (e.g. a frozen-dataclass assignment) and the hook keeps rejecting the commit, so the author runs the commit with the hook bypassed | Skipping creates an unhooked, defective commit and pushes it; the fix is to resolve the source-level disagreement (e.g. keep an intentional `# type: ignore` rather than fight the lint tool) and commit with hooks, or stop and report the exact block |
 | Use `--no-verify` before classifying the failure | Considered skipping the pre-push hook immediately to get the force-push through | A failed broad hook can still reveal a real PR-introduced regression. Bypassing before classification hides a real defect | First classify file overlap and failure signatures, run focused tests, and do not bypass the hook. Use a supported host path or report the block |
+| Blame the repository for a test that only fails under a global signing setting | A hook ran a test suite; three tests that create a tag failed with a killed-process error and the suite hung | The global `tag.gpgSign` made the test's `git tag` annotated and interactive; the same suite passed 66/66 with the setting off for the run | Read the failing test's own `git` call. Override the setting with `GIT_CONFIG_*` for the run only and leave the commit unchanged; propose a hermetic-test repair separately |
+| Re-push or reopen after a forge gate closed the PR | Pushed the branch, saw the PR created, then saw a bot close it with an approval condition | The change was correct and validated; the gate needs a maintainer action that no push can supply. A retry wastes time and can look like spam | Report push success, validation evidence, and the named external condition as three separate facts. Keep the tracking item open |
 
 ## Results & Parameters
 
