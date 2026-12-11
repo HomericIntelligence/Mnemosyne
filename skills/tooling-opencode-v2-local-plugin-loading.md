@@ -1,11 +1,11 @@
 ---
 name: tooling-opencode-v2-local-plugin-loading
-description: "Make a locally developed or checkout-based plugin load in OpenCode V2. Use when: (1) a configured plugin is absent and no error message or error reference is shown, (2) a filesystem path in the plugins configuration does not load, (3) you must select a mounting form for a local plugin."
+description: "Make a locally developed or checkout-based plugin load in OpenCode V2. Use when: (1) a configured plugin is absent and no error message or error reference is shown, (2) a filesystem path in the plugins configuration does not load, (3) you must select a mounting form for a local plugin, (4) a plugin loads and appears in the loaded set, but its features (for example, registered models) are absent."
 category: tooling
-date: 2026-10-19
-version: "1.1.0"
+date: 2026-12-11
+version: "1.2.0"
 user-invocable: false
-tags: [opencode, plugin, local-plugin, configuration, silent-failure]
+tags: [opencode, plugin, local-plugin, configuration, silent-failure, provider-registration]
 ---
 
 # OpenCode V2 Local Plugin Loading and Silent Skips
@@ -14,9 +14,9 @@ tags: [opencode, plugin, local-plugin, configuration, silent-failure]
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-10-13 |
+| **Date** | 2026-12-11 |
 | **Objective** | Make a locally developed or checkout-based plugin load in OpenCode V2, and identify a silent skip. |
-| **Outcome** | Successful. Three mounting forms and one silent failure mode verified on OpenCode v2.0.24 through v2.0.26. |
+| **Outcome** | Successful. Three mounting forms and two silent failure signatures verified on OpenCode v2.0.24 through v2.5.x: one for a loader skip, one for a plugin that loads but registers no features. |
 
 ## When to Use
 
@@ -24,6 +24,7 @@ tags: [opencode, plugin, local-plugin, configuration, silent-failure]
 - `opencode plugin list` does not show a plugin that you added.
 - You develop a plugin in a local checkout and must select a mounting form for it.
 - A plugin installation step completed, but the plugin features are not available.
+- A plugin loads, `opencode plugin list` shows it, but the host lists none of its features (for example, none of its models).
 
 ## Verified Workflow
 
@@ -50,6 +51,7 @@ First, classify the failure by its signature. This classification selects the ap
 
 - **Silent skip.** The plugin is in the configuration, but it is absent from the loaded set, there is no error reference, and the log has no INFO `loading plugin` line for it. The loader never attempted the entrypoint. Use this skill.
 - **Loud rejection.** The load attempt produced an error reference (`err_<id>`) or a named module error. The loader attempted the entrypoint and rejected it. Use [tooling-opencode-v2-invalid-server-plugin](tooling-opencode-v2-invalid-server-plugin.md) or [tooling-opencode-v2-invalid-tui-plugin](tooling-opencode-v2-invalid-tui-plugin.md).
+- **Loaded but registers nothing.** The plugin is present in the loaded set (`opencode plugin list` shows it and the log has an INFO `loading plugin` line), but it contributes no features — a provider plugin registers no models, a command-or-hook plugin does not install its hooks. The loader attempted the entrypoint and succeeded. The failure is inside the plugin's own registration path, not the mounting. Use this skill for the classification; fix the runtime input the plugin reads (see the next subsection).
 
 Then recover the silent skip:
 
@@ -62,6 +64,32 @@ Two adjacent rules stay in their canonical entries. Do not duplicate them here:
 - A V2 server plugin module must have a default-export definition with an `id` and an `effect` or `setup` function. See [tooling-opencode-v2-invalid-server-plugin](tooling-opencode-v2-invalid-server-plugin.md) for the diagnosis and the V1-to-V2 module migration.
 - V2 configuration uses the `plugins` key. The V1 `plugin` key is ignored. See [tooling-opencode-v2-plugin-install-compat](tooling-opencode-v2-plugin-install-compat.md) for the configuration and command format.
 
+### Loaded but registers nothing
+
+A local plugin can load cleanly and still contribute nothing. The loader
+attempts the entrypoint, the log line is present, the loaded set entry exists,
+and the host still shows no models or hooks. This signature has a different
+cause than a silent skip: the mounting is fine. The plugin's own registration
+path returned nothing.
+
+For a provider plugin, that path reads the plugin's own inputs at load and
+refreshes on a timer — typically a credential or a record of the endpoint it
+talks to. When that input is missing, the path returns nothing and the
+provider registers no models. The install log and the host listing both
+"work": the plugin is loaded and the install step succeeded. The feature is
+absent.
+
+Recover by checking the plugin's own runtime inputs, not the mounting:
+
+1. Confirm the plugin is genuinely loaded: `opencode plugin list` and an INFO `loading plugin` line in the log.
+2. Check the features the plugin is meant to contribute: `opencode models` for a provider plugin, or its hook surface for a hook plugin. Zero entries is the symptom.
+3. Read the plugin's registration path for the inputs it reads at load time. Look first at a credential or key file it opens at load, that must be readable and parseable for the registration to proceed.
+4. If the input is absent, the registration path returns nothing. Fix the input state (for example, the login or key-storage flow for the provider), not the mounting: no root `index.js` change helps when the mounting already works.
+5. Restart the client and verify the host listing again. The host listing, not the install log, is the proof.
+6. If the input is present and readable, the plugin is failing its own checks (a record that moved, an endpoint that will not answer). The plugin logs its own cause; read it there. That is a runtime failure the mounting cannot fix.
+
+A stale install of a plugin is a second cause: an installed plugin from an older installer version can register a stale model list or identity. Verify the plugin's install version and reinstall it from the current installer. The reinstall does not replace the credential input; it only refreshes the baked-in values.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -70,6 +98,7 @@ Two adjacent rules stay in their canonical entries. Do not duplicate them here:
 | Directory reference without a root entrypoint | Referenced a project checkout directory that had no root `index.js`. | Silent skip: the plugin was absent from `opencode plugin list`, with no error message, no error reference, and no log line. | A directory reference must have a root `index.js` or `index.ts`. A `package.json` `main`/`exports` field alone does not trigger loading in v2.0.29 (see the row below). Verify the root entrypoint before you configure the reference. |
 | Directory with `package.json` `main` but no root `index.js` | A directory contained a valid `package.json` with `"main": "plugin.js"` and a resolvable target file, but no root `index.js`. | Silent skip on OpenCode v2.0.29: no `loading plugin` log line, no error reference, absent from the loaded set. The loader does not consult `package.json` `main`/`exports` during discovery. | Add a root `index.js` (or `index.ts`) that re-exports the definition, e.g. `export { default } from "./plugin.js";`. Then restart and verify. |
 | V1 module shape kept in the entrypoint | Loaded a package whose default export had a V1-style module shape. | Loud rejection with a recorded error reference. | See [tooling-opencode-v2-invalid-server-plugin](tooling-opencode-v2-invalid-server-plugin.md) for the full diagnosis. |
+| Re-mounting a plugin whose features are absent | Added a root `index.js` or changed the mounting form because the feature was missing, without checking the plugin's own inputs. | Mounting was already correct. The plugin's registration path read an absent input and returned nothing. No feature appeared. | Classify the signature first. When the plugin loads and lists, check the plugin's own runtime inputs (a credentials file it reads at load, for example), fix them, restart, and verify with the host listing. |
 
 ## Results & Parameters
 
@@ -104,7 +133,7 @@ export default {
 
 - `opencode plugin list` shows the plugin.
 - The log has an INFO `loading plugin` entry with the plugin id and entrypoint.
-- The plugin hooks, tools, or commands operate.
+- The plugin hooks, tools, or commands operate — or, for a provider plugin, the host listing shows its registered models (`opencode models`).
 
 ## Verified On
 
@@ -112,6 +141,7 @@ export default {
 | --------- | --------- | --------- |
 | OpenCode v2.0.24 through v2.0.26 | Local plugin mounting from project checkouts and a user drop-in file, in an isolated local environment. Public stable releases. | [notes.md](../skills/tooling-opencode-v2-local-plugin-loading.notes.md) |
 | OpenCode v2.0.29 | Verified that a directory with a valid `package.json` `main` field but no root `index.js` is silently skipped; only a root `index.js` triggers loading. Public stable release. | [notes.md](../skills/tooling-opencode-v2-local-plugin-loading.notes.md) |
+| OpenCode v2.5.x | A locally installed OpenAI-compatible provider plugin loaded and appeared in `opencode plugin list`, but registered zero models; the plugin's own credential input was absent. The feature was confirmed by the host listing, not the install log. Public stable release. | [notes.md](../skills/tooling-opencode-v2-local-plugin-loading.notes.md) |
 
 ## References
 
