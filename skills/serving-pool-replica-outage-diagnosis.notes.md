@@ -227,3 +227,51 @@ current record and the victims' partition. That classification was wrong.
 ## No-job-created branch: supporting evidence (v1.7.0)
 
 A production pool sat at zero live replicas for three days after a hot swap. Three holder jobs were RUNNING and accounting showed no failed job. The supervisor log held four repeating refusals, each hundreds of times: a cookbook that could not be read under the retired model name, "no config entry", a replica "not issued" because the pool had no registered artifact, and "holder does not serve yet". The release tree shipped the cookbook only under the renamed model. The administrative status for the retired name failed with "not configured"; the status for the renamed model reported a release pin. The source branch already used the new name in its context and alias table, so the fix was a release, not a source change.
+
+## Running-but-idle evidence (v1.8.0)
+
+A donated production replica stayed RUNNING for many hours. A control daemon
+held the allocation, renewed the lease on a regular interval, and never marked
+the replica failed. The health route answered 200 on every poll and returned an
+empty body. GPU monitoring showed zero compute and roughly 80 percent memory
+held. The engine log was capped at the head (about 64 KB) and stopped at the
+final graph-capture pass; it showed a data-race warning and a kernel-invocation
+warning from the same speculative-decoding overlay on both launches. The engine
+never served.
+
+The first engine generation hung about 22 hours. The control daemon
+auto-relaunched the same recipe after the first engine was stopped, and the
+second hung in the same place at the same capture stage. Restarting the
+replica does not clear the hang; it recreates it.
+
+The health route answering 200 is misleading: the HTTP server stays live while
+the engine never serves. A scheduler RUNNING state plus a 200 health answer is
+not "serving". The classification used the scheduler record, the GPU monitor
+(compute, memory), and the engine log head. The correction removed the
+offending speculative-decoding overlay family, then the live allocation was
+relaunched and a real completion proved the fix.
+
+## Amendment record (1.8.0)
+
+- Disposition `amend`, version 1.7.0 to 1.8.0, on the same canonical entry.
+- New decision value: classify a RUNNING-but-idle replica as a deterministic
+  startup hang from scheduler state, GPU monitor evidence, and the engine log
+  head; do not restart-loop (the daemon relaunches the same recipe); remove the
+  offending speculative-decoding overlay; get a fresh independent review; merge;
+  relaunch; prove one real completion. A health route 200 with an empty body is
+  not proof of serving.
+- Supporting evidence: a donated replica stayed RUNNING for hours with a daemon
+  renewing the lease, zero compute, high memory, and an empty-body health 200.
+  Both engine generations hung at the same capture stage. The log cap hid the
+  tail. The daemon auto-relaunch reproduced the hang, so no restart was used.
+- Delivery base: `2dbf20306e9983b0f0f51f6751af5713d2beee61` of the knowledge
+  repository.
+- Duplicate search: no open pull request changed this canonical entry. Open
+  candidates covered unrelated intents (shell word-splitting, stale deployment
+  record retirement, local plugin loading, credential deadlines). The corpus
+  has no other entry for deterministic startup hangs that stay RUNNING.
+- Privacy review: project names, model names, node names, job identifiers,
+  internal paths, hostnames, and issue numbers are omitted. The counts,
+  percentages, and scheduler fields are described generically. No secret,
+  credential, regulated record, or erasure-requested material appears in the
+  selected content inspected at the delivery base.
