@@ -109,7 +109,7 @@ git status --porcelain=v1 -b        # success: only the branch line prints
 - Exclusion scope: only the exact paths observed as foreign untracked entries.
   Append them; do not add broad patterns that can swallow later files.
 - Clean-detached repair gate: the checkout is clean, HEAD equals the
-  origin/<default-branch> tip, and the contract-required revision is an
+  `origin/<default-branch>` tip, and the contract-required revision is an
   ancestor of the checked-out commit.
 
 ### Expected Output
