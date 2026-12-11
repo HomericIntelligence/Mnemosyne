@@ -1,12 +1,12 @@
 ---
 name: serving-pool-replica-outage-diagnosis
 license: BSD-3-Clause
-description: "Classify serving-pool replica loss from scheduler and engine evidence before incident response, and audit recovery placement and startup validators. Use when: (1) replicas fail together, (2) replacement jobs do not register, (3) you are about to attribute outage to hardware, (4) a multi-node launch reports a rendezvous timeout or a validator uses a hand-copied subset of the production launch recipe, (5) a startup failure names a flag that the source repository already fixed, (6) an error names a diagnostic flag but the current logs do not show the underlying cause, or (7) a running job returns to PENDING under the same job ID and the current record hides the prior terminal state."
+description: "Classify serving-pool replica loss from scheduler and engine evidence before incident response, and audit recovery placement and startup validators. Use when: (1) replicas fail together, (2) replacement jobs do not register, (3) you are about to attribute outage to hardware, (4) a multi-node launch reports a rendezvous timeout or a validator uses a hand-copied subset of the production launch recipe, (5) a startup failure names a flag that the source repository already fixed, (6) an error names a diagnostic flag but the current logs do not show the underlying cause, or (7) a running job returns to PENDING under the same job ID and the current record hides the prior terminal state, or (8) a replica stays RUNNING, the health route answers 200 with an empty body, and the engine never serves."
 category: debugging
-date: 2026-10-26
-version: "1.7.0"
+date: 2026-12-11
+version: "1.8.0"
 user-invocable: false
-tags: [stale-deployed-recipe, serving, outage-diagnosis, replica, poison-request, preemption, slurm, sacct, recovery-placement, gateway-registration, startup-failure, distributed-startup, rendezvous-timeout, canary-parity, container-mount, engine-arguments, failure-breaker, diagnostic-verbosity, component-version-skew, model-rename, no-job-created]
+tags: [stale-deployed-recipe, serving, outage-diagnosis, replica, poison-request, preemption, slurm, sacct, recovery-placement, gateway-registration, startup-failure, distributed-startup, rendezvous-timeout, canary-parity, container-mount, engine-arguments, failure-breaker, diagnostic-verbosity, component-version-skew, model-rename, no-job-created, hung-serving-replica, health-empty-body, daemon-auto-relaunch, log-cap-blindness, speculative-overlay-hang]
 ---
 
 # Serving-Pool Simultaneous Replica Outage Diagnosis
@@ -15,9 +15,9 @@ tags: [stale-deployed-recipe, serving, outage-diagnosis, replica, poison-request
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-10-26 |
+| **Date** | 2026-12-11 |
 | **Objective** | Classify a whole-pool replica loss from scheduler accounting and replica log tails before you report a cause, and verify that recovery jobs run on the placement that can keep the floor. |
-| **Outcome** | Operational. A two-replica production pool loss was classified as one engine crash caused by one poison request class retried against the surviving replica, not as node failure. A two-hour recovery gap was attributed to replacement jobs running on the preemptible tier; protected-tier submission restored capacity in minutes. A later multi-node canary separated an earlier rank-local model-loader refusal from the downstream rendezvous timeout and replaced hand-copied validator inputs with recipe-derived launch data. |
+| **Outcome** | Operational. A two-replica production pool loss was classified as one engine crash caused by one poison request class retried against the surviving replica, not as node failure. A two-hour recovery gap was attributed to replacement jobs running on the preemptible tier; protected-tier submission restored capacity in minutes. A later multi-node canary separated an earlier rank-local model-loader refusal from the downstream rendezvous timeout and replaced hand-copied validator inputs with recipe-derived launch data. A later hung engine replica was classified from scheduler state and GPU monitor evidence, not from a health route answer; the fix targeted the recipe that hung the capture stage. |
 
 ## When to Use
 
@@ -33,6 +33,8 @@ tags: [stale-deployed-recipe, serving, outage-diagnosis, replica, poison-request
 - A canary or reproduction script constructs its own engine arguments or environment instead of reading the full recipe that production uses.
 - A pool stays below its floor, its holders or control jobs are RUNNING, and no replica job was created after a release swap. Scheduler accounting shows no failed job to classify.
 - A startup error names a diagnostic flag, such as a debug level, but the available logs do not name the underlying cause. An isolated development lane can accept one instrumented launch.
+- A replica stays RUNNING, a control daemon keeps the allocation alive, and the engine never serves: health answers 200 with an empty body, compute is zero, memory is high.
+- The engine log stops at the final capture pass and the tail names nothing actionable.
 
 ## Verified Workflow
 
@@ -77,6 +79,11 @@ scontrol show partition <name> | grep -E 'PriorityTier|PreemptMode|Nodes'
 
 # The launch spec of a job that still waits shows the rendered flags and mounts.
 scontrol write batch_script <job-id> -
+
+# A replica that stays RUNNING never serves: health 200 with an empty body,
+# compute zero, memory high. Read the GPU monitor and the engine log head
+# (the log is capped at the head). Do not restart: a control daemon relaunches
+# the same recipe and reproduces the hang. Fix the recipe, then relaunch.
 ```
 
 ### Suggested Approach
@@ -102,6 +109,7 @@ scontrol write batch_script <job-id> -
 7a. No-job-created branch: use it when the pool is below its floor, its holders run, and accounting shows no failed replica job. Nothing failed to start, so the cause is a refusal in the control plane. Filter the supervisor log for the pool name and group the lines by message. A refusal that repeats on every pass, such as a replica "not issued", "no registered runtime", or "no config entry", names the check that blocks the pool. Then test version skew. A long-running supervisor keeps the code and pool list that it started with, while a hot swap changes the release tree that it reads. A model or pool rename that the new release ships is the usual trigger. The supervisor still reconciles the retired name and looks for a cookbook, config entry, or registration that exists only under the new name. Confirm it three ways: the administrative status for the retired name reports "not configured", the status for the new name reports a release pin, and the pool directory, holders, and model directory still use the old name. An administrative registration command for the retired name cannot repair this. Do not hand-edit the release tree. Check the source branch first; when its context, recipes, and alias table already use the new name, no source change is needed. The correction is a release or blue/green reload of the control plane onto the renamed configuration, then these steps: cancel holders that were registered under the retired name, remove the stale pool directory after cutover, and keep a reversible symlink from the new model path to the old one until then. Record those steps in the release plan.
 8. Keep a canary or reproduction harness equivalent to production. Generate global and per-cluster engine arguments, environment, served name, port, and topology from the same declarative recipe and cluster block that production uses. A hand-copied subset runs a different experiment and can omit the field or environment value required during initialization. Include each maintained recipe variant that selects the changed engine image, including inactive qualification artifacts; their inactive routing status does not change their launch requirements.
 9. Prove a startup fix with one replica: the job stays RUNNING past the earlier failure time, the replica registers with the gateway, and a real request returns a completion. Then scale the pool. When scheduler capacity prevents this proof, record the diagnosis and the static or render checks separately from the pending live validation.
+10. Running-but-idle branch: use it when a replica stays RUNNING and the daemon keeps the allocation alive while the engine never serves. Read scheduler accounting, the GPU monitor, and the engine log head together; the health route answering 200 with an empty body is a misleading signal. The daemon auto-relaunches failed replicas with the same recipe, so a restart reproduces the same hang. Do not resubmit. Classify the recipe as the defect, remove the offending overlay family (for example a speculative-decoding or linear-attention-verify flag family), check the engine log for the last capture stage, get a fresh independent review of the recipe change, merge, and relaunch with the fixed recipe in the live allocation. Verify serving with a real completion, not with the health route alone. A live deploy reads the recipe from its release venv; the fix is not live until relaunch.
 
 ## Failed Attempts
 
@@ -117,6 +125,7 @@ scontrol write batch_script <job-id> -
 | Attempt 8 | Read the source of the image that the recipe named to find a memory-peak cause. | The running replica used another image build with another code path. | Take the artifact from the running job's replica record, not from the recipe. |
 | Attempt 9 | Resubmitted the unchanged launch because the error only reported an unhandled system error. | The message named a diagnostic flag but did not contain the underlying cause. Repeated launches wasted allocation time. | Add the named flag to one isolated development launch. Read the verbose trace, then build the fix without the flag and re-stage the lane from clean source. |
 | Attempt 10 | Classified three replicas that returned to PENDING as an explicit requeue because the current records showed `PENDING`, `PreemptTime=None`, and every visible candidate occupant was in the victims' partition. | `sacct --duplicates` showed each prior incarnation ended `PREEMPTED` at the same second that jobs in a higher-tier partition started. The later occupants started about one minute after the victims and were not the preemptors. | Read the prior incarnation and compare every partition that shares the node set. The victim's tier alone does not exclude preemption, and the next occupant is not the preemptor. |
+| Attempt 11 | Restarted a hung engine replica whose health route answered 200. The daemon relaunched the same recipe and reproduced the same hang. | Health 200 with an empty body, zero compute, high memory, and a log that stops at the final capture pass is a deterministic startup hang. The health route is not a serving engine. | Classify from scheduler state plus GPU monitor plus log head. Do not restart-loop. Fix the recipe, get a fresh independent review, merge, relaunch, prove one real completion. |
 
 ## Results & Parameters
 
@@ -149,6 +158,13 @@ outage_diagnosis:
       cleanup: re-stage the development lane from clean fixed source before using it as proof
     validator_contract: derive full arguments, environment, served name, port, and topology from the production recipe
     breaker: reset after the fix; proof is registration plus one real completion
+  running_idle:
+    signature: [RUNNING, health 200 with empty body, compute zero, memory high, log stops at the final capture pass]
+    not_serving: health 200 is a live HTTP server, not a serving engine; never report up on it alone
+    restart_loop: daemon auto-relaunches with the same recipe; do not resubmit; fix the recipe
+    log_rule: read the log head; the log is capped at the head
+    fix_path: remove the hanging overlay family; fresh independent review; merge; relaunch; prove one real completion
+    older_generations: live deploy reads the recipe from its release venv until relaunch
   recovery_audit:
     compare: [replacement partition, qos, account]
     against: protected floor placement
@@ -164,6 +180,7 @@ outage_diagnosis:
 - For a startup failure: the earliest per-node or per-rank error, its class (missing mount source, model-initialization refusal, or engine argument conflict), the allowed flag combinations, and the single replica that proves the fix, and whether the effective arguments came from the source recipe or from an older deployed copy.
 - For distributed validation: per-node logs, a validator derived from each maintained production recipe variant, and a separate record of pending live proof when the scheduler cannot supply an allocation.
 - For a job that returned to PENDING: the prior incarnation's terminal state, the preemption wave's start time, and the partition tier and node-set comparison that explain it.
+- For a hung replica: scheduler record, GPU monitor evidence, the engine log head, the recipe-side defect, and the relaunch proof (one real completion).
 
 ## Verified On
 
@@ -172,6 +189,7 @@ outage_diagnosis:
 | Production GPU model-serving fleet on a Slurm-style scheduler | Two-replica pool loss within two minutes; identical unhandled application exception in each replica log; three preempted replacement runs; a recovery gap of about two hours closed in minutes by protected-tier submission | Generalized coordinates. See [notes](serving-pool-replica-outage-diagnosis.notes.md). |
 | Private multi-node model-serving validation | Several maintained recipe variants sharing one engine image | Per-node logs separated a custom-code initialization refusal from the downstream rendezvous timeout. Validators were changed to consume the full production recipe. Focused static and rendering checks passed; complete live revalidation was still queued when this lesson was captured. See [notes](serving-pool-replica-outage-diagnosis.notes.md). |
 | Shared GPU cluster with overlapping partitions | Three multi-node serving replicas returned to PENDING at the same second; prior incarnations were PREEMPTED when higher-tier jobs started; the later occupants were unrelated | The current record and default accounting hid the preemption. See [notes](serving-pool-replica-outage-diagnosis.notes.md). |
+| Production serving fleet on a donated allocation with a lease-holding control daemon | A replica stayed RUNNING for many hours with zero compute, high memory, a health route answering 200 with an empty body, and a daemon renewing the lease while the engine never served | Read the log head, not the capped tail; do not restart; fix the recipe overlay; relaunch; verify with a real completion. See [notes](serving-pool-replica-outage-diagnosis.notes.md). |
 
 ## References
 
