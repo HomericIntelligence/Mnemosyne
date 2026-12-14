@@ -7,7 +7,8 @@ holds the rules. This file holds the generalized verification records.
 
 The evidence comes from installing locally developed plugins from project
 checkouts on OpenCode v2 public stable releases (v2.0.24 through v2.0.26), in an
-isolated local environment. All identifiers are generalized.
+isolated local environment, and from one locally installed provider plugin on
+v2.5.x. All identifiers are generalized.
 
 ## Experiment records
 
@@ -50,6 +51,13 @@ Verify the loaded set:
 opencode plugin list
 ```
 
+Check the features the plugin is meant to contribute (for a provider plugin, the host
+model listing):
+
+```bash
+opencode models
+```
+
 Check for a load attempt in the log:
 
 ```bash
@@ -76,3 +84,23 @@ absence from the loaded set, with no error reference and no log line. This
 signature is the primary retrieval cue. The loud failure modes of V2 (schema
 rejection with `err_<id>`, `Invalid V2 TUI plugin module`) each produce a named
 error or reference; they are covered by their own entries.
+
+## Loaded but registers nothing — evidence record
+
+- **Scenario.** A locally installed OpenAI-compatible provider plugin (installed by a
+  per-cluster setup flow) was wired into the host. The host's plugin loader loaded
+  the plugin, `opencode plugin list` showed it, and the log carried an INFO
+  `loading plugin` line with the plugin id and entrypoint. The host model listing
+  showed no models from the provider.
+- **Diagnosis.** The plugin's own registration path read a credential file it opens at
+  load time (and re-reads on a timer). That file was absent, so the registration
+  path returned nothing and the provider registered no models. The mounting was fine:
+  a root entrypoint existed, the plugin loaded, the install step succeeded.
+- **Recovery.** The credential file was stored through the provider's own login or
+  key-storage flow (not by the mounting), the host was restarted, and the host model
+  listing then showed the registered models. The install log was not the proof; the
+  host listing was.
+- **Related state.** The credential store held legacy versioned files that the
+  provider's canonical reader did not read, so a "legacy files present" reading of the
+  store was misleading. This is the same canonical-reader-rule failure as a dry-run
+  reader misreporting a broken store; the fix belongs to the canonical path.
