@@ -107,3 +107,30 @@ Two accuracy notes for the replay variant:
   consumer compared against a live-computed identity or validated the digest
   format only. Confirm that property in your own codebase before you remove
   identity inputs.
+
+## Route proceeds on a per-host stable digest difference (added 2026-12-12)
+
+A route or dispatch check that refuses on a per-host stable identity difference
+had a different remedy than the volatile-input case above. The difference that
+bit in this incident is host-scoped, not mount-instance metadata: a client
+registry resolves a different digest than the operator-published one because
+the registry path is not the same file on the operator host. No operator edit
+happened; the API (deployment, cluster, socket path, schema) was unchanged.
+
+Failure shape: the admin command on a node that does not run the operator
+refused with exit 69 (transport refusal), even though the remote route
+existed. The check ran a digest comparison that the server itself does not
+refuse on; the operator records the same digest as release evidence and
+answers anyway.
+
+Remedy: drop the route-refusal branch; keep the deployment identity, cluster
+identity, socket path, and schema checks fail-closed; log the digest
+difference and proceed. The operator-side drift record stays the only
+effect. The digest is not removed from the identity or the request; it stays
+in the response so the operator can record the drift.
+
+Verification: full CLI round-trip (config show for a model with a complete
+cookbook) now returns the real response over the remote route, and the
+request carries the digest as evidence. Tests cover the cross-behavior:
+foreign deployment identity still refuses; a foreign digest proceeds as a
+drift log.
