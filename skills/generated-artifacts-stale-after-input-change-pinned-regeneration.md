@@ -31,7 +31,7 @@ tags:
 | ------- | ------- |
 | **Date** | 2026-11-28 |
 | **Objective** | Keep checked-in generated artifacts reproducible. With a byte-exact gate, regenerate under the CI pins after an input change. Without a gate, prove the committed generator reproduces each committed byte before you commit it. |
-| **Outcome** | Successful: all freshness steps were enumerated from the workflow up front, every drifted tree was regenerated in a dependency-pinned environment (41 files, digest-only diff), and all seven CI check steps exited 0 locally in the pinned environment. A later case had no freshness gate: figures revised by a one-off script were reverted by the committed generator until the logic was ported into the generator and a clean rerun matched the committed bytes. |
+| **Outcome** | Successful: all freshness steps were enumerated from the workflow up front, every drifted tree was regenerated in a dependency-pinned environment (41 files, digest-only diff), and all seven CI check steps exited 0 locally in the pinned environment. A later case had no freshness gate: figures revised by a one-off script were reverted by the committed generator until the logic was ported into the generator and a clean rerun matched the committed bytes. A recipe re-pin that left hand-maintained consumer bindings (for example a cookbook that names the upstream source) stale was repaired by grepping the old value and re-pinning every binding in the same change. |
 | **Verification** | verified-local — all CI check invocations re-run and green in the pinned environment; the no-gate case was verified by a clean-room generator run with a byte comparison. The repair PR gate was still pending at capture time. |
 
 ## When to Use
@@ -40,6 +40,7 @@ tags:
 - Any merged change alters the content of an input those artifacts fingerprint. A pure identifier rename inside a hashed input file is a content change: it shifts the input digest and fans out into every artifact that embeds input bindings, with zero data or metric changes.
 - A change adds fields to a public dataclass or model object whose JSON schema or comparable generated description is checked in, and CI fails a freshness step with a message such as "generated schema outputs are not current" on an otherwise green build. The model definition is the generator input; the exported schema is the artifact.
 - CI fails at an artifact freshness step after a merge whose tests were all green. Test suites usually do not exercise artifact gates, so a green test run proves nothing about artifact freshness.
+- A reviewed upstream source (a measured upstream commit, tag, or revision) is re-pinned in a reviewed recipe or manifest, and the hand-maintained records that bind the old pin — a cookbook's `runtime_revision`, embedded records, or documentation — are left stale. A plan or apply then refuses loudly for every stale consumer, and a green test run proves nothing about the binding.
 - A local freshness check fails on the dev host but the tree looks correct. Suspect tool version skew before you believe drift: renderer output bytes depend on installed library versions.
 - A report generator emits one file per CLI invocation from an expensive deterministic build, so a full regeneration loops for hours.
 - The repository has no freshness gate, and a one-off script produced the current figures or report assets. The committed generator is still the source of truth and overwrites them on the next pipeline run.
@@ -117,9 +118,18 @@ git diff | grep -oE '[0-9a-f]{12}' | sort -u   # the input-digest substitution
    report-level exclusion list, and verify that a run without that list still emits every
    registered artifact.
 
-7. **Deliver as a scoped follow-up PR.** Commit only the regenerated artifact trees, with the
-   root cause (which input changed and how its digest propagates) in the commit and PR body.
-   Do not include unrelated work.
+7. **Refresh every hand-maintained consumer of the re-pinned value in the same change.**
+   A recipe re-pin is an input change: grep the old value across the tree (every file that
+   binds the old source identity — cookbooks, embedded records, docs) and update every
+   hand-maintained consumer in the same commit. Never leave the old pin embedded in a
+   consumer while the recipe moves on. Then verify the plan against each consumer: a tool
+   that binds the pin must accept every consumer, not just the first. A green test suite
+   does not run that check. If the tool now refuses, the refusal is correct — fix the
+   consumer, never the tool's refusal.
+
+8. **Deliver as a scoped follow-up PR.** Commit only the regenerated artifact trees and the
+   consumer re-pins, with the root cause (which input changed and how its digest propagates)
+   in the commit and PR body. Do not include unrelated work.
 
 ## Failed Attempts
 
@@ -130,6 +140,7 @@ git diff | grep -oE '[0-9a-f]{12}' | sort -u   # the input-digest substitution
 | Regenerated with unpinned local tools | Ran the checks and renderers under a newer local plotting library than the CI pin | Unrelated checks failed locally on trees that were never stale, and bytes rendered under the wrong version would have failed CI after commit | Regenerate and verify in an environment pinned from the CI install step; treat dev-host-only check failures as suspected skew and A/B before editing |
 | Looped the report CLI once per stream | Ran the audit renderer 45 times, once per report stream | Every invocation rebuilt the same expensive intermediate result (several minutes each), serializing into hours | Drive the single-pass builder the `--check` path uses: one load, render all streams, verify with the stock check |
 | Revised committed figures with a one-off script | Rendered better charts from an ad hoc script and committed the images | The committed generator still held the old style. A reviewer reran it and reproduced the old output, so the new charts were not durable | Port the rendering change into the committed generator, then prove a clean rerun matches the committed bytes |
+| Re-pinned the recipe and merged without refreshing the consumers | A re-pin PR changed the recipe's pinned source and merged green; nothing enumerated the hand-maintained consumers binding the old pin | The build path then refused every plan for every consumer while a green test run proved nothing about the binding | Enumerate every consumer of the old pin in the same change; grep the old value across the tree; verify the plan passes for every consumer before considering the pin applied |
 
 ## Results & Parameters
 
@@ -153,6 +164,12 @@ model_field_change:
   trigger: fields added to a public dataclass or model object with a checked-in exported schema
   expected_diff: additive schema properties only (no removals, no type changes)
   repair: run the export script without --check; commit only the regenerated outputs
+repin_consumer_refresh:
+  trigger: a recipe or manifest re-pins a measured upstream source (commit, tag, or revision)
+  consumer_set: every hand-maintained record that binds the old value (cookbooks, embedded records, docs)
+  discovery: grep the old value across the tree; also search for the tag/release name
+  action: update every consumer in the same commit, then verify the binding check passes for every consumer
+  refusal: a plan/apply refusal naming the mismatch is correct, not drift to bypass
 no_gate_reproduction:
   source_of_truth: the committed generator, never the committed image
   action: port one-off logic into the generator; run it against the committed inputs in an empty directory; compare every output byte
@@ -175,6 +192,7 @@ delivery: scoped follow-up PR containing only the regenerated artifact trees
 | --------- | --------- | --------- |
 | Python benchmark-telemetry repository with checked-in audit reports, coverage trees, and rendered figure assets | A repository-wide identifier rename (thousands of substitutions) merged green; master CI then failed at the model-data-audit freshness step | The rename changed a hashed index input; its new digest invalidated every artifact embedding input bindings. Enumerated seven freshness steps from the workflow; regenerated the audit summary and all coverage trees in an environment pinned to the CI renderer stack (41 files, a single digest substitution across the diff); all seven steps exit 0 locally. See [generated-artifacts-stale-after-input-change-pinned-regeneration.notes.md](generated-artifacts-stale-after-input-change-pinned-regeneration.notes.md) for the propagation mechanics and timings. |
 | Weekly report pipeline with checked-in figures and a PDF | A one-off script revised 10 of 15 figures; the repository has no freshness gate | A clean run of the committed generator reverted the revised figures to the old palette and chart form, and emitted two figures the report had excluded. Porting the rendering rules into the generator and rerunning produced 15 figures with all 15 images byte-identical to the committed assets. | The committed generator, not the committed image, is the artifact source of truth. Prove a clean rerun before commit. See the notes for the reproduction command and the per-report exclusion list. |
+| Reviewed engine-recipe re-pin with hand-maintained cookbook bindings | The upstream pin moved in the recipe; every cookbook and doc binding the previous pin was left stale | The build path refused every plan with a binding mismatch, and no test suite exercised the plan-time check. Enumerating the old value across the tree found the stale consumers; re-pinning them in the same change restored a passing plan for every consumer. | A green test suite proves nothing about a pin binding; enumerate and update every consumer of the old pin in the same change. |
 
 ## References
 

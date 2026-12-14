@@ -159,3 +159,21 @@ A generator must apply the same population filter that the label states.
   removals, no type changes.
 - The model definition is a generator input, so a field addition is an input
   change even though no data file, digest, or rendered asset is involved.
+
+## Recipe re-pin consumer refresh (generalized)
+
+A reviewed recipe or manifest re-pins a measured upstream source (for example a
+measured engine source commit). The consumers that bind the pin are
+hand-maintained records — a cookbook's upstream-source binding, embedded
+records, and documentation — and they are not generated. The reload discipline
+differs from the generated-artifact case:
+
+- The refresh is a tree-wide grep for the old value (for example, the full
+  commit SHA), not a generator invocation. Enumerate every consumer before
+  the re-pin, then update them all in the same change.
+- Then verify the binding check runs clean — the plan-time gate for the
+  re-pinned recipe must accept every consumer. A green test suite does not
+  exercise that gate.
+- A refusal with a clear mismatch message (for example `runtime_revision does
+  not match the --source revision`) is the gate working, not drift to bypass:
+  fix the consumer, never the gate.
