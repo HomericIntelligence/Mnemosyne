@@ -3,7 +3,7 @@ name: stale-deployment-record-retirement
 description: "Retire the stale records of a renamed or superseded model in an installer-managed deployment tree. Use when a rename moves the live model to a canonical spelling while the tree keeps the retired spelling, and the stale records point at a missing weights tree or a wrong topology."
 category: tooling
 date: 2026-12-07
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 tags: [deployment-tree, records, rename, retirement, equivalence, release-refresh]
 ---
@@ -23,6 +23,7 @@ tags: [deployment-tree, records, rename, retirement, equivalence, release-refres
 - A rename or re-registration moved a model to a canonical spelling and the repo surfaces were updated, but the installer-managed tree still carries records for the retired spelling.
 - A stale recipe record points at a missing weights tree or pins the wrong topology.
 - A stale desired-state record claims replicas or a load hold that a missing serving pool never realizes.
+- A client shows the retired spelling as down (no ready replica) while the canonical spelling answers. The public model list still advertises the retired name, and a user can select it by mistake.
 
 Do not use this lesson for a record in a repo-controlled tree or a record that still serves live traffic. The canonical record is never removed, edited, or duplicated.
 
@@ -50,6 +51,11 @@ Do not use this lesson for a record in a repo-controlled tree or a record that s
 
 ### Suggested Approach
 
+0. Triage a "model is down" report first. Compare the exact model ID in the
+   client with the canonical ID. Send one request to each through the same
+   gateway. If the canonical ID answers and the reported ID is a retired
+   spelling, the cause is the stale name in the list, not an outage. Tell
+   the user the canonical ID, then retire the stale records.
 1. Detect the stale records. Search the tree for the retired spelling. Do
    not trust the directory layout alone; the record can live under a
    different directory name than the model it serves. Group the hits by
@@ -80,7 +86,13 @@ Do not use this lesson for a record in a repo-controlled tree or a record that s
    duplicated into the retirement path.
 7. Verify after the removal: the tree carries the canonical spelling, the
    stale spelling appears only in frozen history, and the status reads the
-   canonical state.
+   canonical state. Also read the public model list again, after the
+   service refreshes it. A typed retire command can delete the recipe and
+   the pin but leave a separate registration record, and that record keeps
+   the retired name advertised as unknown. If the name stays, find the
+   record that keeps it. Do not delete a registration record by hand when
+   the admin tool has no verb for it. Report the leftover and file the gap
+   against the tool instead.
 8. Let the release carry the refresh. Hand-re-seeding new records in place
    duplicates the installer and leaves the tree inconsistent with the
    release. The release process re-seeds the tree from the canonical
@@ -102,6 +114,7 @@ Do not use this lesson for a record in a repo-controlled tree or a record that s
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
 | --------- | ---------------- | ---------------- | ---------------- |
 | N/A | No failed approach was exercised in the verified case. The direct approach (verify, back up, remove) succeeded without incident. | Not reproduced: the failure branches are the ones this lesson exists to prevent, not attempts that ran. | State the limit honestly: the removal branches are rules, not reproduced failures. Do not claim a retry, patch, or rollback was tried. |
+| Retire command | Ran the typed retire command for each retired spelling and treated its "retired" message as proof. | One retired name stayed in the public list as unknown, because a separate registration record remained. | Read the public list again after the retire. A tool message does not prove the list is clean. |
 
 ## Results & Parameters
 
