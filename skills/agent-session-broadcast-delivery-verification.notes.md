@@ -28,3 +28,13 @@ A resume of a session that the host still considered running started a copy with
 - Confirm that a turn started after that message.
 - Classify each target as running, completed, authentication discard, or prompt absent.
 - Do not use the send command exit status as delivery evidence.
+
+## Evidence from the targeted per-session batch
+
+- Candidate set: interrupted sessions in a 48-hour window. The recorded outcome for each session was "interrupted"; no restart-specific marker existed in the store (an event table stayed empty and a wake-on-restart flag was never set), so the outcome plus the recent activity window was the best available proxy for a session stopped by an external stop.
+- The directive required one prompt per session, tailored to each session's recorded work, not one blanket prompt.
+- Delivery used a one-shot scheduled prompt action that targets a session ID. The acknowledgment that a prompt was queued proved admission only; the durable store must still be read to confirm the prompt became the latest user message and a new turn started.
+- Two refusal classes occurred, and both were terminal for the affected targets:
+  - "session in another project" — the dispatcher refused the target. The boundary is deliberate; the nudge must be routed through the target's own project. Do not bypass the boundary by writing to the session store directly.
+  - "directory no longer exists" — the dispatcher refused each delivery. The recorded work was already terminal: the linked pull request had merged and its worktree was removed as post-merge cleanup. Confirm this with the forge before any retry; a missing directory is a completion signal.
+- The batch was not retried after these refusals. The remaining delivered targets were verified in the store rather than by the send command exit status.
