@@ -10,9 +10,25 @@ Supporting detail for the isolation, check, and classification rules in the main
 - A separate report mode publishes every over-budget and borderline test for advisory review (nightly), and does not fail the build.
 - The marker itself is validated against the measured duration; a marker state other than "valid" counts as not exempt. A missing duration or missing reason fails the check.
 
+## Module-context widening
+
+- The changed-test classifier does not compare test bodies only. It also digests every module-level node that is not a test definition: imports, constants, fixtures, and helper functions. It compares the digest list between the base and the head.
+- When one of those nodes differs, the classifier sets the whole module to changed. Every test in the module then enters the budget check, including tests whose bodies did not change.
+- Consequence for the fixed set: a pull request that deletes one test helper can change the status of every test in a large module. The budget job then fails on all over-budget tests that lack a marker, not on the helper deletion itself.
+- A module-level marker is not a shortcut. The evidence plugin counts the integration markers that apply to each test and accepts exactly one. A module-level marker plus an existing per-test marker gives two markers, and the recorded state is invalid. The check then fails even though a marker exists.
+- Measured case: a module of subprocess tests with a 2.000 s threshold. Deleting the module helpers made 68 test definitions changed; 39 were over budget and 33 had no marker. A module-level marker produced 15 invalid duplicate states. Per-test markers on the 33 unmarked tests produced a passing check: 66 changed definitions after one more deletion, 133 observed records, 0 missing, 0 violations.
+
+## Verification recipe
+
+1. Run the module with the execution-evidence plugin and write a manifest.
+2. Run the budget check with the base reference, the manifest, and the configured threshold.
+3. Require: status `passed`; changed definition count equal to the module's test count; missing count 0; violation count 0.
+4. Confirm that each over-budget test has exactly one marker. A helper that lists the tests and their marker counts is enough; do not add a test that asserts marker text.
+
 ## Markers and classification
 
-- Mark the specific test named by the check. Do not mark neighboring tests.
+- When the changed set is one definition, mark the specific test named by the check. Do not mark neighboring tests.
+- When a module-level node changed, the changed set is the module. Mark the unmarked over-budget tests in that module and keep the existing reasons.
 - The reason string carries at least: the measured duration and the production-path reason. Long or vague reasons do not help the check make the decision.
 - Do not use the marker as an exemption from the suite; a marked test is still executed and must still pass.
 
@@ -21,6 +37,7 @@ Supporting detail for the isolation, check, and classification rules in the main
 - Do not raise the threshold, weaken the threshold, or suppress the check. The gate exists to surface real slow tests.
 - Do not mark a test whose slowdown is caused by a defect in the test or the code. Fix the defect, or report it.
 - Do not fabricate measurements. If the duration is not reproducible locally, record the measured value reported by the CI check and say that the local re-measure was not performed.
+- Do not add a marker to a test that already has one, and do not combine a module-level marker with per-test markers.
 
 ## Cross-reference
 
