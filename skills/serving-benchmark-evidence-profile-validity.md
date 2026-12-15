@@ -1,11 +1,11 @@
 ---
 name: serving-benchmark-evidence-profile-validity
-description: "Decide if an internal serving benchmark can justify a configuration profile or an operating-point choice. Use when: (1) a profile is labelled measured but the benchmarked flags may differ from the shipped flags, (2) one low-concurrency run is used to choose a layout, (3) a benchmark ran on a shared pool where other traffic or autoscaling can change the result, (4) rows from different clients or token units are compared."
+description: "Decide if an internal serving benchmark can justify a configuration profile or an operating-point choice. Use when: (1) a profile is labelled measured but the benchmarked flags may differ from the shipped flags, (2) one low-concurrency run is used to choose a layout, (3) a benchmark ran on a shared pool where other traffic or autoscaling can change the result, (4) rows from different clients or token units are compared, (5) a campaign requests one token shape but its result blocks measure different input or output token counts per request, or (6) a row's delta comes from two arms that differ by more than one engine flag."
 category: optimization
 date: 2026-12-02
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
-tags: [benchmarking, serving, profiles, pareto, concurrency, isolation, speculative-decoding, evidence]
+tags: [benchmarking, serving, profiles, pareto, concurrency, isolation, speculative-decoding, evidence, measured-tokens, row-comparability]
 ---
 
 # Serving Benchmark Evidence and Profile Validity
@@ -25,6 +25,8 @@ tags: [benchmarking, serving, profiles, pareto, concurrency, isolation, speculat
 - The goal is per-user speed and per-GPU throughput together, and the only data is concurrency 1.
 - A benchmark ran against a pool that serves other users or that scales on demand.
 - Two pages report "tok/s" and you do not know whether input tokens are counted.
+- A campaign requested one input and output length, but its result blocks report different token counts per request.
+- A row compares two arms, and you have not listed the flags of both arms.
 
 ## Verified Workflow
 
@@ -33,18 +35,21 @@ tags: [benchmarking, serving, profiles, pareto, concurrency, isolation, speculat
 | Question | Rule |
 | ------- | ------- |
 | Can this row support the profile? | Only if image, engine, backend, quantization, speculation, cache tier, and parallelism equal the shipped values. |
+| Is this row comparable? | Only if the measured input and output tokens per request in the result block equal the shape of the table. The request is not the measurement. |
+| Does the delta belong to one change? | Only if the two arms differ by one engine flag. Diff every flag in both arms before you name the cause. |
 | Which concurrency? | A sweep from 1 to the limit of the configuration. The limit is the smaller of KV capacity at the request length and the running-request cap. |
 | How to compare layouts? | On one node basis (below). |
 | Where to run? | On dedicated, static, private capacity, through the real route. |
 
 ### Suggested Approach
 
-1. **Diff the evidence against the shipped configuration.** List the flags of the benchmarked run and of the profile. Check each difference that changes speed: speculation method, prefill or decode backend, cache tier, KV dtype, memory fraction, image lineage. One difference turns the row into a hypothesis for that profile. Also check that the cited result file belongs to the arm that the profile names. A latency profile that ships no speculation cannot cite a run that used speculation.
+1. **Diff the evidence against the shipped configuration.** List the flags of the benchmarked run and of the profile. Check each difference that changes speed: speculation method, prefill or decode backend, cache tier, KV dtype, memory fraction, image lineage. One difference turns the row into a hypothesis for that profile. Also check that the cited result file belongs to the arm that the profile names. A latency profile that ships no speculation cannot cite a run that used speculation. For an A/B row, diff both arms, not only the flag in the arm name: an arm labelled with one change can differ by two flags, so the delta is a combined effect. Label it as a combined effect and name every flag that differs.
 2. **Treat concurrency 1 as a corner.** At batch 1 decode is memory-bound and per-GPU efficiency is at its minimum. The corner favors wide tensor parallelism and speculation, and it hides the gain from packing more replicas on a node. Do not pick a layout from it alone.
 3. **Compute node-normalized metrics.** Per-user decode rate is 1000 / TPOT in ms. Per-GPU output rate is the replica output rate times the replicas per node, divided by the GPUs per node. Plot the first against the second for each concurrency. Select by a floor on per-user rate and a ceiling on TTFT. At long input, TTFT can exceed decode time, so report prefill and decode separately.
 4. **Isolate the run.** Use dedicated capacity that other users cannot reach and that autoscaling cannot change (private and static). Send requests through the production route, so that the run measures the real path. State how many replicas the node holds. If you load one replica and multiply, label the node figure a projection.
 5. **Use one client and one unit.** Pin the harness versions on each page. Report output tokens per second, and not total tokens that include input. Keep rows from an older client, marked `legacy client`; do not delete them.
-6. **Check speculation on realistic text.** Acceptance length on random-token input, or on output that loops at temperature 0, overstates the gain of draft-free methods. Re-measure on text with normal repetition before a profile relies on it. For cache tiers use [cache-tier-verdict-depends-on-reuse-shape](cache-tier-verdict-depends-on-reuse-shape.md).
+6. **Verify the measured shape in the result block.** A campaign can request one input and output length and measure another, because template rendering or a different client path changes the token count. Divide the total input and output tokens in the result block by the successful request count, and compare both values with the shape of the table. If they differ, the row is a different workload: keep it out of that table, give the measured shape its own section, and record the excluded file. Do not delete the file, because a recorded mismatch is evidence about the harness.
+7. **Check speculation on realistic text.** Acceptance length on random-token input, or on output that loops at temperature 0, overstates the gain of draft-free methods. Re-measure on text with normal repetition before a profile relies on it. For cache tiers use [cache-tier-verdict-depends-on-reuse-shape](cache-tier-verdict-depends-on-reuse-shape.md).
 
 If the shipped flags cannot run at a level (for example, the cap is below the target concurrency), run the cap, record the reason, and do not change the cap inside the benchmark task.
 
@@ -58,6 +63,8 @@ If the shipped flags cannot run at a level (for example, the cap is below the ta
 | Compare pages directly | Read total tok/s on one page against output tok/s on another. | The units differ by the input tokens. | One unit on every page. |
 | Trust draft-free acceptance | Use the acceptance length of a random-input run. | Looping output makes repeated n-grams easy to match. | Re-measure on realistic text. |
 | Benchmark on the shared pool | Run beside production traffic with autoscale on. | Other requests and replica changes alter the result. | Use a private static donation or equal isolation. |
+| Trust the requested length | Put a row beside a canonical table because the launch configuration requested the same input and output length. | The result block measured about a third to a half of the requested input per request, so the row was a different workload. | Compare the measured tokens per request in the result block with the table shape before you add the row. |
+| Name a delta after one flag | Attribute an A/B gain to the flag in the arm name. | The other arm also removed a second engine change, so the delta combined two effects. | Diff every engine flag in both arms, and label a delta that combines changes. |
 
 ## Results & Parameters
 
@@ -72,13 +79,21 @@ metrics:
 selection: "max per_gpu_output_tok_s subject to per_user floor and TTFT ceiling"
 isolation: [private, static, no_autoscale, production_route]
 page_header: [harness_pins, flags_equal_shipped, unit, replicas_per_node]
+shape_check:
+  source: "result block: total input and output tokens / successful requests"
+  compare: "the table's input and output length per request"
+  mismatch: "separate section with the measured shape; keep the file"
+ab_arms:
+  diff: "every engine flag in both arms, not only the named change"
+  label: "combined effect when more than one flag differs"
 ```
 
 ### Expected Output
 
-A page that lists the harness pins and the isolation, one row per concurrency, both node-normalized metrics, and a statement of which cells equal the shipped flags. A profile moves to `measured` only from such a page.
+A page that lists the harness pins and the isolation, one row per concurrency, both node-normalized metrics, and a statement of which cells equal the shipped flags. Each row group states its measured input and output tokens per request, and each A/B delta lists the engine flags that differ. A profile moves to `measured` only from such a page.
 
 ## Verified On
 
 - Audit of three serving profiles against their benchmark pages: two cited numbers from flags that the profile did not ship, and one chose its layout from concurrency 1 alone.
 - The corrective plan: one harness, private static capacity, and a sweep up to the configuration limit.
+- Second audit: a campaign that requested one input and output length produced result blocks with about a third to a half of the requested input per request, so its rows were segregated and the files recorded. A second row compared two arms that differed by two engine flags, and the delta is labelled as a combined effect.
