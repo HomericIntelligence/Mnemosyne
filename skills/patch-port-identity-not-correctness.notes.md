@@ -76,3 +76,27 @@ Two defects survived all of that:
 Each fix in the session was validated by replaying all patches onto the
 pristine base again (clean apply), compiling, re-running the sweep, and
 enumerating the final tree-diff. Only then were the fixes committed.
+
+## Rename and held-back-set instance (generalized)
+
+A later retarget of a vendored engine patch stack (~30 patches) onto a newer
+upstream base added two failure classes the first session did not cover:
+
+1. **Renamed target.** One patch targeted a helper module that upstream had
+   renamed (a hash utility split and renamed during an upstream refactor). The
+   old path no longer existed at the new base, so the patch's `diff --git a/old
+   b/old` headers would not apply and the delta risked being silently dropped.
+   Fix: detect the rename before applying, re-home the entire delta into the new
+   path, and rewrite the `diff --git`/`---`/`+++` headers. Re-landing every
+   added line under the new name preserved the change.
+2. **Held-back set / stack order.** The stack is not always applied whole: some
+   patches are held back by an explicit per-patch verdict. A patch that failed
+   to apply on its own still applied cleanly once its predecessor was in place —
+   a dependency, not a defect. Verification therefore applied the intended set
+   in order and treated "fails alone, applies after its predecessor" as a
+   dependency to document, while a dependency on a held-back patch had to be
+   resolved before the patch could land.
+
+Both were caught by checking, per patch, that each touched path exists at the
+new base and by applying the intended set in order — the same replay-and-sweep
+loop above, extended to renames and partial sets.
