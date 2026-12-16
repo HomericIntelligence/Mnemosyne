@@ -199,3 +199,24 @@ trigger after the repair lands is a re-cut or a fresh promotion at the fixed tip
 of the original invocation. The gate was still in flight at capture time, so the landed-green
 outcome is unverified; the classification and one-pull-request-per-class discipline are recorded
 as the reusable result.
+
+### In-progress run: per-job log and the full failing set
+
+A pull request run turned red while most shards were still running. The first check found one
+failing shard, and the log of that shard named one failing test. The `gh run view --log-failed`
+path returned nothing usable while the run was unfinished, but the REST per-job log endpoint
+returned the complete log of the concluded job. A new `gh` refused that response until
+`--allow-escape-sequences` was set; the escape sequences were then stripped with `sed` before
+the search.
+
+The first fix instruction named the one failing test. Reading the other failing shards found
+four more tests with the same error type, and all five were new in the pull request. Existing
+tests passed in every failing shard. The shared cause was one helper in the new tests that built a
+plan with more than one slot per node, while the tests unpacked exactly one launch. A second
+instruction with the full list was needed, and the fix changed the helper input, not the changed
+code.
+
+The reusable rules are to list every failing job and re-list at run completion, to read each
+one before a dispatch, and to try the per-job REST log before waiting for the run. The REST
+behavior was observed once on one `gh` version, so it is recorded as observed, not guaranteed.
+Source names and operational details are intentionally omitted. The checks are verified-local.
