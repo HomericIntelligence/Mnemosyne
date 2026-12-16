@@ -165,3 +165,49 @@ dual-entrypoint npm plugin. The plugin was already at an older version.
   `installed and added to` message, so the CLI can target either file. The file choice
   depends on the host version and on the package entrypoints.
 - The TUI sidebar rendering was not observed directly.
+
+## Complete plugin removal (2026-12-15, OpenCode v2.4.3)
+
+Recorded on an OpenCode v2.4.3 host for a user request to remove a published
+context-pruning plugin, the public npm package `@tarquinen/opencode-dcp`
+(Dynamic Context Pruning) version 3.2.2. An install manifest on the host recorded
+the package installed with `opencode plugin add`.
+
+### Artifacts found for one plugin
+
+- The `plugins` entry in `~/.config/opencode/opencode.json`.
+- A dedicated config file `~/.config/opencode/dcp.jsonc`, which held only a schema
+  reference for the plugin.
+- A per-plugin state directory `~/.local/share/opencode/storage/plugin/dcp/` with
+  per-session JSON files.
+- A cached package tree `~/.cache/opencode/npm/@tarquinen/opencode-dcp@latest/` with
+  two version directories.
+
+### Config-key ownership check
+
+- The same `opencode.json` held `"compaction": {"auto": false}`. The install manifest
+  listed the key under its changes but marked it `already present`.
+- The official config schema (`https://opencode.ai/config.json`) defines `compaction`
+  as a core key. The `auto` field defaults to `true` and enables automatic compaction
+  when context is full.
+- Decision: the key is core-owned, not plugin-owned. It was kept when the plugin was
+  removed. The user was told that no automatic compaction or pruning remained, and
+  later set the key to `true` as a separate deliberate decision.
+
+### Removal and verification
+
+1. Backed up `opencode.json` before editing.
+2. Removed the plugin entry from the `plugins` array by hand.
+3. Removed `dcp.jsonc`, the state directory, and the cached package tree, including the
+   now-empty npm scope directory.
+4. Verified: the edited config parsed; `opencode plugin list` showed only the remaining
+   plugins; a search of the config directory found the package name only in the backup
+   file and the historical install manifest.
+
+### Evidence limits
+
+- The removal was done by direct config edit. `opencode plugin remove` was not run for
+  this plugin, so its behavior on these artifacts on v2.4.3 was not tested. The v2.0.24
+  evidence above showed `plugin remove` removing only the config entry.
+- The running session kept the plugin loaded until restart. This was not observed
+  directly; it follows the restart rule recorded for plugin changes.

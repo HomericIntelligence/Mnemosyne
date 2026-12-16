@@ -1,9 +1,9 @@
 ---
 name: tooling-opencode-v2-plugin-install-compat
-description: "Check that an OpenCode plugin supports the installed OpenCode major version before you install it, and confirm that both the server and the TUI side are registered. Use when installing, configuring, or removing a community plugin on OpenCode v2; when a plugin appears installed but its tools, commands, or sidebar are absent; or when a plugin README tells you to add the package to both opencode.json and cli.json."
+description: "Check that an OpenCode plugin supports the installed OpenCode major version before you install it, and confirm that both the server and the TUI side are registered. Use when installing, configuring, or removing a community plugin on OpenCode v2; when a plugin appears installed but its tools, commands, or sidebar are absent; when a removal must clean up a dedicated config file, plugin state, or cached package; when an installer set a config key next to a plugin and you must decide whether to keep it; or when a plugin README tells you to add the package to both opencode.json and cli.json."
 category: tooling
 date: 2026-10-09
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 tags: [opencode, plugins, major-version-compatibility, configuration]
 ---
@@ -21,6 +21,8 @@ tags: [opencode, plugins, major-version-compatibility, configuration]
 ## When to Use
 
 - You want to install, configure, or remove a community plugin for OpenCode.
+- You removed a plugin's config entry and must confirm that no dedicated config file, plugin state, or cached package remains.
+- An installer set a config key next to a plugin entry, and you must decide whether removing the plugin also removes that key.
 - A plugin README shows a `tui.json` config file or a `"plugin"` string array.
 - A plugin install command from a README fails with `Unknown subcommand` or `Unrecognized flag: --global`.
 - A plugin appears in `opencode plugin list` but has no visible effect in the TUI.
@@ -85,6 +87,32 @@ Signals that a plugin targets OpenCode v1, not v2:
 8. If only one row or one section is present, read the configuration file that the missing side needs. An installer can write a dual-entrypoint package to `cli.json` alone, which leaves the server side unregistered.
 9. Running OpenCode instances rewrite `cli.json` from their in-memory state. Concurrent instances can silently remove manual edits and change unrelated keys. Read the file again after each edit, and prefer the plugin CLI over manual edits while other instances run.
 10. If an installed plugin has no effect on v2, remove it with `opencode plugin remove <package>` and verify with `opencode plugin list`.
+11. After any removal, finish the cleanup. Inventory the dedicated config file, plugin state, and cached package, and check the owner of each config key next to the plugin entry. See Complete Plugin Removal below.
+
+### Complete Plugin Removal
+
+Removing the `plugins` entry, or running `opencode plugin remove`, removes the registration. A plugin can leave other artifacts on disk. `opencode plugin list` does not show leftover files. Inventory and remove each artifact explicitly:
+
+| Artifact | Location |
+| --- | --- |
+| Dedicated config file that the plugin created | `~/.config/opencode/<plugin-config>.json(c)`, next to `opencode.json` |
+| Plugin runtime state | `~/.local/share/opencode/storage/plugin/<name>/` |
+| Cached package | `~/.cache/opencode/npm/<scope-or-name>@latest/` |
+
+```bash
+# Inventory the plugin's artifacts before and after removal
+grep -rn "<package>" ~/.config/opencode/opencode.json ~/.config/opencode/cli.json
+ls ~/.config/opencode/                          # dedicated config files
+ls ~/.local/share/opencode/storage/plugin/      # per-plugin state directories
+ls ~/.cache/opencode/npm/                       # cached packages
+```
+
+Before you delete a config key that sits next to the plugin entry, check its owner. An installer can set a core config key as part of the plugin setup, for example a context-pruning plugin that disables the built-in compaction trigger. The official config schema at `https://opencode.ai/config.json` shows the owner:
+
+- Core key: removing the plugin does not make the key plugin-owned. Keep it, or change it as a separate deliberate decision, and record the decision.
+- Plugin-owned key: remove it with the plugin entry.
+
+After removal, verify with `opencode plugin list`, confirm the edited config files still parse, and search the config directory for leftover references to the package. A running OpenCode instance keeps the plugin loaded until restart.
 
 ## Failed Attempts
 
@@ -96,6 +124,8 @@ Signals that a plugin targets OpenCode v1, not v2:
 | Edit cli.json while other instances run | Added plugin options to `cli.json` by hand. | A concurrently running OpenCode instance rewrote the file and removed the edit (it also changed an unrelated key). | Running instances hold the config in memory and write it out. Re-read the file after edits; use the CLI where possible. |
 | Add the package to both configuration files | Followed a plugin README that said to register the package in `opencode.json` and `cli.json` for the sidebar and command palette. | `plugin add` had already registered the package in `opencode.json`. The package exports both `.` and `./tui`, so the CLI loads the TUI part from the server plugin list. The second entry was redundant. | Check the package `exports` field and the official V2 CLI plugin documentation before you add a second entry. A vendor README can prescribe configuration that V2 does not require. |
 | Accept a TUI-only registration for a dual-entrypoint package | A dual-entrypoint package was present only in `cli.json`, and `opencode.json` had an empty `plugins` array. `plugin list` showed the package, so the installation looked complete. | The server row and the agent tools and slash commands were absent. Only the TUI half was registered. Adding the package to `opencode.json` `plugins` made the server row `active` and registered the commands. | A package that exports `.` and `./tui` must have an `opencode.json(c)` entry. Confirm a server row and a TUI row before you call the installation complete. |
+| Treat config-entry removal as complete plugin removal | Removed the `plugins` entry of a context-pruning plugin and treated `opencode plugin list` as proof of removal. | The plugin's dedicated config file, per-plugin state directory, and cached npm package remained on disk. `plugin list` does not show leftover files. | Inventory the config directory, `~/.local/share/opencode/storage/plugin/`, and `~/.cache/opencode/npm/` for the plugin's artifacts. Remove each leftover explicitly. |
+| Assume a config key next to the plugin is plugin-owned | Planned to delete a compaction key that the plugin's installer had set, because the key looked related to the plugin. | The official config schema showed the key (`compaction.auto`) is a core OpenCode key with a `true` default. Deleting it would have silently re-enabled built-in compaction. | Check the owner of an adjacent key in the official config schema before you delete it. A core key needs a deliberate decision, not cleanup by association. |
 
 ## Results & Parameters
 
@@ -149,10 +179,12 @@ TUI
 | OpenCode v2.0.24 (public release) | v1 TUI plugin install, `plugin add` vs v1 README command, concurrent `cli.json` rewrite | [notes.md](./tooling-opencode-v2-plugin-install-compat.notes.md) |
 | OpenCode v2.1.1 (public release) | Dual-entrypoint package (`./server` and `./tui`) installed with `plugin add`; a redundant `cli.json` entry added from the vendor README and then removed | [notes.md](./tooling-opencode-v2-plugin-install-compat.notes.md) |
 | OpenCode v2.1.4 (public release) | Dual-entrypoint package present in `cli.json` alone with an empty `opencode.json` `plugins` array; server row, tools, and commands absent until the `opencode.json` entry was added | [notes.md](./tooling-opencode-v2-plugin-install-compat.notes.md) |
+| OpenCode v2.4.3 (public release) | Complete removal of a published context-pruning plugin: config entry, dedicated config file, plugin state directory, and npm cache removed; ownership check kept the adjacent `compaction.auto` core key | [notes.md](./tooling-opencode-v2-plugin-install-compat.notes.md) |
 
 ## References
 
 - [OpenCode v2 CLI configuration schema](https://opencode.ai/v2/cli.json)
+- [OpenCode config schema](https://opencode.ai/config.json) (config-key ownership, such as the core `compaction` key)
 - [OpenCode v2 CLI plugins: automatic TUI loading from `opencode.json(c)`](https://opencode.ai/v2/docs/cli/plugins)
 - [OpenCode v2 building CLI plugins: `./tui` export and `cli.json` for CLI-only packages](https://opencode.ai/v2/docs/build/plugins/cli)
 - [OpenCode keybinds documentation](https://opencode.ai/docs/keybinds/)
