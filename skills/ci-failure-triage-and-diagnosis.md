@@ -1,13 +1,13 @@
 ---
 name: ci-failure-triage-and-diagnosis
-description: "Diagnose CI failures from run logs and revision-specific workflows. Distinguish source defects, missing required contexts, infrastructure failures, stale runs, rerun identity rejections, and runs that merge conflicts suppressed. Also use when a concluded job still refuses its log because the run is unfinished, when a red run predates repairs already on main, when an open PR already owns the failing node and its diff must be checked against every failing condition, when a task's stated defect may already be reverted so the patch has no base, or when a gated release or promotion run fails repeatedly and each failure must be classified by mode with one repair pull request per defect class."
+description: "Diagnose CI failures from run logs and revision-specific workflows. Distinguish source defects, missing required contexts, infrastructure failures, stale runs, rerun identity rejections, and runs that merge conflicts suppressed. Also use when a concluded job still refuses its log because the run is unfinished, when a red run is still in progress and every failing job must be read before a fix is dispatched, when a red run predates repairs already on main, when an open PR already owns the failing node and its diff must be checked against every failing condition, when a task's stated defect may already be reverted so the patch has no base, or when a gated release or promotion run fails repeatedly and each failure must be classified by mode with one repair pull request per defect class."
 category: ci-cd
-date: 2026-10-15
-version: "2.8.0"
+date: 2026-12-16
+version: "2.9.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: verified-local
-tags: [ci-failure, triage, log-analysis, core-dump, forensics, gdb, podman, mojo, libkgen, github-actions, rate-limit, subprocess, signal, cpu-survey, workflow-dispatch, merge-conflict, log-gating, run-status, fix-ancestry, open-pr-audit, premise-staleness, gated-delivery-loop]
+tags: [ci-failure, triage, log-analysis, core-dump, forensics, gdb, podman, mojo, libkgen, github-actions, rate-limit, subprocess, signal, cpu-survey, workflow-dispatch, merge-conflict, log-gating, run-status, fix-ancestry, open-pr-audit, premise-staleness, gated-delivery-loop, per-job-log-api, escape-sequences, full-failure-set]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/ci-failure-triage-and-diagnosis.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -27,6 +27,8 @@ are indexed in [the notes](ci-failure-triage-and-diagnosis.notes.md).
   fix was formed without reading `--log-failed`.
 - A job reports a terminal failure but its log returns "run is still in progress", or an open PR
   already fixes the failing node and you must decide whether that fix is complete.
+- A PR run is red while other jobs of the same run are still running, and a fix instruction is
+  about to be sent: more failing jobs can still arrive, and one job's log shows only its own failure.
 - A task states a defect to repair, but the code the defect describes may already be reverted or
   retired on the default branch, so the patch has no base to land on.
 - A gated release or promotion run (a required-checks gate on a promotion pull request or a
@@ -55,9 +57,18 @@ action versions, current main, and repository dependency declarations before pro
 gh run view <RUN_ID> --repo <org>/<repo>
 gh run view --job=<JOB_ID> --repo <org>/<repo> --log-failed
 
-# A concluded job still refuses logs while its run is in progress.
+# `--log-failed` stays gated by the run: wait for "completed" before relying on it.
 gh run view <RUN_ID> --repo <org>/<repo> --json status,conclusion \
-  --jq '"\(.status) \(.conclusion)"'   # wait for "completed"
+  --jq '"\(.status) \(.conclusion)"'
+
+# List every failing job of the run, then read each one. Re-list when the run completes.
+gh run view <RUN_ID> --repo <org>/<repo> --json jobs \
+  --jq '.jobs[] | select(.conclusion=="failure") | "\(.databaseId)|\(.name)"'
+
+# The per-job REST log of a concluded job can be readable while the run is unfinished.
+# A new `gh` refuses output with terminal escape sequences unless this flag is set.
+gh api --allow-escape-sequences repos/<org>/<repo>/actions/jobs/<JOB_ID>/logs \
+  | sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g' | grep -E 'FAILED|^E  |[0-9]+ failed'
 
 # Verify quoted text against the bare job log before attributing it.
 gh api repos/<org>/<repo>/actions/jobs/<JOB_ID>/logs > job.log
@@ -100,9 +111,13 @@ gh api rate_limit --jq '.resources.core | "used:\(.used)/\(.limit) resets:\(.res
 1. List the run, identify the failing job and step, then fetch that job's `--log-failed` output.
    Job logs are gated by the run, not by the job. A job that already reports a terminal
    conclusion still returns `run <ID> is still in progress; logs will be available when it
-   is complete` while any other job in the same run is unfinished. A concluded job is not a
-   readable log. Wait for the whole run, then read the log. Do not diagnose from the
-   conclusion name or the annotated step list alone.
+   is complete` while any other job in the same run is unfinished. The gate applies to the
+   `gh run view` log path. The per-job REST endpoint (`gh api .../actions/jobs/<JOB_ID>/logs`)
+   returned the full log of a concluded job while its run was still in progress, so try it
+   before you wait. Treat that as an observed behavior, not a guarantee: if it also reports the
+   run as unfinished, wait for the whole run. A new `gh` refuses a response that contains
+   terminal escape sequences; pass `--allow-escape-sequences` and strip the sequences before
+   you search. Do not diagnose from the conclusion name or the annotated step list alone.
 2. Read the error literally. Exit 127 or `command not found` means the recipe may never have run;
    first identify the missing interpreter, tool, or shell function.
 3. Record action versions from the run log. A different version on current main proves the run's
@@ -134,6 +149,15 @@ gh api rate_limit --jq '.resources.core | "used:\(.used)/\(.limit) resets:\(.res
    The failure signature is a hypothesis that dissolves at bare-log inspection: the token has
    zero occurrences. Discard the ghost, read the true failed assertion from the bare log, and
    correct every report or dispatch that consumed the quoted text.
+
+7. Read the whole failing set before you dispatch a fix. A matrix run reports failures job by
+   job, and each failing job shows only its own failure. List all failing jobs, read every one,
+   and send the fixer the complete list. A fix instruction built from one job's log named one
+   failing test of five and needed a second instruction when the others were read. Jobs that
+   finish later add failures, so re-list when the run completes. When each failing job shows one
+   failure of the same error type, and the failing tests are all new in the PR, suspect one
+   shared helper or fixture in the new tests before you suspect the changed code. Check that
+   existing tests passed in every failing job.
 
 The log retrieval and current-main checks were exercised locally. Any implementation inferred
 from them remains unverified until its own tests or CI run succeed.
@@ -309,6 +333,7 @@ branch.
 | Re-trigger an absent run | Looked for a run to rerun or dispatch for a head whose PR had merge conflicts | GitHub never created runs for that head, so there was nothing to rerun and a dispatch would test the wrong source | Establish the conflict with the empty per-head run list, `mergeStateStatus`, and `git merge-tree`; resolve, repush, and verify the new head's wave |
 | Decorated-view match as evidence | Cited a failure line from a filtered or decorated log view as the root cause in a report and a fix dispatch | The bare job log contained zero occurrences of the quoted text; the ghost hypothesis and the dispatch built on it were wrong | Verify quoted lines in the bare authenticated log before attribution; record the view type with each quote |
 | Concluded job treated as readable log | Retried a single job's log while other jobs in the same run still ran | Every attempt returned "run is still in progress"; the conclusion belonged to the job, not the run | Gate on the run status, not the job conclusion, before log retrieval |
+| Fix dispatched from the first failing job | Read one failing job and told the fixer to repair that one test while the run was still finishing | Four more tests failed with the same error in other jobs, so the first instruction was incomplete and needed a second one | List all failing jobs, read each, and re-list at run completion before the dispatch |
 | Open PR treated as the finish line | Recommended merging the open fix for a two-trigger failure without reading its diff | The open diff covered one trigger only and would have left the node red | Read the open diff against every condition in the assertion; merge both or amend one |
 | Rerun-chasing a red gate | Re-ran the promotion with failed-job reruns across many attempts while the promotion pull request was still open | Every attempt re-executed the same defective source; the gate failed identically and the promotion never landed | Classify each failure by mode, repair each mode with one pull request to the default branch, and re-promote from the fixed tip; never merge past a red gate |
 | Stale task premise repaired | Rebased a green-at-the-time patch onto the current default branch for a defect the task named | Another lane had already reverted the helper the patch extended, so the rebase resolved everything toward the default branch and left nothing to land, and the stated failure no longer reproduced | Confirm the subject symbol still exists on the default branch before diagnosing; a zero count means the defect was retired, so report the patch as superseded and re-derive the current red |
@@ -320,6 +345,8 @@ branch.
 | Failing evidence | `gh run view --job=<JOB_ID> --log-failed` before diagnosis |
 | Premise check | `git show origin/<default-branch>:<path> \| grep -c '<subject-symbol>'`; `0` means the defect was retired, so the patch has no base |
 | Gated delivery loop | Classify each red-gate failure by mode (identity race, timing budget, disk, deadline, flaky test), repair each mode in exactly one pull request to the default branch, and re-promote or re-cut from the fixed tip; never merge past a red gate |
+| Failing set | List every `conclusion=="failure"` job from `gh run view --json jobs`; read each; re-list when the run completes |
+| In-progress job log | Try `gh api --allow-escape-sequences .../actions/jobs/<JOB_ID>/logs` and strip escapes with `sed`; if it reports the run as unfinished, wait |
 | Quote verification | Bare-log fetch plus an occurrence count above 0 for each quoted token |
 | Log availability | Run status `completed`; a concluded job alone does not unlock its log |
 | Fix ancestry | `git merge-base --is-ancestor <fix> <tested-sha>` before attributing a failure |
