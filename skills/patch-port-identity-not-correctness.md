@@ -3,9 +3,9 @@ name: patch-port-identity-not-correctness
 description: "Verify a patch-series port or rebase onto a new upstream base when a reference (oracle) tree exists: tree identity is not runtime correctness. Use when replaying a vendor or format-patch stack onto a new release, when a byte-identical comparison to a reference tree passes, or when clean apply plus compile checks are the only validation for dynamic-language targets."
 category: testing
 date: 2026-10-24
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
-tags: [port, patch-stack, rebase, upstream, verification, oracle-tree, symbol-completeness, name-resolution, absorbing-upstream]
+tags: [port, patch-stack, rebase, upstream, verification, oracle-tree, symbol-completeness, name-resolution, absorbing-upstream, file-rename, stack-order]
 ---
 
 # Patch-Port Identity Is Not Correctness
@@ -65,7 +65,14 @@ git grep -n '<function_name>(' -- '*.py' | grep -v '^test' ; git grep -l '<funct
    states agree. If the reference tree predates a repair, both trees share the
    same latent defects.
 2. **Replay onto the pristine base and compile every patched file.** Clean
-   apply plus compile is necessary, not sufficient.
+   apply plus compile is necessary, not sufficient. First confirm each touched
+   path still exists at the new base: an upstream refactor may rename or split a
+   file the patch targets. For a renamed target, re-home the entire delta into
+   the new path and rewrite the patch's `diff --git`/`---`/`+++` headers; never
+   drop the delta just because the old path is gone. When patches are applied
+   one-by-one or some are held back, apply the intended set in order — a patch
+   that fails alone but applies after its predecessor is a dependency, not a
+   defect, and a dependency on a held-back patch must be resolved first.
 3. **Run a symbol-completeness sweep.** For every name that the diff adds as a
    reference (new call sites such as `self._helper()`, new imports, new module
    globals), prove that the defining line exists in the final tree. Automated
@@ -107,6 +114,7 @@ git grep -n '<function_name>(' -- '*.py' | grep -v '^test' ; git grep -l '<funct
 | Clean apply + compile as verification | `git am` succeeded and every file passed compile checks | Compile does not resolve names; both defects were syntactically valid | Add a symbol-completeness sweep for every added reference |
 | Review-only audit of patches | Human architecture review of patch content, markers, and scope | Review read the fragments as small deltas and missed the dangling names | Pair the review with replay, symbol sweep, and absorption audit |
 | Porting a fragment because it applies | Kept a hunk that still applied textually onto the new base | Upstream had absorbed the mechanism; the fragment left a dangling local identifier plus unused imports | Diff each touched function against upstream and choose complete/drop/keep with evidence |
+| Renamed target not detected | Applied a patch whose target file upstream had renamed or split | The old path was gone, so the delta was orphaned or silently dropped and the change never landed | Check each touched path exists at the new base; re-home a renamed target's whole delta into the new path |
 
 ## Results & Parameters
 
