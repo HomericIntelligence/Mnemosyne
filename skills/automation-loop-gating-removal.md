@@ -1,10 +1,10 @@
 ---
 name: automation-loop-gating-removal
 license: BSD-3-Clause
-description: "Patterns for removing defensive gating when upstream bug is fixed. Use when: (1) removing a gate function that guards against an upstream issue, (2) making previously-gated CLI flags optional, (3) cleaning up environment variable injections that are no longer needed, (4) synchronizing shell script invocations with CLI changes."
+description: "Patterns for removing defensive gating when upstream bug is fixed. Use when: (1) removing a gate function that guards against an upstream issue, (2) making previously-gated CLI flags optional, (3) cleaning up environment variable injections that are no longer needed, (4) synchronizing shell script invocations with CLI changes, (5) removing or changing a gate that is encoded across eligibility predicates, registration paths, generated test-name registries, and documentation."
 category: tooling
 date: 2026-06-06
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 verification: verified-ci
 tags: [automation, loop-runner, argparse, gating, refactoring, cli]
@@ -30,6 +30,7 @@ history-cleanup-date: "2026-09-20"
 - Cleaning up environment variable injections tied to a specific lifecycle phase
 - Coordinating CLI argument changes across shell scripts and Python consumers
 - Refactoring argparse flags from one semantic (required-when-present) to another (optional discovery)
+- Removing or changing a gate that is encoded in more than one artifact, for example an eligibility predicate, a registration gate, and the tests and docs that assert the old answer
 
 ## Verified Workflow
 
@@ -109,6 +110,20 @@ git grep -l "hephaestus-automation-loop" scripts/
 sed -i 's/ --force-run//' scripts/shell/drive_prs_green_ecosystem.sh
 ```
 
+**Pattern 6: Sweep the artifacts that encode the contract**
+
+A removed or changed gate leaves its old answer in every artifact that encodes it. One commit must move the code, the tests, the docs, and the generated registries together. A grep for the old predicate and refusal code reports the files to move:
+
+```bash
+grep -rni "<old-predicate>\|<old-refusal-code>\|<old-behavior-phrase>" -- . \
+  ':!.venv' ':!build' ':!site'
+```
+
+- Delete or replace the tests that assert the removed behavior; add tests that assert the new behavior.
+- Update every doc page that claims the removed behavior: the claim, the refusal contract or status, and any section anchor other pages link to (grep inbound links, then build the docs).
+- Prune the generated test-name registry of the deleted or renamed test names, for example a test-duration index: the hosted refresh re-adds new entries with real times, but a dead entry left behind drifts the file and slows triage. Remove stale names by hand; never invent durations.
+- Keep all of it in one commit. A stale artifact is a second, unintended authority that no reader sees.
+
 ### Detailed Steps
 
 1. **Identify the upstream bug and its gating** — Look for docstrings that reference issue numbers or explain why a gate exists. Example: `ci_driver.py` skips phases if `HEPH_LOOP_INDEX` is unset (issue #689 workaround).
@@ -150,6 +165,8 @@ sed -i 's/ --force-run//' scripts/shell/drive_prs_green_ecosystem.sh
    pixi run pytest tests/integration/ -v
    ```
 
+9. **Sweep the artifacts that encode the contract** — Enumerate every file that mentions the removed predicate, refusal code, or old behavior phrase, and move each: tests (delete or replace), docs (claims and anchors), and generated test-name registries (drop stale entries; refresh re-adds them later). Verify the sweep with a post-removal grep that returns 0 hits, and review the docs if the edit touched a section anchor.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -158,6 +175,7 @@ sed -i 's/ --force-run//' scripts/shell/drive_prs_green_ecosystem.sh
 | Keeping old test with modified assertions | Modify existing test to assert new behavior instead of deleting | Reader sees test name implies old behavior but test actually checks new; leads to confusion during maintenance | Delete old test entirely; add new test with name reflecting new behavior |
 | Removing injection code but keeping docstring | Delete env var injection from `_phase_env()` but leave the justifying docstring | Stale comment claims behavior that no longer exists; future maintainers trust docstring over code | Delete both injection code AND justifying docstring; update module docstring to reflect current state |
 | Manual shell script edits | Manually search and edit drive_prs_green_ecosystem.sh | Easy to miss invocations; if multiple calls exist, some may be missed | Use `git grep` to find all invocations first, then batch-edit with sed or manual review of all found sites |
+| Stale entries in the test registry | Deleted or renamed tests without pruning a generated test-name registry (for example test-durations data) | The registry points at tests that no longer exist; live drift hides real drift and slows triage | Prune the stale entries in the same change; do not invent durations — let the hosted refresh re-add the new entries with real times |
 
 ## Results & Parameters
 
