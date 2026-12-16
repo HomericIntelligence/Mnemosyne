@@ -4,7 +4,7 @@ license: BSD-3-Clause
 description: "Stop the previous release's foreground host daemon through a supported, release-pinned stop before a consistency-checked repair and before the new release's daemon start at a cutover. Use when: (1) a rollout stops the old release's scheduler allocations but leaves its foreground host daemons running, (2) a fail-closed consistency proof rolls back because a live daemon keeps writing its liveness file, (3) a new daemon start can collide with a still-live old daemon's singleton socket or lock, or (4) a deployed stop must verify exact release identity in /proc before it sends any signal."
 category: tooling
 date: 2026-10-26
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 verification: verified-live
 tags:
@@ -95,6 +95,8 @@ Do not use this skill for a routine single-service restart that changes no relea
 
 10. **Record the runbook placement and any external owner.** Put the stop in the documented release order before the repair steps and before the new start. When the rollout automation lives outside the repository, state the gap in the deliverable and name each call point: after the allocation stop, before every consistency-checked repair, and before the new daemon start.
 
+11. **Name the old generation after a blue/green flip.** A stop that takes no slot argument resolves its target at run time. After the flip, "the legacy daemon" can resolve to the active slot and stop the new generation: its heartbeat stops, its socket goes stale, and the next step reports a connection refusal that looks like a dependency outage. Name the old slot or generation explicitly. When the stop must stay slot-less, guard it: stop only when the target pid differs from the active slot's pid, the target heartbeat is fresh, and the target has no slot. Record pid and heartbeat before and after the stop. When a step fails with a connection error after a flip, check which generation is active and alive before you blame the dependency. Recover with a typed start of the dead slot, then resume the run; completed steps skip.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -102,6 +104,7 @@ Do not use this skill for a routine single-service restart that changes no relea
 | Allocation-only cutover | The cutover stopped the old release's scheduler allocations and retired gateway evidence, but never the old release's operator daemon | The live daemon kept writing its heartbeat; the service-path apply re-inventory diverged from the receipt within seconds and rolled back fail-closed; the new daemon start could collide with the old daemon's socket and lock | An allocation stop is not a daemon stop; the supported stop belongs before the repair and before the new start |
 | Socket shutdown action through the new release's protocol | Considered adding an operator shutdown action for the stop | The process to stop always belongs to the previous release: it has no such action and rejects requests from a different release context | A pid-stamped stop works on every release that publishes pid and host in its heartbeat |
 | Heartbeat-age start refusal | The first design made start-up refuse a stale heartbeat to prevent the new/old collision | A correct stop leaves a frozen heartbeat, so the age rule blocked the legal stop → repair → start sequence on a different host and blocked a crash failover during the refusal window | Use the stop's own evidence (process gone, lock free, liveness frozen) plus runbook order; never an age gate |
+| Review of the stop for the old slot only | Reviewed the stop against the pre-flip state, where the target was the old slot. | After the flip, the same slot-less command resolved to the active slot and stopped the new generation; the next step failed with a connection refusal and was read as a database outage. | Test what the stop resolves to after the flip, not only before it. |
 | Resolving the `current` interpreter path as identity | Considered resolving `venv/current` (or an equivalent link) to classify the process release | The link can have been re-pointed before the stop, so the resolved path can name the wrong release | Classify from literal argv paths and the kernel-resolved executed image only; a literal `current` path counts as neutral |
 
 ## Results & Parameters

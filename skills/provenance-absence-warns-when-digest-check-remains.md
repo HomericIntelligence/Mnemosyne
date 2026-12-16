@@ -3,7 +3,7 @@ name: provenance-absence-warns-when-digest-check-remains
 description: "Register, admit, or release an artifact whose optional provenance record is absent, unverifiable, or names a different revision with a warning instead of a refusal, when independent content-digest verification remains. Record the observed label in the durable record, and resolve a catalog pin per cluster. Classify optional-record gaps by producer-owned exception type or structured reason, not message text. Keep required trust-receipt mismatches, unreadable artifact bytes, and unrelated verification failures on their failure paths. Use when an admission, adoption, or release-authoring gate refuses a present-but-different provenance label or a typed trace gap."
 category: architecture
 date: 2026-11-17
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 tags:
   - provenance
@@ -74,6 +74,7 @@ Classify the evidence role and failure before you choose the outcome:
 | Optional trace record absent, unreadable, or schema-invalid, identified by a producer-owned type or reason | Register or admit on the independently verified content digest alone. Record the gap. Emit one warning. |
 | Optional trace record has a typed mismatch (for example, a different source revision), while independent required content verification succeeds | Same as absent: digest-only with a warning. Record the observed label as the artifact provenance; do not copy the expected pin. Do not apply this row to a required trust receipt. |
 | One catalog pin covers several clusters, and one cluster stages a different revision | Treat the pin as a default, not one global content identity. Resolve the pin per cluster. Admit the staged revision on its verified content, record the observed label, and emit one warning. |
+| A replica registers with an identity, release, or capacity fingerprint that differs from the runtime record, and it serves correctly | Warn and accept. Log both values. Refusing keeps a healthy serving replica out of the pool. Refuse only when continuing gives broken software, such as an incompatible interface. |
 | Required trust receipt is absent, invalid, or pins different bytes than the artifact | Refuse. This is a trust failure, not an optional gap. |
 | Unrelated verification exception, even when its message contains an optional-record marker | Keep its existing failure outcome. Do not adopt, register, or change durable state. |
 | Artifact bytes cannot be hashed or read | Refuse. |
@@ -137,6 +138,7 @@ keep the refusal. Report that condition instead of degrading silently.
 | 1 | One refusal message wrapped every verification failure, including a byte mismatch against the receipt. | A byte-mismatch test passed through the refusal branch while its fixture was not even readable in the intended way. The test never reached the digest check it claimed to test. | A wrapper message masks test coverage. Split the messages first, then repair the fixture so it reaches the branch the test names. |
 | 2 | Treating every verification error as one failure family. | The missing-record case and the mismatch case then share one outcome. A caller cannot tell a gap from tampering, and the operator reads the same text for both. | Classify before the outcome. The failure family, not the command result, decides warn versus refuse. |
 | 3 | Classifying optional-record gaps with message substrings at the consumer. | An unrelated verification exception contained the marker and incorrectly selected digest-only adoption. The positive gap cases passed, so they did not expose the false-positive branch. | Preserve a producer-owned type or structured reason. Add a marker-lookalike regression that asserts refusal and unchanged durable state, in addition to typed positive adoption cases. |
+| 5 | A registration-time check rejected a replica whose identity or capacity fingerprint differed from the runtime record. | The replica was healthy and serving; the fingerprint is traceability, not a safety property. The pool lost capacity. | A mismatch of identity, digest, release, or fingerprint warns and accepts. Request-time authentication and pre-launch trust-boundary checks stay strict. |
 | 4 | Refuse a release because the staged artifact names a different revision than the catalog pin. | The content digest passed and the artifact was valid; the gate treated an optional label as required trust evidence and blocked a legitimate cluster revision. | Warn, record the observed revision, keep the content-digest check, and resolve the pin per cluster. |
 
 ## Results & Parameters
