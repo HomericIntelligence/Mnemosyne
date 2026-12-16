@@ -1,13 +1,13 @@
 ---
 name: github-milestone-gh-cli-release-sweep
 license: BSD-3-Clause
-description: "Manage GitHub milestones and release-board sweeps with the gh CLI. The gh CLI has no milestone subcommand, so creation and due-date repair go through the REST API; set due_on at noon UTC, not midnight UTC, or the UI renders the date one day early. Use when creating milestones from a script, assigning a large mixed issue and pull-request backlog to milestones, or verifying that a release board has zero unassigned items. Use the REST PATCH path when the target milestone is CLOSED: the gh CLI resolves names through an OPEN-only query and reports a closed milestone as not found. Use the REST PATCH path also when `gh issue edit --milestone` fails with a GraphQL 'API rate limit already exceeded' error while `gh api rate_limit` shows remaining quota: the error is false, and retrying the CLI command never succeeds."
+description: "Manage GitHub milestones and release-board sweeps with the gh CLI. The gh CLI has no milestone subcommand, so creation and due-date repair go through the REST API; the API normalizes a milestone due_on to midnight UTC on write, so verify due dates by calendar-date component, not by exact timestamp. Use when creating milestones from a script, assigning a large mixed issue and pull-request backlog to milestones, or verifying that a release board has zero unassigned items. Use the REST PATCH path when the target milestone is CLOSED: the gh CLI resolves names through an OPEN-only query and reports a closed milestone as not found. Use the REST PATCH path also when `gh issue edit --milestone` fails with a GraphQL 'API rate limit already exceeded' error while `gh api rate_limit` shows remaining quota: the error is false, and retrying the CLI command never succeeds."
 category: tooling
 date: 2026-10-24
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 verification: verified-local
-tags: [github-cli, gh-api, milestone, release-train, release-board, due-on-timezone, batch-assignment, issue-sweep, pr-sweep, tracker-epic]
+tags: [github-cli, gh-api, milestone, release-train, release-board, due-on-timezone, due-on-normalization, batch-assignment, issue-sweep, pr-sweep, tracker-epic]
 ---
 
 # GitHub Milestones with the gh CLI and Release-Board Sweeps
@@ -24,9 +24,10 @@ Two API facts drive every decision in this skill:
 
 1. The `gh` CLI has **no** `milestone` subcommand. Milestones are managed only
    through the REST API path `repos/{owner}/{repo}/milestones`.
-2. GitHub renders a milestone `due_on` timestamp as a calendar date in the
-   viewing account timezone. A `due_on` of `...T00:00:00Z` renders one day
-   early for any account whose timezone is behind UTC.
+2. The REST API normalizes a milestone `due_on` to midnight UTC on write
+   (observed 2026-12): a sent `...T12:00:00Z` value is stored and returned as
+   `...T00:00:00Z`. Verify due dates by calendar-date component, never by
+   exact-timestamp equality against the sent value.
 
 ## When to Use
 
@@ -34,8 +35,9 @@ Use this skill when one or more of these conditions apply:
 
 - A script or agent must create or update GitHub milestones, and
   `gh milestone create ...` returns an "unknown command" usage error.
-- A milestone created with `due_on` at midnight UTC displays a due date one
-  day earlier than intended in the GitHub web UI.
+- A milestone `due_on` write must be verified: the API normalizes the stored
+  value to midnight UTC, so an exact-timestamp comparison against the sent
+  value fails on a correct write.
 - `gh issue edit {n} --milestone "{title}"` fails with
   `GraphQL: API rate limit already exceeded for user ...` while
   `gh api rate_limit` shows remaining core and GraphQL quota, and the target
@@ -57,19 +59,23 @@ due-date trap, pull-request assignment, or sweep verification described here.
 
 ```bash
 # 1. Create a milestone. There is NO `gh milestone` subcommand; use the API.
-#    Always pass due_on at noon UTC (T12:00:00Z), never midnight UTC.
+#    Pass the intended calendar date. The API normalizes due_on to midnight
+#    UTC on write (observed 2026-12); the stored value is date-only.
 gh api repos/{owner}/{repo}/milestones \
   -f title="v1.2.3" \
-  -f due_on="2026-11-15T12:00:00Z" \
+  -f due_on="2026-11-15T00:00:00Z" \
   -f description="Release plan: issue #epic."
 
 # 2. List milestones with numbers, dates, and live progress counts.
 gh api repos/{owner}/{repo}/milestones --paginate \
   --jq '.[] | "\(.number)\t\(.title)\tdue \(.due_on[0:10])\topen=\(.open_issues)\tclosed=\(.closed_issues)"'
 
-# 3. Repair a shifted due date in place (PATCH accepts the same fields).
+# 3. Repair a due date in place (PATCH accepts the same fields). Verify with
+#    the date component, not exact-timestamp equality: the stored value is
+#    normalized to T00:00:00Z.
 gh api -X PATCH repos/{owner}/{repo}/milestones/{number} \
-  -f due_on="2026-11-15T12:00:00Z"
+  -f due_on="2026-11-15T00:00:00Z"
+gh api repos/{owner}/{repo}/milestones/{number} --jq '.due_on[0:10]'
 
 # 4. Assign matters: milestones apply to issues AND pull requests.
 #    These two commands resolve the milestone NAME through a GraphQL query that
@@ -124,12 +130,17 @@ gh pr list --state open --limit 500 --json milestone \
    it the milestone itself. When the board is re-partitioned (a milestone
    split, a rebalance), append a transfer note to the tracker body of every
    affected milestone instead of rewriting history.
-4. **Midnight-UTC `due_on` is a display bug.** GitHub stores a timestamp but
-   presents the date in the viewer's account timezone, so
-   `2026-10-30T00:00:00Z` presents as 2026-10-29 for accounts behind UTC.
-   Noon UTC keeps the rendered calendar date identical in all time zones from
-   UTC-12 to UTC+11. If a milestone already displays early, PATCH it with the
-   noon-UTC value; no recreation is needed.
+4. **Verify due dates by date component, not by timestamp.** The API
+   normalizes a stored `due_on` to midnight UTC (observed 2026-12: a sent
+   `T12:00:00Z` value was stored and returned as `T00:00:00Z`, three
+   consistent observations). Read back `due_on[0:10]` and compare the
+   calendar date; an exact-timestamp equality check fails on a correct write.
+   An earlier 2026-10 session observed due dates rendering one day early for
+   accounts behind UTC and repaired them with a noon-UTC value; under current
+   normalization that repair cannot hold a time component, and web-UI
+   rendering was not re-verified. If a due date displays early, confirm the
+   stored date first and treat any remaining display shift as platform
+   rendering behavior; do not chase it with repeated time-component encoding.
 5. **Do not chain `gh milestone ... || gh api ...` as a fallback.** The usage
    error and the fallback's success output interleave, so the log cannot show
    which path ran. Select the REST path directly; it is the only supported
@@ -152,7 +163,8 @@ gh pr list --state open --limit 500 --json milestone \
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
 | --------- | ---------------- | --------------- | ---------------- |
 | Milestone creation via CLI | `gh milestone create --title ... --due-date ...` | The `gh` CLI has no milestone subcommand; it prints a usage error and creates nothing. | Milestone create, update, and list exist only under `gh api repos/{owner}/{repo}/milestones`. |
-| Midnight-UTC due dates | `due_on="2026-10-30T00:00:00Z"` on all new milestones | Every milestone rendered one day early in the web UI (viewing account behind UTC). | Use `T12:00:00Z` for date-only intents; repair existing milestones with a PATCH. |
+| Midnight-UTC due dates | `due_on="2026-10-30T00:00:00Z"` on all new milestones | Every milestone rendered one day early in the web UI (viewing account behind UTC). | Historical (2026-10). Superseded 2026-12: the API now normalizes `due_on` to midnight UTC on write; verify by date component instead of encoding the time. |
+| Exact-timestamp readback | Verified a due-date PATCH by comparing `due_on` with the sent `T12:00:00Z` value | The API normalized the stored value to `T00:00:00Z`; the equality check failed on a correct write. | Compare the calendar-date component (`due_on[0:10]`), not the exact timestamp. |
 | Fallback-chained creation | `gh milestone create ... || gh api ...` | The usage error and fallback output interleaved, making the creation log ambiguous. | Call the supported command directly; a `||` chain hides which branch executed. |
 | Issue-only sweep | Assigned all open issues and verified zero unassigned issues | The release board still showed unassigned pull requests; milestone state spans both kinds. | Sweep and verify `gh pr list` separately from `gh issue list`; both counts must be zero. |
 | Retroactive sweep by name | Closed the new milestones, then ran `gh issue edit {n} --milestone "<closed title>"` over the backlog | Every item after the first few reported `'<title>' not found`, which reads as a per-item defect. `gh issue edit` and `gh pr edit` resolve names through `milestones(states:[OPEN])` only. Items already placed before the milestones were closed stayed correct, so the failure boundary looked arbitrary. | Assign to a closed milestone with `gh api -X PATCH repos/{owner}/{repo}/issues/{n} -f milestone={number}`. Probe one item against a known closed milestone before running the full loop. |
@@ -164,7 +176,7 @@ gh pr list --state open --limit 500 --json milestone \
 
 | Parameter | Value | Notes |
 | --------- | ------- | ------- |
-| `due_on` | `YYYY-MM-DDT12:00:00Z` | Noon UTC for every date-only milestone due date. |
+| `due_on` | `YYYY-MM-DDT00:00:00Z` | Date-only intent. The API normalizes any sent time component to midnight UTC (observed 2026-12); verify the date component on readback. |
 | `gh issue list --limit` | 1000 | Default page size truncates large backlogs silently. |
 | `gh pr list --limit` | 500 | Same reason as above. |
 | Closed-milestone assignment | `PATCH repos/{owner}/{repo}/issues/{n}` with `milestone={number}` | The only reachable path for a closed milestone, and the only reliable path after a false CLI rate-limit error; the CLI name lookup filters to OPEN milestones. |
@@ -173,8 +185,8 @@ gh pr list --state open --limit 500 --json milestone \
 ### Expected Output
 
 - `gh api repos/{owner}/{repo}/milestones` lists each milestone with the
-  intended `due_on` calendar date and live `open_issues`/`closed_issues`
-  counts.
+  intended `due_on` calendar date (stored normalized to `T00:00:00Z`) and
+  live `open_issues`/`closed_issues` counts.
 - Both unassigned queries return `0`.
 - The failure log is empty.
 
@@ -185,6 +197,7 @@ gh pr list --state open --limit 500 --json milestone \
 | Private multi-service monorepo | 2026-10 release-train setup: 13 milestones, approximately 700 open issues, all open pull requests | Full mechanics and the midnight-UTC observation are in [github-milestone-gh-cli-release-sweep.notes.md](../skills/github-milestone-gh-cli-release-sweep.notes.md). |
 | Release-history reconstruction | 2026-11 retroactive sweep: closed shipped-release milestones, then placed ~3,700 closed issues and pull requests by closing commit | Closed-milestone resolution failure and the REST recovery are in [github-milestone-gh-cli-release-sweep.notes.md](../skills/github-milestone-gh-cli-release-sweep.notes.md). |
 | Large inference-platform repository | 2026-11 open-milestone re-homing of epics between release milestones: four single-issue moves and two new milestones | False GraphQL rate-limit failure on `gh issue edit --milestone` with remaining quota, and the REST PATCH recovery, are in [github-milestone-gh-cli-release-sweep.notes.md](../skills/github-milestone-gh-cli-release-sweep.notes.md). |
+| Private multi-service monorepo | 2026-12 release-train re-date: seven open milestones re-dated by REST PATCH | `due_on` time-component normalization (noon sent; midnight stored and returned, three consistent observations); exact-timestamp readback failed on a correct write; date-component readback passed. Details in [github-milestone-gh-cli-release-sweep.notes.md](../skills/github-milestone-gh-cli-release-sweep.notes.md). |
 
 ## References
 
