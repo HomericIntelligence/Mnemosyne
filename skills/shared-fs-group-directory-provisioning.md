@@ -1,9 +1,9 @@
 ---
 name: shared-fs-group-directory-provisioning
-description: "Provision the right shared-filesystem directory mode, and place user-owned entries below it correctly. Use when: (1) a team needs a shared drop area on a cluster or shared filesystem, (2) ownership or write failures occur for group members, (3) the service account must read files that another user wrote, (4) per-user entries share one parent with service-private records, (5) a declared path manifest or an inventory check must accept the new entries, or (6) you must size available capacity before team use."
+description: "Provision the right shared-filesystem directory mode, and place user-owned entries below it correctly. Use when: (1) a team needs a shared drop area on a cluster or shared filesystem, (2) ownership or write failures occur for group members, (3) the service account must read files that another user wrote, (4) per-user entries share one parent with service-private records, (5) a declared path manifest or an inventory check must accept the new entries, (6) you must size available capacity before team use, (7) a name-adding workaround (symlink or hard link) for a missing shared artifact fails because the directory is read-only, or (8) an admission check requires read-only file modes (for example 444 or 555) and the files arrived with writable modes."
 category: tooling
 date: 2026-10-21
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 tags: [posix, permissions, setgid, sticky, group, shared-storage, provisioning, umask, quota, per-user, path-manifest, identity-encapsulation]
 ---
@@ -27,6 +27,7 @@ tags: [posix, permissions, setgid, sticky, group, shared-storage, provisioning, 
 - A declared path manifest, attestation, or repair tool must accept the new entries.
 - A group member who is not the entry owner must repair modes or ownership of existing entries, and the change fails.
 - Answer a capacity question for a directory before large artifacts move in.
+- A workaround must add a name to a shared artifact directory, or an admission check rejects file modes.
 
 ## Verified Workflow
 
@@ -64,6 +65,10 @@ ls -ld PATH PARENT/USER        # expect drwxrwsr-x, or drwxrws-wt, or drwxr-s---
 10. Run mode repairs as the entry owner. On cluster filesystems, a group member with write access still cannot change the mode or owner of an entry that another account owns: the change tool returns `Operation not permitted` (`EPERM`). Plan the bulk repair to run as the owning service account, or an administrator, on a host where that account can run commands. Verify with `stat -c '%a %U %G %n'` on one entry after the repair.
 10. For a capacity question, inspect the mount, not the directory. `df -h PATH` and `stat -f PATH` show mount capacity. A directory has no size limit of its own unless the filesystem enforces tree or user quotas.
 
+11. Treat a read-only shared directory as a decision, not a fault. Before you propose a link or copy that adds a name, run `stat -c '%a %U %G' DIR` and test write permission for the acting account. If the directory is read-only, someone probably made it so on purpose. Do not `chmod` it. Ask the owner for the name, or use a path that you may write.
+12. Verify a "done" claim before you relay it. A peer or a tool can report a link or mode change as complete while the command failed. Read the result directly (`readlink`, `stat`) and relay only what you read.
+13. Fix a file-mode admission failure on the files, not on the directory. When admission requires read-only modes and older tooling published writable files, use one of two paths: an owner-approved mode change on those files, or a re-pull through the supported path that publishes the required mode. Hard-linked names share one inode, so one mode change covers every name. A file that several pools share needs owner approval before the mode change, because it affects every pool that reads it.
+
 Keep these failure modes in view:
 
 - A default umask of `022` removes group write from new files and group execute from new directories. Members use umask `002` for shared work, or repair with `chmod g+w`. The setgid bit sets the group, not the mode.
@@ -81,6 +86,8 @@ Keep these failure modes in view:
 | Entry mode `0700` | Gave each user a private entry below a group-writable parent. | The service account is not the entry owner, so it cannot traverse the entry, and every read fails. | Use group-execute for the reader: `2750` with the service group. |
 | Manifest unchanged | Changed the directory mode but kept the manifest patterns for service-owned names only. | The attestation and repair path classified the new entries as unknown or ambiguous and refused the tree. | Update the manifest, the token, and the mode check in one change. |
 | Group member ran the bulk mode repair | A group member tried to make thousands of foreign-owned entries world-readable. | Every `chmod` on an entry owned by the service account returned `Operation not permitted`; nothing changed. | Run the repair as the owning service account, or an administrator, and verify a sample entry afterward. |
+| Link workaround in a read-only directory | Tried to add a name for a missing shared artifact, and a peer reported it done. | The directory was read-only, so the command failed. The report did not match the state. | Check mode and write permission first. Verify with `readlink` or `stat` before you relay. Never `chmod` a directory that was made read-only on purpose. |
+| Directory mode change for an admission failure | Considered loosening or tightening the directory to pass admission. | The check reads file modes, not the directory mode. | Change the files (owner-approved) or re-pull through the supported path. |
 
 ## Results & Parameters
 
