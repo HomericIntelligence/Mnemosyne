@@ -1,10 +1,10 @@
 ---
 name: inference-gateway-backlog-low-engine-load-diagnosis
 license: BSD-3-Clause
-description: "Find why an LLM inference gateway rejects or queues requests while dashboards show low engine load. Use when: (1) clients get 429, 408, or 503 from the router, (2) engine load or capacity panels look low or empty, or (3) per-user throughput looks unfair, or (4) a latency-sensitive class is rejected while a bulk class holds nearly all slots."
+description: "Find why an LLM inference gateway rejects or queues requests while dashboards show low engine load. Use when: (1) clients get 429, 408, or 503 from the router, (2) engine load or capacity panels look low or empty, or (3) per-user throughput looks unfair, (4) a latency-sensitive class is rejected while a bulk class holds nearly all slots, or (5) a pool shows serving with healthy registration but every chat times out."
 category: debugging
 date: 2026-11-04
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 verification: verified-local
 tags: [capacity-starvation, replica-launch-failure, queue-timeout, inference, gateway, router, admission, queue, "429", "503", dashboard, stale-telemetry, dead-workers, fair-share, gpu-utilization, read-only]
@@ -46,6 +46,7 @@ Check these in order. Each check is read-only. Do not restart anything before yo
 - **Stale data.** If the status record is older than its limit, find the reconcile or upload step that stopped. Read the first failing line, not the last. A validation gate that rejects the public projection stops status, autoscale, and metric refresh together. A blocked network path to the ingest service makes uploads time out while the gateway still serves.
 - **Dead registrations.** Dead workers inflate the registered count, hide real load behind `-1` metrics, and produce `no_available_workers` or upstream 500 responses when the router picks them. The fix owner is the component that deregisters on job end. Check why health eviction did not remove them.
 - **Real saturation.** Compare running requests per replica with the learned knee (the router metric for requests per replica at best throughput). If replicas run at the knee with 100% GPU use, the backlog is a true capacity shortage. Count the replicas that wait in the scheduler queue. Low KV-cache use does not show idle compute.
+- **Healthy registration, every chat times out.** Do not blame registration or the gateway first. Read the replica's own metrics and its engine health route. Compare running and waiting request counts. Compute the average time to first token as histogram sum divided by histogram count. Many waiting requests with the engine busy mean one heavy user saturates the engine. A queue of hundreds cannot serve a short request inside a client timeout. Report the numbers. Do not retry in a loop, and do not cancel the user's load. To add a replica, the autoscale path must work, so confirm that the supervisor runs the fixed code. A stale pool status file can mean that the supervisor skipped a pool whose artifact is missing. It does not prove a dead engine.
 - **Capacity starvation from replicas that cannot start.** A 408 is a queue timeout, not an engine error: the request waited longer than the router queue limit for a slot. When ready replicas stay far below desired replicas, the router is healthy and the pool is short. Find out why replacements do not arrive:
   - Count scheduler job outcomes per day for the pool's replica jobs. A day with many FAILED jobs and no new RUNNING job dates the onset. The replicas that still serve are old jobs. Capacity falls each time one ends, and nothing replaces it.
   - Classify the first error of every failed job in bulk, with one search over the per-job rank logs. Do not read one log and generalize. A single repeated first error across all jobs and all pools is a launch-contract defect, not load or hardware. Continue with the startup-failure branch of [serving-pool replica outage diagnosis](serving-pool-replica-outage-diagnosis.md), for example a missing bind-mount source.
