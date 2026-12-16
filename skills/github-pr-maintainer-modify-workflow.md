@@ -64,11 +64,19 @@ Wrong action: Conclude the issue cannot be fixed
    - If a promotion PR needs a fix, create a new promotion PR with the updated content.
    - The new PR should include all the fixes from the original promotion plus any additional fixes needed.
 
-## Failed Approaches
+## Failed Attempts
 
-- Trying to push commits to a PR branch when `maintainerCanModify: false`.
-- Concluding that `maintainerCanModify: false` means the issue cannot be fixed.
-- Attempting to modify a merged PR instead of creating a new PR.
+| Attempt | What Was Tried | Why It Failed | Lesson Learned |
+| --------- | ---------------- | --------------- | ---------------- |
+| 1 | Pushed commits to a PR branch when `maintainerCanModify: false` | The head branch is not writable through the API | Create a replacement branch/PR from the base branch instead |
+| 2 | Concluded that `maintainerCanModify: false` makes the issue unfixable | The setting only restricts modifying the existing branch | Check the PR state and open a replacement PR with the fix |
+| 3 | Tried to modify an already merged PR | Merged PRs cannot accept follow-up changes | Target the current base branch with a new PR |
+
+## Results & Parameters
+
+- Verify the PR state and setting with `gh pr view <number> --repo <owner>/<repo> --json state,maintainerCanModify,headRefName,baseRefName,author` before choosing a path.
+- When `maintainerCanModify: false`, do not push to the PR's head branch; create a replacement branch/PR from the base branch and link back to the original PR.
+- Expected result: the original PR remains untouched and the replacement PR carries the fix with a verified reference.
 
 ## Examples
 
