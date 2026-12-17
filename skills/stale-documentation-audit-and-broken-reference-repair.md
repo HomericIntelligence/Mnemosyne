@@ -6,7 +6,7 @@ description: >-
   file-line citations, and recursive living-document policies where drift must stay blocked.
 category: documentation
 date: 2026-07-20
-version: "2.0.0"
+version: "2.1.0"
 user-invocable: false
 verification: verified-ci
 license: BSD-3-Clause
@@ -28,6 +28,10 @@ line number, command, or version. Determine what set a number describes, choose 
 source for each claim, locate references by content, and repair every in-scope duplicate without
 blind replacement. Add a drift guard only when a stable semantic contract exists.
 
+The authority depends on the page type. A current task guide follows the implementation. A target
+page follows the accepted design contract, so a mismatch with the code is a recorded gap, not an
+error to delete. Classify each page before you compare it with the code.
+
 The canonical repair workflow is `verified-ci`. The recursive living-documentation policy is
 proposed/unverified and remains labeled that way in the notes/history.
 
@@ -42,12 +46,17 @@ proposed/unverified and remains labeled that way in the notes/history.
 - A version claim should follow a manifest, package metadata, or git tag.
 - Markdown lint appears skipped because the changed path is outside the hook's file pattern.
 - Nested normative docs need owners, semantic sources, freshness triggers, and deterministic checks.
+- A rewrite task asks to validate pages against the implementation, and some pages describe the
+  accepted target design that the code does not fully match yet.
 
 ## Verified Workflow
 
 1. **Bind the tree and re-read the issue.** Record the commit, then search for the described
    content rather than trusting cited line numbers.
-2. **Identify the claim and authority.** Examples: manifest membership, `pyproject.toml` version,
+2. **Identify the claim and authority, and classify the page.** A current task guide (how to
+   operate what exists) takes its authority from the implementation. A target page (the accepted
+   design) takes its authority from the accepted contract. Put this rule in every delegated
+   brief. Examples of authorities: manifest membership, `pyproject.toml` version,
    latest reachable tag, `git ls-files`, `just --list`, package directories containing
    `__init__.py`, or an existing executable guard.
 3. **Disambiguate the counted set.** Compare the prose number to the adjacent curated enumeration
@@ -55,7 +64,11 @@ proposed/unverified and remains labeled that way in the notes/history.
    “documented”; do not replace it with an unrelated filesystem total.
 4. **Find every in-scope copy semantically.** Search a phrase or surrounding label, not the bare
    number. Classify matches so unrelated metrics are not changed.
-5. **Choose remove, redirect, or rewrite.** Remove a phantom reference if no supported replacement
+5. **Choose remove, redirect, or rewrite.** On a target page, never delete accepted text only
+   because the code differs. Keep it and record a gap: the target statement, what the code does,
+   and the owner question (change the code or change the target). Fix a target page only for a
+   self-contradiction or a state that is in neither the contract nor the code. On a task guide,
+   remove a phantom reference if no supported replacement
    exists; redirect only to a real equivalent; rewrite a stub from repository-owned commands and
    source headers. Preserve accepted historical records unless policy says otherwise.
 6. **Run replacement commands.** A feature name is not necessarily an environment name. In a
@@ -122,6 +135,7 @@ roadmap checks for deterministic testing, and wire hooks only after the existing
 | Ship an unrun replacement command | Ship an unrun replacement command | Feature/environment names and PATH differ | Resolve the environment and execute it |
 | Use bare `pytest`, `ruff`, or `pre-commit` in a Pixi-only repo | Use bare `pytest`, `ruff`, or `pre-commit` in a Pixi-only repo | Clean machines may not expose the tool | Use the repository's `pixi run` contract |
 | Add a fresh `file:line` citation | Add a fresh `file:line` citation | It immediately starts rotting again | Cite stable content, symbol, or section |
+| Tell a rewrite agent to validate every claim against the code and delete mismatches | Mismatches on target pages were deleted and the pages merged | The accepted design is the authority for a target page; the code is the gap | Classify page types in the brief; record gaps; restore deleted target text in a repair PR |
 | Treat a skipped lint hook as green | Treat a skipped lint hook as green | The changed file was never checked | Run lint directly or repair hook scope |
 | Add wording tests for prose | Add wording tests for prose | They pin presentation rather than semantics | Guard a stable source-to-doc invariant only |
 
@@ -137,6 +151,8 @@ roadmap checks for deterministic testing, and wire hooks only after the existing
 | Links | Resolved relative to the containing document |
 | Drift guard | Semantic, deterministic, and sourced from one authority |
 | Markdown lint | Direct evidence that each changed file was processed |
+| Page type | Task guide follows the implementation; target page follows the accepted contract |
+| Target mismatch | Record as a gap (target, code behavior, owner question); do not delete |
 | Historical docs | Preserve unless their policy permits supersession/removal |
 | Verification label | Keep proposed work distinct from executed local/CI evidence |
 

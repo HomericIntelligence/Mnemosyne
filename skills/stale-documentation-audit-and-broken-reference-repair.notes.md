@@ -36,8 +36,19 @@ Hermes/Argus/Keystone were prefix-first. Ground-truth enumeration showed only on
 phantoms still existed, demonstrating why all entries need live cross-checking but only actual
 defects should change.
 
+### Target pages versus task guides (generalized case)
+
+A large documentation rewrite briefed parallel writers to validate every claim against the
+implementation and to delete what did not match. Several rewritten pages described an accepted
+target design that the code had not reached. Those pages merged with the accepted text removed,
+and repair changes had to restore it from the pre-rewrite version. The fix to the process: the
+brief names the two page types, a target page records each difference as a gap line (target
+statement, code behavior, owner question), and gap lines become follow-up issues after the pages
+merge. Review checks the page type first. This rule has session evidence only, with no CI-backed
+check, and it holds for any repository that keeps target and current documentation apart.
+
 ## Verification boundaries
 
 The base workflow includes CI-confirmed repairs. Onboarding consolidation, tag-based currency, and
 recursive living-document governance were planning artifacts with no implementation/CI evidence.
-Historical case numbers remain evidence records rather than current universal values.
+The target-versus-task-guide rule rests on one session, not on CI. Historical case numbers remain evidence records rather than current universal values.
