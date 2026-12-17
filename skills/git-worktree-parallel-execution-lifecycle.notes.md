@@ -18,6 +18,7 @@ The byte-exact prior main is archived once in the history companion and is not d
 | First-writer-wins shared branch | [Immutable source snapshot](https://github.com/HomericIntelligence/Mnemosyne/blob/1ae0cb498e5250c341c2a4bf585f97e2a28060af/skills/git-worktree-parallel-execution-lifecycle.md) of the ProjectHephaestus design review, 2026-07-26 | unverified | Proposed typed ownership/admission contract |
 | NUL-safe porcelain parser | [Immutable source snapshot](https://github.com/HomericIntelligence/Mnemosyne/blob/1ae0cb498e5250c341c2a4bf585f97e2a28060af/skills/git-worktree-parallel-execution-lifecycle.md) of the ProjectHephaestus cleanup plan, 2026-08-06 | unverified | Proposed `--porcelain -z` stateful parser |
 | Creation helper failed on an old Git | Observed local case, 2026-12 | verified-local | Native fallback; helper reported broken in the delivery report |
+| Bulk cleanup with in-progress Git state | Observed local cleanup, 2026-12-17 | verified-local | Archive per-worktree merge/rebase state before removal; deepest-first nested order |
 
 ## Detailed Evidence
 
@@ -66,6 +67,16 @@ would have created. The native sequence recorded the same checks and the same ex
 the fallback stayed within the same contract as the helper. The helper was reported broken honestly
 in the delivery evidence instead of claiming success through a patched wrapper. The global
 helper-failure policy is not verified beyond this one local case; treat the branch as `unverified`.
+
+The in-progress cleanup case came from a large worktree inventory that included old merge and rebase
+worktrees with staged conflict resolutions and sequencer state. A worktree diff and untracked-file
+copy alone would not preserve the marker files and merge/rebase directories in each per-worktree Git
+directory. The cleanup copied those files, wrote staged and unstaged binary diffs, archived
+untracked files, wrote hidden refs for worktree tips, and logged each removal. Registered worktrees
+nested inside another worktree were removed deepest first. One stale rebase had a commit-message
+editor still open days later; after archiving the staged diff and rebase directory, only the exact
+processes whose commands named that worktree Git directory were terminated before the abort and
+removal. This is local procedural evidence, so the main skill remains `unverified`.
 
 ## Provenance
 

@@ -1,16 +1,17 @@
 ---
 name: git-worktree-parallel-execution-lifecycle
-description: "Use when parallel agents need isolated Git state; one issue is split across disjoint owners; worktree creation races across processes; branch ownership, stale, locked, dirty, submodule, or foreign-repository worktrees must be classified; hundreds of stale worktrees need a bulk audit and removal; or cleanup is constrained by preservation and destructive-action policy; or a worktree-creation helper fails on an unsupported Git version."
+description: "Use when parallel agents need isolated Git state; one issue is split across disjoint owners; worktree creation races across processes; branch ownership, stale, locked, dirty, mid-merge or mid-rebase, submodule, or foreign-repository worktrees must be classified; hundreds of stale worktrees need a bulk audit and removal; or cleanup is constrained by preservation and destructive-action policy; or a worktree-creation helper fails on an unsupported Git version."
 category: tooling
 date: 2026-08-06
-version: "2.5.0"
+version: "2.6.0"
 license: BSD-3-Clause
 verification: unverified
 user-invocable: false
 tags: [worktree, git, parallel-agents, wave-execution, cleanup, branch-collision, contamination,
   locked-worktree, staged-files, rebase-merge, myrmidon, safety-net, lifecycle, submodule,
   squash-merge, hand-to-user, first-writer-wins, branch-ownership, superseded, porcelain,
-  nul-delimited, path-safety, bulk-cleanup, dry-run, archive, creation-helper-fallback]
+  nul-delimited, path-safety, bulk-cleanup, dry-run, archive, creation-helper-fallback,
+  mid-merge, mid-rebase, gitdir-state, nested-worktrees]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/git-worktree-parallel-execution-lifecycle.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -40,6 +41,7 @@ The complete superseded source is in
   the same writable head.
 - A worktree is locked, dirty, missing from `git worktree list`, contains submodules, or appears
   stale after a squash/rebase merge.
+- A worktree holds an in-progress merge or rebase that cleanup must preserve or hand off.
 - Worktree creation races even though an in-process `threading.Lock` exists.
 - Cleanup would require discarding uncommitted work, force-removing a worktree, or deleting a
   branch.
@@ -257,22 +259,33 @@ request. Do an audit first. Remove nothing until a dry-run list exists.
 1. Audit read-only with a script, not by hand. Make one `gh pr list --state all --limit <N> --json
    headRefName,state,number` call. Then, for each worktree, record the branch, the dirty-file
    count, and the PR states. Put each worktree in one class: open PR (keep), merged, closed, no PR,
-   or detached HEAD. Print the dry-run list before any removal. Run long removals in the background.
-   A bulk tidy tool can exceed a foreground time limit on hundreds of worktrees. A stale-worktree
-   mode can need Git 2.36 or newer. Check `git --version` first. If it is older, use your own
-   script. An old Git can also reject `git worktree list --porcelain -z`.
-2. Removal of a worktree does not delete its branch, so committed work stays safe. Only two items
-   are at risk: uncommitted content, and a detached HEAD that no remote branch contains. For such a
-   detached HEAD, write a hidden ref before removal:
-   `git update-ref refs/archive/<name> <sha>`.
-3. Archive the diff of a dirty worktree only if its content is not on trunk. For each changed or
+   or detached HEAD. Also record `MERGE_HEAD`, `REBASE_HEAD`, `rebase-merge/`, and `rebase-apply/`
+   in each per-worktree Git directory. Print the dry-run list before any removal. Run long removals
+   in the background. A bulk tidy tool can exceed a foreground time limit on hundreds of worktrees.
+   A stale-worktree mode can need Git 2.36 or newer. Check `git --version` first. If it is older,
+   use your own script. An old Git can also reject `git worktree list --porcelain -z`. Sort removal
+   candidates deepest path first when registered worktrees are nested, so child worktrees are
+   removed before a discarded parent.
+2. Removal of a worktree does not delete its branch, so committed work stays safe. Three items are
+   at risk: uncommitted content, a detached HEAD that no remote branch contains, and in-progress
+   merge or rebase state in the per-worktree Git directory. For such a detached HEAD, write a
+   hidden ref before removal: `git update-ref refs/archive/<name> <sha>`.
+3. In-progress state needs separate preservation. A merge writes `MERGE_HEAD`; a rebase writes
+   `rebase-merge/` or `rebase-apply/` with the todo, original head, and message. These files are not
+   in the branch or an ordinary diff. Before an authorized removal, archive that per-worktree
+   Git-directory state together with staged, unstaged, and untracked content. Do not resolve or
+   abort another actor's operation; preserve it for handoff. If a stale rebase is held open by a
+   commit-message editor or commit process, identify only PIDs whose command names that worktree's
+   Git directory, archive first, terminate those PIDs, then abort or hand off the operation.
+4. Archive the diff of a dirty worktree only if its content is not on trunk. For each changed or
    untracked file, compare `git hash-object <file>` with `git rev-parse origin/main:<path>`.
    Ignore cache and build files (`__pycache__`, `.venv`, `node_modules`, `*.pyc`, `*.log`). If every
    file matches trunk, remove the worktree and keep no archive. If some files differ, save
-   `git diff HEAD` and the small untracked files (set size caps) to an archive directory. Then remove
-   the worktree. Limit: an equality check misses a squash-merged change that differs a little, so
-   some stale archives remain. Offer a follow-up prune of the archives.
-4. Guards. Skip each of these:
+   `git diff HEAD`, `git diff --cached --binary`, the small untracked files (set size caps), and
+   any state from step 3 to an archive directory. Then remove the worktree. Limit: an equality
+   check misses a squash-merged change that differs a little, so some stale archives remain.
+   Offer a follow-up prune of the archives.
+5. Guards. Skip each of these:
    - a worktree with recent Git activity (`HEAD` or index mtime within about 2 hours);
    - a locked worktree (do not unlock it without the owner's decision);
    - a release, stage, or deployed tree, and any tree that a running process uses
@@ -282,7 +295,7 @@ request. Do an audit first. Remove nothing until a dry-run list exists.
    Check that each directory still exists when the loop reaches it, because another tool can remove
    it during the run. Do not run `pkill -f <script>` from a shell whose own command line contains
    the pattern. The command kills its own shell.
-5. Retire old release trees and evidence by version or date against a cutoff. Keep the current
+6. Retire old release trees and evidence by version or date against a cutoff. Keep the current
    release and the previous release, and keep anything unclear near the cutoff. List the candidates
    with their sizes and get approval before you delete. Delete in a background script that logs each
    failure. A directory that another user owns with mode 0700 returns "Permission denied" even for
@@ -336,6 +349,8 @@ create a new owned worktree and redo the work there. To recover the vanished wor
 | `cd` into a worktree that a host had removed, then a git command | The `cd` failed and the next command ran in the current directory | A fetch and a rebase ran in the shared checkout | Verify the path or use `git -C`; after a slip check head, rebase directories, status, and stash list |
 | Diffing a worktree's `HEAD` against the PR's squash/rebase merge commit as a content-equivalence proxy | Used because the PR's recorded `headRefOid` was already pruned after the host auto-deleted the merged branch | The merge commit also carries every unrelated change `main` picked up since the merge-base, so the diff reports noise regardless of whether the candidate's own content landed | Treat a missing `headRefOid` as unverifiable, not as proof either way; preserve the worktree and report the exact mismatch |
 | Patch the creation helper or re-spell the `--porcelain -z` call to sneak past the guard | The helper dies at preparation because the installed Git rejects it | A helper patch is not authority over the target repository; the wrapper records a false success and hides the real failure | Report the failure, the Git version, and the fallback commands in the delivery report; run the native preparation instead |
+| Removing mid-merge or mid-rebase worktrees with only a diff archive | Saved the worktree diff and untracked files, then force-removed dirty worktrees that had an operation in progress | Staged conflict resolutions, sequencer todo, original head, and marker files exist only in the per-worktree Git directory | Archive the Git-directory state and staged, unstaged, and untracked content before removal; keep another actor's operation for handoff |
+| Removing nested worktrees in inventory order | Iterated over registered paths in listing order | A parent path removal came before registered child worktrees under it | Sort removal candidates deepest path first and remove child worktrees before a discarded parent |
 
 ## Results & Parameters
 
@@ -361,6 +376,7 @@ Safety invariants:
 
 ## Verified On
 
-- Source observations through 2026-08-06; overall status remains `unverified`.
+- Source observations through 2026-08-06; bulk in-progress state archival observation added
+  2026-12-17; overall status remains `unverified`.
 - Compacted for issue #3335 without upgrading evidence. Detailed cases and proposed helper
   contracts are indexed in the notes companion.
