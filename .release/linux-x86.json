@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "repository": "HomericIntelligence/Mnemosyne",
+  "description": "Mnemosyne portable skills corpus snapshot for Linux x86-64 release",
+  "version": {
+    "tag_pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+$",
+    "sources": [
+      {
+        "type": "toml",
+        "path": "pyproject.toml",
+        "key": "project.version"
+      },
+      {
+        "type": "command",
+        "command": "python3 scripts/validate_release_contract.py --tag \"$RELEASE_TAG\""
+      }
+    ]
+  },
+  "notes": {
+    "mode": "changelog",
+    "path": "CHANGELOG.md"
+  },
+  "components": [
+    {
+      "name": "skills-corpus",
+      "profile": "bundle",
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 10,
+      "build": "mkdir -p dist && tar --sort=name --mtime='UTC 2020-01-01' --owner=0 --group=0 --numeric-owner -czf \"dist/mnemosyne-skills-${RELEASE_VERSION}.tar.gz\" skills",
+      "smoke": "set -euo pipefail; tmp=$(mktemp -d); trap 'rm -rf \"$tmp\"' EXIT; tar -xzf \"dist/mnemosyne-skills-${RELEASE_VERSION}.tar.gz\" -C \"$tmp\"; diff -qr skills \"$tmp/skills\"",
+      "artifacts": [
+        "dist/mnemosyne-skills-*.tar.gz"
+      ],
+      "sbom": false,
+      "publish": [
+        "github"
+      ]
+    }
+  ]
+}
