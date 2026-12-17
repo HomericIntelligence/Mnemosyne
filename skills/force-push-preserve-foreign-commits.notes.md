@@ -34,3 +34,26 @@ between the lane's pushes and reached the remote after the lane read the identif
 - Give the ancestry result and the content check result.
 - Say whether any author commit remained missing. Do not claim "nothing was lost" without both
   checks.
+
+# Empty expected value (second case)
+
+## What happened
+
+A worker rebased a branch after its pull request had merged. The host deletes the source branch on
+merge, so the check that read the remote head returned an empty string. The worker still ran a push
+with `--force-with-lease=refs/heads/<branch>:` and the empty expected value. Git read the empty
+value as "the ref must not exist". The ref did not exist, so the push passed and created the branch
+again. The worker saw the new branch, deleted it with a lease pinned to the commit that it had
+pushed, and removed its local worktree. No other author's work was affected.
+
+## Reproduction (local, no network)
+
+1. Create a bare remote and a clone. Push a branch, then delete the branch on the remote.
+2. `exp=$(git ls-remote origin refs/heads/feat | cut -f1)` gives an empty string.
+3. Add a commit and run `git push --force-with-lease=refs/heads/feat:$exp origin HEAD:refs/heads/feat`.
+4. Git prints `[new branch]` and the remote branch exists again.
+
+## Report wording
+
+- Say that the expected value was empty and that the branch was re-created.
+- Say how the stray branch was removed and with which lease.
