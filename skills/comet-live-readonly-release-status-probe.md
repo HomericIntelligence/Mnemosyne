@@ -1,13 +1,13 @@
 ---
 name: comet-live-readonly-release-status-probe
 license: BSD-3-Clause
-description: "Probe a live Comet deployment read-only and produce a green/orange/red status matrix for components and release stages. Use when: (1) validating a deployed Comet release without mutating cluster state, (2) building per-component health evidence for `comet` / `comet-admin` / `comet-service`, (3) deciding whether a live failure needs a new issue or a comment on an existing owner, (4) the environment mixes a public client with operator tooling and selector state can be poisoned, (5) the installed public client fails or writes an old file name, but the default branch already holds a fix: compare the deployed client build revision with the branch before you change code."
+description: "Probe a live Comet deployment read-only and produce a green/orange/red status matrix for components and release stages. Use when: (1) validating a deployed Comet release without mutating cluster state, (2) building per-component health evidence for `comet` / `comet-admin` / `comet-service`, (3) deciding whether a live failure needs a new issue or a comment on an existing owner, (4) the environment mixes a public client with operator tooling and selector state can be poisoned, (5) the installed public client fails or writes an old file name, but the default branch already holds a fix: compare the deployed client build revision with the branch before you change code, (6) a deployed tree contains the fix, but live behavior still uses an old generated configuration artifact (bundle, port map, rendered script, or record): compare the live artifact generation with the producer, reissue through its owner, and restart the consumer."
 category: testing
 date: 2026-10-22
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 verification: verified-local
-tags: [comet, live-probe, read-only, status-matrix, deployment-context, sysexits, "401", "408", manifest-perms, issue-triage]
+tags: [comet, live-probe, read-only, status-matrix, deployment-context, sysexits, "401", "408", manifest-perms, issue-triage, stale-generated-artifact, live-configuration, reissue, consumer-restart]
 ---
 
 # Comet Live Read-Only Release Status Probe
@@ -45,6 +45,9 @@ Use this skill when one of these conditions applies:
 - An installed public client shows a defect (a schema error on a record the
   gateway now publishes, or a credential or config file name that current code
   no longer uses) and the default branch may already contain the fix.
+- A deployed tree contains the merged fix, but the live route or setting still
+  uses an old generated configuration artifact (a bundle, port map, rendered
+  script, or record) that predates the fix.
 
 For review of CLI behavior without any cluster access, use
 [comet-cli-offline-review-evidence-reporting](comet-cli-offline-review-evidence-reporting.md)
@@ -160,6 +163,29 @@ git log origin/main --oneline -S'<symbol-or-literal>'   # when the fix landed
    a file name until then. Copy the old file to the new name only as a stopgap,
    and repeat it after every old-client login.
 
+### Stale Live Configuration Artifact Check
+
+Run this check when the deployed tree contains the fix, but live behavior
+still uses the old contract.
+
+1. Read the live artifact, not only the release tree. Record its generation,
+   timestamp, and content. Compare it with the output of the current producer.
+   If the deployed revision contains the fix and the live artifact has the old
+   shape, this is deployment lag in a generated artifact, not a code defect.
+2. Find the producer and every consumer. A producer fix usually applies only
+   when a new artifact is issued. A running consumer reads the artifact once at
+   start and keeps that binding. Do not patch the consumer to accept both
+   shapes when the supported path is to issue a new artifact.
+3. Reissue through the owning account and supported path. The artifact
+   directory may be owned by a service account or root that the probe account
+   cannot write. Hand off the exact reissue command to that account; do not
+   hand-edit the artifact. Preserve an existing identity (for example the CA)
+   when the producer supports it.
+4. Restart or move every consumer of the artifact, then verify live behavior
+   from another host. Check every slot or endpoint, not only the active one.
+   Require explicit success for each endpoint, transport verification, and one
+   accepted admin command from the non-owner account.
+
 ### Degraded Conditions
 
 - No `py-spy` / `strace` permissions for a suspected hang: use
@@ -185,6 +211,8 @@ git log origin/main --oneline -S'<symbol-or-literal>'   # when the fix landed
 | Sweep tool with leftover prefix variables | Ran a sibling read-only sweep tool in the same operator shell after an unrelated probe left several reserved-prefix variables set | The tool refused outright: "takes no environment configuration", naming every leftover variable | Before each strict read-only tool in this family, unset every reserved-prefix variable, not only the one the current probe cares about |
 | Context file path instead of its name | Passed the deployment-context YAML file path to a sibling tool's `--deployment-context` flag | The tool rejected it: "is not a registered deployment context" | Some tools in the family take the registered context name, not a path to its file; check the flag's own help before reusing a path from another tool |
 | Reading 408 as a gateway outage | Classified pool request timeouts as a gateway defect in an early matrix draft | `comet status` showed the gateway up with zero live replicas in that pool; the 408 was designed tempfail semantics | Check gateway liveness and per-pool live counts before classifying any timeout |
+| Assumed the release install applied a generated-config fix | Checked only that the deployed tree contained the merged producer fix and reported the route fixed | The live configuration artifact was issued before the fix and had no per-slot port mapping; both slots fell back to the same port and the standby had no route | Compare the live artifact generation and schema with the producer before you claim the fix is live; reissue the artifact through the account that owns it, restart consumers, and verify each slot |
+| Tried to repair a stale artifact from the admin account | Requested the change without checking artifact ownership; the artifact tree was owned by the service account and not writable by the administrator account | A code patch does not rewrite an existing artifact, and a permission-denied write cannot repair it | Use the documented producer command as the owning account; if the artifact predates the fix, issue a new generation and restart consumers |
 
 ## Results & Parameters
 

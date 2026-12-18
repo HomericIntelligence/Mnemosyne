@@ -81,3 +81,21 @@ artifacts are the issues, comments, and this corpus entry.
 - No API key material, credentials, or per-user paths.
 - Issue references use the public tracker, consistent with corpus precedent.
 - The release SHA identifies public source in the public repository.
+
+## Stale live configuration artifact (2026-12-18)
+
+- A live deployment ran a release tree that already contained the merged fix
+  for distinct operator slot ports in the TLS bundle.
+- The live TLS bundle generation had been issued before that fix and held only
+  the default port without a per-slot mapping. Both slots used the default
+  port; the standby slot had a stale endpoint and no remote listener.
+- The deployed producer code returned two distinct ports for a new issuance.
+  The owning service account reissued the bundle, kept the existing CA, and
+  wrote a new generation with one port per slot.
+- Restarting both slots published distinct ports on both endpoints. Independent
+  TLSv1.3 verification from another host passed on both ports, and one
+  non-owner administrator status command exited 0.
+- The administrator account could not write the service-owned artifact tree
+  and could not enter the service job. The repair boundary was the owning
+  account; no code change was needed because the fix already applied to new
+  issuances.
