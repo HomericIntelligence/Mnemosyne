@@ -253,7 +253,8 @@ def test_agent_contract_direct_caller_inventory_is_complete() -> None:
 def test_release_writer_depends_on_the_agent_contract() -> None:
     jobs = _load_workflow(RELEASE_WORKFLOW)["jobs"]
 
-    assert jobs["release"]["needs"] == ["agent-contract"]
+    for job_id in ("package-linux-x86", "release-linux-x86"):
+        assert jobs[job_id]["needs"] == ["agent-contract"]
 
 
 def test_unit_tests_run_only_the_fast_tier() -> None:
@@ -304,10 +305,19 @@ def test_workflows_keep_existing_least_privilege_permissions() -> None:
     required_workflow = _load_workflow(REQUIRED_WORKFLOW)
     validate_workflow = _load_workflow(VALIDATE_WORKFLOW)
     release_workflow = _load_workflow(RELEASE_WORKFLOW)
+    release_jobs = release_workflow["jobs"]
 
     assert required_workflow["permissions"] == {"contents": "read"}
     assert validate_workflow["permissions"] == {"contents": "read"}
-    assert release_workflow["permissions"] == {"contents": "write"}
+    assert release_workflow["permissions"] == {"contents": "read"}
+    assert release_jobs["package-linux-x86"]["with"]["publish"] is False
+    assert release_jobs["release-linux-x86"]["with"]["publish"] is True
+    assert release_jobs["release-linux-x86"]["permissions"] == {
+        "contents": "write",
+        "packages": "write",
+        "id-token": "write",
+        "attestations": "write",
+    }
 
 
 def test_required_secrets_scan_still_blocks_detected_secrets() -> None:
@@ -321,9 +331,21 @@ def test_required_secrets_scan_still_blocks_detected_secrets() -> None:
 
 
 def test_release_publisher_remains_tag_only() -> None:
-    on_block = _on_block(_load_workflow(RELEASE_WORKFLOW))
+    workflow = _load_workflow(RELEASE_WORKFLOW)
+    on_block = _on_block(workflow)
+    jobs = workflow["jobs"]
 
-    assert on_block == {"push": {"tags": ["v*"]}}
+    assert on_block["push"]["tags"] == ["v*"]
+    assert jobs["release-linux-x86"]["if"] == "github.ref_type == 'tag'"
+    assert jobs["release-linux-x86"]["with"]["publish"] is True
+    assert jobs["package-linux-x86"]["if"] == "github.ref_type != 'tag'"
+    assert jobs["package-linux-x86"]["with"]["publish"] is False
+    publishers = [
+        job
+        for job in jobs.values()
+        if isinstance(job, dict) and job.get("with", {}).get("publish") is True
+    ]
+    assert publishers == [jobs["release-linux-x86"]]
 
 
 def test_pytest_is_absent_from_precommit_and_pr_ci_uses_fast_selection() -> None:

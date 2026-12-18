@@ -23,7 +23,7 @@ jobs:
 
   package-linux-x86:
     name: package-linux-x86
-    needs: agent-contract
+    needs: [agent-contract]
     if: github.ref_type != 'tag'
     permissions:
       contents: write
@@ -38,7 +38,7 @@ jobs:
 
   release-linux-x86:
     name: release-linux-x86
-    needs: agent-contract
+    needs: [agent-contract]
     if: github.ref_type == 'tag'
     permissions:
       contents: write
