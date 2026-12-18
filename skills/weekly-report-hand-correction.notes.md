@@ -17,3 +17,8 @@ produced the weekly report published on 2026-12-04.
   with the same pinned window, then pasted into the report via the emit helper.
 - Figure exclusion was recorded in the report and in the report's companion
   exclusion file, and the referenced-figure set equaled the assets on disk.
+- A follow-on report used a publication timezone with an eight-hour offset.
+  A UTC-midnight window for the report date ended before that day's release
+  and traffic in the publication timezone. The corrected window started at
+  local midnight and ended at collection time, and every rate, table, figure,
+  and sentence was recomputed. The release date uses past tense.
