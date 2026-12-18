@@ -13,6 +13,7 @@ Supporting cases for
 | PR creation permission boundary | [Immutable source](https://github.com/HomericIntelligence/Mnemosyne/blob/af4676cc2c54565a41c1e196ad964cf8ccc51e5b/skills/gha-workflow-authoring-pitfalls.md) | mixed | Repository inspection was verified; organization toggle or alternate credential required external authority |
 | Pull-request event fan-out | [Immutable source](https://github.com/HomericIntelligence/Mnemosyne/blob/af4676cc2c54565a41c1e196ad964cf8ccc51e5b/skills/gha-workflow-authoring-pitfalls.md) | verified-local | Split convergence events from expensive workflow-wide CI triggers |
 | Dual-trigger reusable workflow | [Immutable source](https://github.com/HomericIntelligence/Mnemosyne/blob/af4676cc2c54565a41c1e196ad964cf8ccc51e5b/skills/gha-workflow-authoring-pitfalls.md) | verified-local | Required typed identifier and one normalized validated job |
+| Secret-like job output skipped | Live GitHub Actions run | verified-ci | Producer passed; output omitted as secret-bearing; dependent matrix job skipped |
 
 ## Evidence Detail
 
@@ -24,8 +25,15 @@ The PR-creation case crosses an organization-admin boundary. Detection and repos
 were observed, but enabling an organization capability or provisioning an App/token is not implied by
 the local verification status.
 
+Secret-like matrix payload: a preflight job emitted serialized component commands through
+`$GITHUB_OUTPUT`. One command contained a token-like environment assignment. GitHub logged that it
+would skip the output because it may contain a secret. The producer job still succeeded, the output
+was absent, and the `needs`-based matrix build job was skipped. Moving the command to a repository
+script and keeping only the script reference in the output restored the matrix.
+
 ## Provenance
 
 - Superseded main SHA-256: `32a43f3090e15d0f0040ba159caeb79e0842dd5e2ab168e18900b2a31e8b5698`
 - Issue #3335 base: `af4676cc2c54565a41c1e196ad964cf8ccc51e5b`
 - Old/new version: `1.4.0` → `2.0.0`
+- Job-output masking case added in `2.1.0` from live CI evidence
