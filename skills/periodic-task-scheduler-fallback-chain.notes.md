@@ -85,3 +85,30 @@ The chain remains the right shape for cadence-based one-shot runs: it
 occupies no allocation between intervals. The driver job is the right shape
 only when reaction latency inside the interval matters and the site grants
 an unlimited-walltime CPU-only job on a low-impact partition.
+
+## Evidence: cancelled successor and locked catch-up (2026-12-18)
+
+The hourly maintenance export chain from the first evidence set stopped
+without an error. Its last job completed, wrote its success line and
+heartbeat, and queued the successor for the next interval. That successor
+stayed pending while the site drained for a scheduled cutover and was
+cancelled with the rest of the queue. Nothing ran after that.
+
+- Discovery: the named job was absent from the queue; scheduler accounting
+  showed the pending successor in a cancelled state on the day of the
+  shutdown. The last completed job and the heartbeat still read as a normal
+  final interval.
+- Recovery: one submission of the wrapper as the new anchor. The anchor
+  stayed pending behind a shared group node limit while the post-outage
+  queue cleared.
+- Catch-up: one synchronous run on an interactive host under the wrapper's
+  own lock path, so a starting anchor could not race it. Its output was
+  appended to the same log and the same heartbeat was written on success.
+  It processed the multi-week gap in one run (thousands of items; hundreds
+  of overwrite-guard blocks that kept existing files).
+- Cadence resume: when the anchor first ran it queued its own successor
+  before doing the work, and the catch-up had already made the work a no-op.
+
+Lesson: an hour-scale chain's health is a pending successor, not its log
+tail. A whole-queue cancellation removes the only link that could restore it;
+the resubmit plus a locked catch-up closes the gap without duplicate writers.
