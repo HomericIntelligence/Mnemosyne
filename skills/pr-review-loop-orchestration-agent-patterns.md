@@ -1,9 +1,9 @@
 ---
 name: pr-review-loop-orchestration-agent-patterns
-description: "Use when implementing or debugging an agent-driven PR review/fix loop: progress must be commit-gated, GO convergence bounded, inline comments diff-valid, review evidence fully paginated, branch/head identity live-bound, non-blocking threads correctly dispositioned, and merge conditional on the reviewed head."
+description: "Use when implementing or debugging an agent-driven PR review/fix loop: progress must be commit-gated, GO convergence bounded, inline comments diff-valid, review evidence fully paginated, branch/head identity live-bound, pre-existing threads disposed before a fresh panel, non-blocking threads correctly dispositioned, and merge conditional on the reviewed head."
 category: ci-cd
 date: 2026-08-08
-version: "2.2.0"
+version: "2.3.0"
 license: BSD-3-Clause
 verification: verified-ci
 user-invocable: false
@@ -43,6 +43,7 @@ The full superseded source is in
 - Non-blocking/out-of-scope comments are incorrectly edited or marked addressed.
 - Review evidence can span multiple pages or nested comment connections.
 - The reviewed head changes, becomes behind/conflicting, or is merged from a queue.
+- A fresh review launch ends in seconds without agent jobs and routes to remediation because the pull request already has an unresolved review thread.
 
 ## Verified Workflow
 
@@ -65,6 +66,24 @@ gh pr view <pr> --json \
 If the current branch already belongs to a MERGED PR, it is a spent identity. Follow-up work uses a
 fresh branch and PR. Duplicate plan publishers should lose an ownership/admission race as a benign
 terminal outcome, not poison an already completed run.
+
+### 1a. Dispose of pre-existing threads before a fresh review panel
+
+When an automated review stage adopts a pull request that already has an unresolved review thread,
+the stage can route directly to implementation remediation before it starts the reviewer panel. In
+that path it emits a failure disposition in seconds with zero agent jobs and no new verdict. The
+pre-existing thread owns the gate; the head, checks, and reviewer model are not the cause.
+
+1. Read the complete open-thread snapshot before a fresh review launch. If a launch ends quickly
+   with a remediation disposition and zero reviewer jobs, check the open-thread count first.
+2. Reply to each pre-existing thread with its evidence-based disposition, then resolve it. A bot
+   finding on a changed line still counts as a pre-existing thread; do not assume a new panel round
+   supersedes it.
+3. For a false-positive bot finding, resolve the thread with the canonical evidence instead of
+   changing correct code to satisfy the analyzer. Keep the fix evidence separate from the false
+   positive.
+4. Relaunch the review after the unresolved-thread count is zero. An unchanged head can proceed to
+   the panel after thread disposition; a new fix commit changes the head and needs a fresh review.
 
 ### 2. Assign capabilities and ownership explicitly
 
@@ -198,6 +217,7 @@ squash OID, and complete thread disposition snapshot.
 | First-page thread audit | First-page thread audit | Misses blocking nested/page-two evidence | Paginate both connection levels |
 | Resolve every comment by editing | Resolve every comment by editing | Violates scope and follow-up semantics | Record explicit no-edit dispositions |
 | Merge after head drift | Merge after head drift | GO no longer covers the code | Rebind and re-review exact head |
+| Start a fresh panel over an unresolved bot thread | The launch ended in seconds with a remediation disposition and zero agent jobs; no reviewer ran | The open thread short-circuited the stage before panel start; a new panel does not clear existing threads | Resolve or reply to pre-existing threads first; check open threads when a launch produces zero reviewer jobs |
 
 ## Results & Parameters
 
@@ -226,3 +246,6 @@ thread bodies, expected commands/tests, commit requirements, and the iteration b
 - Verified-ci orchestration, thread, GraphQL, branch-point, and head-rebind behavior through
   2026-08-08.
 - Compacted for issue #3335 without promoting any evidence classification.
+- PR automation host: 2026-12-18 pre-existing-thread short-circuit: a bot thread on a changed line
+  made a review launch exit before panel start with zero agent jobs; after a fix and thread
+  resolution, the next launch ran the panel and returned a verdict. Verified-local.
