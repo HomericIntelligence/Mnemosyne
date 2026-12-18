@@ -399,3 +399,22 @@ scratch artifacts (per-model response records, dispatch log, report) confirmed e
 claim before the close.
 
 This file is a companion and is not part of normal retrieval.
+
+## v3.21.0 — conversation draft versus published plan comment
+
+Source evidence: an implementation handoff for a defect issue in a multi-session
+repository. A planning session drafted a plan in conversation. The user then said to
+implement that plan. During the handoff, another actor published a different reviewed
+plan comment on the issue and applied the plan-verdict label. The implementation session
+did not re-read the issue comments or label before changing code. Its first PR followed
+the conversation draft, which chose the opposite retirement behavior from the published
+plan, and the implementation review returned NO-GO. The follow-up commit and tests
+realigned to the published plan; a fresh review returned GO and the PR merged.
+
+Rule applied: fetch the issue's current plan comment and verdict label at implementation
+handoff and again before PR publication when another actor can publish concurrently.
+Compare the decisions with the handoff text. A conversation draft is not the issued plan;
+the published plan comment controls when the two differ.
+
+Limit: read-only knowledge capture from the session record and pull-request history. No
+private identifiers are retained in this entry.
