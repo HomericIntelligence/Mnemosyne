@@ -120,3 +120,36 @@ content gap was reported.
 Limit: one store tree was not readable by the agent identity (permission
 denied), so no delete decision used an unverified comparison. A duplicate
 verification needs read access to both copies.
+
+## Service-private configuration reference missed by a readable scan
+
+A shared artifact store on a large shared filesystem held serving images and
+model trees. A cleanup moved three image files that a scan declared
+unreferenced into a second store root, and deleted one verified duplicate.
+
+The scan searched the repository configuration, the deployed configuration
+files, the public projection, and operational scripts for each artifact name.
+It found no reference to one moved image.
+
+After the move, the owner re-created that image name in the source store as a
+symbolic link to a kept, byte-identical image. The live consumer was a serving
+component whose configuration record was readable only by the service account
+in a private deployment state directory. That record was not part of any scan
+surface. Restart and rollback of the serving component need the name at the
+old path.
+
+The next cleanup run stopped on the re-created name because the file existed
+in both stores and the script treated that state as a conflict. This stop was
+the correct safety behavior. The owner confirmed that production needs the
+name and that it must not move. The script changed to report the link target,
+warn when the name is missing, and leave the name out of every move and
+reference-scan check.
+
+The moved file stayed in the destination store as a redundant copy. The
+owner kept the re-created link as the compatibility name.
+
+Limit: a scan of readable trees cannot prove that a name is unused when the
+consumer reads a service-private record. Ask the owner or an authorized
+service-account check before a move when the consumer surface includes
+private records. An owner statement or a re-created reference is
+authoritative.
