@@ -41,7 +41,33 @@ The original object-serialization root cause (the echoed `PSPath`/`PSDrive`
 properties) still remains unproven. The main skill records the observed failure
 mode and the verified fix, not a root cause. If the assertion fires on a
 known-good payload, inspect the exact serialized text around the body key, then
-check how the pattern reached the shell.
+check how the pattern reached the shell. A second session reproduced an
+object-echo 422 with a `value` key despite an explicit UTF-8 read and a
+byte-array body (see the next section). The root cause remains unproven.
+
+## Second-session reproduction
+
+A second session performed the same class of work: REST pull-request creation
+from Windows PowerShell 5.1 with no GitHub CLI installed.
+
+Failure ladder observed, in order:
+
+- HTTP 400 `Problems parsing JSON` when the `ConvertTo-Json` output was sent as
+  a `-Body` string. The shell encoded the string with its default encoding, and
+  non-ASCII bytes broke the JSON syntax.
+- HTTP 422 after `Get-Content -Raw -Encoding UTF8`, `ConvertTo-Json`, and a
+  `UTF8.GetBytes` body with `charset=utf-8`. The error echoed the body as an
+  object with a `value` key, and non-ASCII characters corrupted. This is the
+  second occurrence of the object-serialization failure recorded above.
+
+Resolution: build the payload outside PowerShell. `json.dump` in Python 3 with
+`ensure_ascii=False`, writing to a file opened with `encoding='utf-8'` (UTF-8,
+no BOM), then `Invoke-RestMethod -InFile` with `charset=utf-8`. The pull
+request was created, and the live body matched the source file exactly on
+readback: 1800 bytes, 4 em dashes, 1 section sign, 2 ellipses.
+
+Token handling repeated the verified pattern: `git credential fill`, keep the
+`password=` line, never print the token.
 
 ## Environment notes
 
@@ -50,5 +76,8 @@ check how the pattern reached the shell.
 - `git credential fill` requires a trailing blank line to end the request and
   prints `key=value` lines, including a `password=` line.
 - Passing a byte array to `-Body` avoids the shell re-encoding a string body.
+- Python 3 on the PATH builds the payload file. `json.dump` to a file opened
+  with `encoding='utf-8'` writes UTF-8 without a BOM.
+- `Invoke-RestMethod -InFile` transmits the file bytes without re-encoding.
 - Repository CI forbids silent-failure workarounds in shell, YAML, and justfile
   files, so runnable examples belong in skill Markdown, not in scripts.
