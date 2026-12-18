@@ -71,3 +71,28 @@ Lesson extracted at the end of a floor-policy change on 2026-11-10. The change
 merged with full CI. The source repositories, model names, issue numbers, and
 fleet counts are withheld; the decision rules and the failure modes are the
 durable content.
+
+## Amendment 2026-12-17: Selected engine variant and incidental test fixtures
+
+A follow-up zero-floor change hit two gaps that the original entry did not
+cover.
+
+- **Selected engine variant.** The model recipe declared a base engine and one
+  variant. The variant carried its own top-level floor and complete per-cluster
+  overrides. An unbounded deployment selected the variant through
+  a cluster pin. The variant cluster recipe replaced the base cluster recipe,
+  so editing the base cluster floor and the deployment policy to zero left the
+  resolved runtime floor above zero. The change set the variant floor to zero
+  and verified every resolved engine view.
+- **Incidental test fixtures.** Three unrelated capacity-warning tests in two
+  modules named the demoted model. They did not assert the production floor;
+  they used the model's positive recipe floor to make a capacity warning fire.
+  When the floor became zero, the warning disappeared and the tests failed. The
+  tests were changed to use a different model with a positive recipe floor or a
+  bounded test policy that declared the floor. The protected-floor list test and
+  comments also changed.
+
+Validation for the amendment: focused tests passed after the fixture updates
+(the exact command and count are withheld because they identify the source
+repository); the full CI run passed on the final head, including lint,
+typecheck, documentation generation, capacity checks, and all test shards.
