@@ -4,7 +4,7 @@ license: BSD-3-Clause
 description: "Diagnose Comet ordinary-user credential lifecycle failures end to end with read-only checks. Use when: (1) `comet request-key` hangs or ends with `Credential request state: pending.`, (2) a saved credential gets HTTP 401 after the propagation window, (3) `request-key` ends with `PermissionError: credential lifecycle intent does not match saved credential`, (4) unauthenticated reads work for an account but every authenticated call fails, (5) an operator asks which subsystem owns a user-reported key problem, (6) a rotate request ends with `Credential request state: conflict.` and the saved key is unchanged, (7) child processes get HTTP 401 after a restart while older long-lived processes still work, (8) the intent-mismatch error appears after the account changed login node, (9) a register request leaves the queue and an empty result slot remains with no result and no error, or (10) a test plan wants to swap a field of a saved credential profile that several deployments share, or such a swap already broke another deployment's authentication, (11) a saved key reports `not_accepted` from the key-state route, (12) an acknowledged new key still gets 401 while the gateway serves an old key snapshot, (13) a lifecycle service starts but a dispatched admin operation reports that the database credential is absent, or (14) key publication fails on a shared filesystem that rejects `renameat2` with EINVAL."
 category: debugging
 date: 2026-10-22
-version: "1.4.0"
+version: "1.5.0"
 user-invocable: false
 verification: verified-local
 tags: [comet, credentials, request-key, api-key, rendezvous, gateway, "401", hang-diagnosis, proc-sampling, privacy-masking, shared-credential-profile, per-deployment-credentials, home-isolation]
@@ -71,9 +71,10 @@ Match the observed signature to the broken link, then check the named evidence:
 | Fast exit 1 with the intent-mismatch error, and the stored journal digest and inode equal the current file | Link 1, durable record binds a device number that changed with the node | Compare the journal fields with current `stat` and digest. Only the device number differs: node change, not a file edit. See the cross-host identity entry for the fix and for the missing abandon verb. |
 | Rotate ends with `conflict`; the saved key gets 401; an older key still gets 200 | Link 2, the server holds an active key that was never acknowledged through the lifecycle | A rotate needs an acknowledged prior key, so it can never succeed. Use the supported recovery below. Do not retry. |
 | New child processes get 401 while long-lived ones work | Spawn-time key resolution | See the spawn-time branch below. |
-| Key-state reports `not_accepted` and the key authority is available | Link 3, admission, not revocation or sync lag | The saved key was never admitted; check whether the holder has any accepted key before choosing a recovery path |
+| Key-state reports `not_accepted` and the key authority is available | Link 3, admission, not revocation or sync lag | The saved key was never admitted; check holder scope. A setup message can lag the client; if the lifecycle service is healthy, rotate the holder key with `--rotate` |
 | A new key is acknowledged but the gateway still 401s and its snapshot age grows | Link 3, gateway snapshot refresh | Read the key-sync owner-lease refusal and the path-policy drift line for the shared public root |
 | A lifecycle service starts, but a dispatched admin operation says the database credential is absent | Service spawn environment | A launcher that strips the credential from its environment can still pass startup validation that reads an owner-only file; restart the service with the credential exported |
+| After a release, a credential that worked gets 401 on every model while pool status shows all pools serving | Stale or unpropagated client credential, not an outage | Do not read "all pools serving plus every request 401" as an outage. Check key age against the propagation window (new keys take minutes). Prove serving with pool status plus one chat that uses a fresh key. |
 | Mount-stall-looking hang (no output, long elapsed) | None of the above yet | Time `stat` on the rendezvous dirs and the client shim; ~0 s excludes a mount stall |
 
 ### Suggested Approach
@@ -87,8 +88,9 @@ next decision.
 2. Establish the credential-store state without reading secret values. Run
    `stat ~/.config/comet/credentials` and record existence, mode (expect 0600),
    and mtime. A recent mtime means a delivery completed recently. If the JSON
-   structure matters, mask with a single-level jq filter and never print key
-   values; see the notes for the filter and for the recursive-mask failure.
+   structure matters, report only known metadata fields or mask nested
+   deployment profiles recursively; never print key values. A single-level mask
+   can leave nested values visible; see the notes for a safe example.
 3. Run `comet whoami` once, under a timeout. Interpret the result:
    - `200` with the expected user: the lifecycle is healthy. Stop.
    - `401` with a file older than ~60 s: link 3 (admission) failed.
@@ -180,10 +182,12 @@ Use the product's own recovery path first. Read the client's recovery message an
 
 These branches apply after the broken link is classified. They decide which repair to attempt.
 
-- **`not_accepted` is an admission state, not a revocation.** A key-state route that reports `not_accepted` while the key authority is available means the presented key is absent from the accepted set. It is distinct from `active`, `revoked`, `expired`, and authority-unavailable answers. Re-importing the same key cannot repair it.
+- **`not_accepted` is an admission state, not a revocation.** A key-state route that reports `not_accepted` while the key authority is available means the presented key is absent from the accepted set. It is distinct from `active`, `revoked`, `expired`, and authority-unavailable answers. Re-importing the same key cannot repair it. A setup diagnostic can still direct administrator issuance and login; it can lag the client, and login cannot repair admission. If the lifecycle service is healthy, holder rotation with `--rotate` treats an unknown prior key as advisory and activates a fresh key; verify `active` and `whoami` 200.
 - **Check holder scope before administrator reconciliation.** Reconciliation targets holders that have no accepted key. When the holder already has other accepted keys, a reconcile dry run reports the holder as working and issues nothing. Use the holder's own rotation path after the lifecycle service can fulfil requests. Do not repeat the reconcile with different filters.
+- **Dead saved key and no working administrator path: register a first key by the self-service route.** Use this only when read-only evidence shows the saved key is unusable: key-state says `not_accepted`, the saved key's grace as a superseded key has ended, and the holder has newer keys that the saved store does not contain. Out-of-band rotations by another process cause this state. Rotate needs a valid saved key, login re-imports the same key, and an administrator credential that the authority also refuses cannot issue a replacement. A bare `request-key` registers a first key when no key is saved. So copy the saved store to a private backup, move the dead file aside, and run the bare request under a bounded wait. Check for `active` and for `whoami` 200. The new file holds only the requested deployment, so merge the other deployments' entries back from the backup. Keep the backup private until the holder confirms, then delete it. Other holders of the old key must load the new one. Use the administrator recovery above when it works, and get the holder's approval first.
 - **Restore the service environment before retrying a dispatched operation.** A service that starts through a wrapper which strips the owner-only database credential from its process environment can pass startup checks that read the credential file directly, yet refuse an admin operation dispatched into that process. Restart the service with the credential exported in its environment. Retrying the operation without that restart produces the same refusal.
 - **A stale serving snapshot can be a path-policy denial.** When the authority publishes a fresh snapshot but the gateway still serves an old one, read the owner-lease refusal and the path drift line before you restart the gateway. A shared public root whose mode differs from its registered policy denies the lease; restore the registered mode. The gateway then accepts the published snapshot and key admissions recover without a gateway restart.
+- **Rotate a client key only with the owner's approval.** A key can be shared by several agents, scripts or users, and a rotation replaces it for all of them. Name the action when you ask. After a rotation, tell every holder to load the new key.
 - **Shared filesystems may reject `renameat2(RENAME_NOREPLACE)` with EINVAL.** Key publication then fails at the no-replace rename even with a healthy service. Use a client that implements the documented fallback: observe the destination with a directory descriptor and perform a relative rename. An older installed client can make a healthy lifecycle look broken.
 
 ### Degraded Conditions
@@ -204,7 +208,7 @@ These branches apply after the broken link is classified. They decide which repa
 | Wait longer, retry `request-key` after `pending` | Repeated bounded `request-key` runs on an account whose fulfillment was disabled | Every run republished and re-polled, then printed `pending` with exit 0; no error, no progress | Classify from the exit code plus terminal state string, not from retry behavior; exit 0 hides the failure from scripts |
 | Re-run `comet login` to repair a persistent 401 | Re-imported the saved credential against a gateway that never admitted it | The admission link had failed upstream, so the identical key stayed rejected; the "allow time for key propagation" message stayed true forever | Check key age against the propagation window first; a 401 beyond the window is an admission-side defect, not an import problem |
 | Attach `strace` / `py-spy` to the hanging process | `strace -p` as the same uid, then `py-spy` dump | Kernel `yama/ptrace_scope=1` refused the non-child attach; `py-spy` was not installed | Sample `/proc/<pid>/wchan` and `/proc/<pid>/fd` instead; `nanosleep` with no external fds proves a local poll loop |
-| Recursive masked `jq` dump of the credentials file | `jq` with a recursive `def mask` over every nested value | The filter ended with `error: cannot allocate memory`, no output | Use a single-level mask over top-level entries; it covers the store schema and never prints values |
+| Recursive masked `jq` dump of the credentials file | `jq` with a recursive `def mask` over every nested value | The filter ended with `error: cannot allocate memory`, no output | Use a bounded recursive mask or a field allowlist; a single-level mask leaves nested per-deployment key values visible |
 | Read the raw traceback as a transient or a user error | Retried `request-key` after `PermissionError: credential lifecycle intent does not match saved credential` | The prepare branch reads durable state (lifecycle record vs saved credential), so every retry raised the same exception at the same frame | A prepare-time `PermissionError` is a durable dead end; check `whoami` with the existing credential to separate "dead end, key still valid" from "no working key" |
 | Restart the work loops with a fresh environment | Relaunched loops so children would pick up the new key from the environment. | Children get an allowlisted environment without the key variable and read the store at spawn, so they read the same rejected key. | Check where a child resolves its key before you restart anything. |
 | Rerun the onboarding script after a conflict | Ran the script again, expecting the rotate to pass. | The server holds an active unacknowledged key, so every rotate returns `conflict`. Each run only adds a backup file. | A conflict is a state problem on the server. Use the administrator recovery. |
@@ -235,7 +239,7 @@ sampling:
   hang_proof: "/proc/<pid>/wchan and ls -l /proc/<pid>/fd, ~25 s after start"
   mount_stall_exclusion: "time stat on rendezvous dirs and client shim; expect ~0 s"
 masking:
-  credential_values: "single-level jq mask; never print api key material"
+  credential_values: "field allowlist or recursive mask over nested deployment profiles; never print key material"
 ```
 
 ### Expected Output

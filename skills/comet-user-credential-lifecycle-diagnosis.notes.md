@@ -92,7 +92,7 @@ file to a writable temp dir. No secret value leaves the machine.
    `comet endpoint`, `comet status` — each under `timeout`, with
    `[exit=N elapsed=Ts]` trailers.
 4. Credential-store state, masked: `stat` of `~/.config/comet/credentials`;
-   single-level jq mask for structure; `comet whoami` under timeout.
+   field allowlist for structure; `comet whoami` under timeout.
 5. Rendezvous state: `stat`/`getfacl` of the credentials parents; listing
    attempts with the expected errno annotated; latest parent mtimes under
    `results`/`deliveries`.
@@ -108,11 +108,14 @@ file to a writable temp dir. No secret value leaves the machine.
 Masking rules:
 
 - Print `COMET_API_KEY=<set-masked>` only; never the value.
-- Mask credential values with a single-level filter, for example
-  `jq 'with_entries(.value |= (if type=="object" then with_entries(if (.key|test("key|token|secret";"i")) then .value="<masked>" else . end) else . end))'`.
-  A recursive `def mask` variant ended with `error: cannot allocate memory`
-  in the verified session; the single-level form is sufficient for the store
-  schema.
+- Report only an allowlist of known non-secret metadata fields, for example
+  each deployment profile's field names and credential class; never print
+  values under `api_key` or another credential field. Schema 2 nests one
+  profile under `deployments.<deployment-id>`, so the earlier single-level
+  `jq` filter left nested `api_key` values visible on a synthetic fixture. A
+  recursive `def mask` variant ended with `error: cannot allocate memory` in
+  the verified session; use a recursive mask only after it passes a synthetic
+  nested fixture, or use a bounded field allowlist.
 - Never include key identifiers in reports or issues; describe vintages
   ("older key", "freshly delivered key") instead.
 
@@ -236,3 +239,28 @@ Verification limits: these observations come from one live recovery. They do
 not prove that every path-mode drift denies an owner lease, or that every
 shared filesystem rejects a no-replace rename. Read the named log lines before
 you act on either branch.
+
+## Addendum (2026-12-17): setup message lagged self-service rotation
+
+Evidence for the v1.5.0 recovery and masking corrections. No account, host,
+cluster, deployment, path, or key identifier is recorded.
+
+- A setup script stopped after the gateway answered HTTP 401 for a saved key
+  that was about 30 days old. The key-state route answered `not_accepted`,
+  public read commands succeeded, and the key authority and lifecycle service
+  were healthy.
+- The setup error directed the holder to ask an administrator for a key and
+  run the login command. Login would re-import the same rejected key. With
+  the holder's approval, rotation (`request-key --rotate --wait 420`)
+  completed the register, acknowledge, and reconcile stages, reported the new
+  key active, and returned a successful identity check. The setup script then
+  completed and wrote its client plugin. No store edit or administrator
+  issuance was needed.
+- During read-only store inspection, a custom metadata walker passed through
+  nested deployment profiles and printed credential values. The canonical
+  store nests profiles under `deployments`; the documented single-level mask
+  also leaves nested values visible on a synthetic fixture. Use a field
+  allowlist or a recursive mask verified on nested data.
+- Verification limit: these observations come from one live deployment. The
+  administrator reconciliation and rotate-conflict branches were not
+  exercised.
