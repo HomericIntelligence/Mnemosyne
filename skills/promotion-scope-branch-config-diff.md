@@ -3,7 +3,7 @@ name: promotion-scope-branch-config-diff
 description: "Gate source-to-deployed promotion scope on a branch-to-branch diff of release-embedded configuration. Use when: (1) scoping a release or promotion from an issue tracker, (2) deployed-environment behavior is declared in repository configuration such as contexts, rosters, schedules, or policies, (3) a bootstrap or minimization change on the source branch can have removed deployed content without a tracking issue."
 category: ci-cd
 date: 2026-10-22
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 tags: [promotion, release-scope, branch-diff, configuration-completeness, issue-tracker, untracked-removal, regression]
 ---
@@ -30,6 +30,9 @@ tags: [promotion, release-scope, branch-diff, configuration-completeness, issue-
   primary purpose.
 - Any claim of the form "nothing but the tracked issues stands between source
   and production".
+- A promotion that goes live by an in-place swap of a running service, where
+  a changed policy value acts on live client traffic as soon as the new
+  generation serves.
 
 Do not use this skill to revalidate the configuration of a single branch, or to
 review the mechanics of one pull request. For diff-endpoint selection during a
@@ -62,6 +65,10 @@ git log -S'<deployed-marker>' --oneline origin/<source-branch> -- <path>
    deletes from production. An ahead/behind commit count does not answer this
    question: the source branch can contain every deployed commit and still
    declare less content.
+   Read the added lines too. A policy key that moves from an observe or issue
+   mode to an enforce mode is a gain that rejects requests at the swap. List
+   each such flip with the client behavior that it changes, and decide before
+   the swap whether it is wanted. Check old clients against the new mode.
 3. Correlate each removal with the tracker. A removal is untracked when no open
    issue documents it and no commit message records it as intentional. Keyword
    search over issues ("removed", "restore", the entry name) proves the
@@ -86,6 +93,7 @@ record the weaker binding.
 | --------- | ---------------- | --------------- | ---------------- |
 | Accept the open-issue list as the complete promotion scope | Scoped a promotion from several hundred open issues filtered by acceptance requirements | A prior change had removed four deployed roster entries plus their routing, accounting, and capacity policy from the source branch; no issue tracked the removal | The tracker tracks tickets, not bytes. Completeness of a promotion scope comes from a content diff between what runs and what will run |
 | Keyword search over issues for the missing entries | Searched issue bodies for "removed"/"restore" plus entry names | No issue existed; keyword absence cannot prove zero untracked change | Diff first, then search. The diff output is the exact search key set and the filing evidence |
+| Swap first, read the policy diff after | Promoted a release whose context moved a routing policy from issue mode to enforce mode | Raw client requests got a precondition-failed status on every covered model as soon as the new generation served | Diff the added policy values before the swap. If a flip is not wanted, patch the installed context and restart through the controller handoff, then fix the source branch |
 
 ## Results & Parameters
 
