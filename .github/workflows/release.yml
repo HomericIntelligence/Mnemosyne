@@ -30,9 +30,9 @@ jobs:
       packages: write
       id-token: write
       attestations: write
-    uses: HomericIntelligence/Proteus/.github/workflows/linux-x86-release.yml@b43810d115ceee97f1f48d5a0e09ea66f2d35f59
+    uses: HomericIntelligence/Proteus/.github/workflows/linux-x86-release.yml@93be140aabf43125aadd76dcf2d1433fa560db98
     with:
-      tooling_ref: b43810d115ceee97f1f48d5a0e09ea66f2d35f59
+      tooling_ref: 93be140aabf43125aadd76dcf2d1433fa560db98
       config_path: .release/linux-x86.json
       publish: false
 
@@ -45,9 +45,9 @@ jobs:
       packages: write
       id-token: write
       attestations: write
-    uses: HomericIntelligence/Proteus/.github/workflows/linux-x86-release.yml@b43810d115ceee97f1f48d5a0e09ea66f2d35f59
+    uses: HomericIntelligence/Proteus/.github/workflows/linux-x86-release.yml@93be140aabf43125aadd76dcf2d1433fa560db98
     with:
-      tooling_ref: b43810d115ceee97f1f48d5a0e09ea66f2d35f59
+      tooling_ref: 93be140aabf43125aadd76dcf2d1433fa560db98
       config_path: .release/linux-x86.json
       publish: true
       tag: ${{ github.ref_name }}
