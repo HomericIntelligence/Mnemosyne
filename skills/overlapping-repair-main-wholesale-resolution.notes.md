@@ -76,3 +76,32 @@ style and wrapping between generation and commit.
 - Privacy review: repository, pull-request, issue, and commit identifiers are
   omitted; mechanism descriptions and counts are kept because they carry the
   decision value.
+
+## Case 4 — detector-defined residual after sibling slice merges
+
+Source context: a detector-driven remediation issue was split into several
+sibling pull requests. Those slices merged while an earlier branch still held
+the full remediation for the same issue. The branch conflicted against the
+target in most files. A fresh detector run at the target head showed a small
+residual set in several files, including one file that a merged slice named as
+repaired and files that no slice changed.
+
+Decision branches added:
+
+1. **Rerun the detector at the target head.** The old issue list and old line
+   numbers are stale after sibling slices merge. Use the current file, rule,
+   and line output as the residual scope.
+2. **Take target versions wholesale for cleared files.** Do not replay the
+   branch's older full-file repair into a file that the detector now reports
+   clean; keep the target's newer mechanism and drop the stale hunks.
+3. **Start residual work from the target file.** For a file that the target
+   changed and the detector still reports, use the target version and apply
+   only the current finding fixes. Replacing it with the branch's older file
+   loses the target's new structure.
+4. **Verify by detector and behavior tests.** Completion is zero in-scope
+   findings after the final edit plus the focused behavior tests. A merged
+   slice title or its file list is not proof that the file is clean.
+
+Provenance: anonymized reconciliation on a multi-file remediation delivery,
+2026-12-17. No repository, issue, pull request, or internal path identifiers
+are retained.
