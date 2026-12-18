@@ -275,3 +275,42 @@ relaunched and a real completion proved the fix.
   percentages, and scheduler fields are described generically. No secret,
   credential, regulated record, or erasure-requested material appears in the
   selected content inspected at the delivery base.
+
+## Amendment record (1.9.0)
+
+- Disposition `amend`, version 1.8.0 to 1.9.0, on the same canonical entry.
+- New decision value: for a pool whose replicas keep landing on the
+  elastic (preemptible) tier, resolve the effective floor before any
+  resubmission — deployment policy, then the cluster recipe override, then
+  the installed model-config record, then the recipe launch projection —
+  and launch the protected floor replica in the protected tier directly,
+  or record the accepted elastic exposure. Do not keep resubmitting
+  the same elastic-tier jobs; the launch stays broken.
+- Supporting evidence (generalized): a fleet pool's replacement jobs all
+  queued in the preemptible tier for hours while the pool reported zero
+  live replicas. The installed model-config record declared a positive
+  floor while the cluster recipe pinned the floor to zero, so no floor
+  replica was launched at all. A directly submitted protected-tier floor
+  replica started in seconds, registered with the gateway, and was serving
+  within minutes. The later occupant jobs on freed nodes were not the
+  preemptors to audit — the queue was full of elastic jobs.
+- Delivery base: `57da61ea75a86ebc5e7f8ff1ad20b9f761b7e243` of the knowledge
+  repository.
+- Duplicate search: no open pull request changed this canonical entry.
+  Open candidates covered unrelated intents (engine-variant floors and test
+  fixtures for a different canonical entry, interface-first-shape review,
+  force-push lease preservation, overlapping-repair-main wholesale
+  resolution, issue-label write-method fallback, promotion-scope branch-
+  config diff, external-repository adoption health evidence, declared
+  resource shape, open-source project comparison, host-bound admin CLI
+  overlap steps, gateway-backlog engine-saturation metrics, dedicated
+  preview read-role rollback flags, comet credential lifecycle diagnosis,
+  release-rehearsal preflight, shared-fs directory provisioning, blue/green
+  reload candidate replay, milestone gh-cli sweep, and peer-relayed
+  authorization resume). The corpus has no other entry for the
+  elastic-tier placement failure mode.
+- Privacy review: project names, model names, node names, job identifiers,
+  internal paths, hostnames, and issue numbers are omitted. The counts,
+  percentages, and scheduler fields are described generically. No secret,
+  credential, regulated record, or erasure-requested material appears in
+  the selected content inspected at the delivery base.
