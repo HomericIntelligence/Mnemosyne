@@ -21,16 +21,27 @@ from `git credential fill`.
   `ContentType 'application/json; charset=utf-8'`. The pull request was created
   successfully with this pattern.
 
-## Unresolved verification detail
+## Verification detail: assertion anomaly resolved
 
 A controlled re-test of plain-string serialization (`Get-Content -Raw` into a
-hashtable, then `ConvertTo-Json`) returned an unexpected result: the shape
-assertion did not match even though the value type reported `System.String`. The
-discrepancy may be a test-harness transport or regex-escaping artifact. The
-original object-serialization root cause therefore remains unproven. The main
-skill records the observed failure mode and the verified fix, not a root cause.
-If the assertion fires on a known-good payload, inspect the value type before
-the hashtable and the exact serialized text around the body key.
+hashtable, then `ConvertTo-Json`) once returned an unexpected result: the shape
+assertion did not match even though the value type reported `System.String`.
+
+A later delivery reproduced and resolved the anomaly. The same assertion, passed
+through an agent command channel, failed against a correctly serialized payload.
+Windows PowerShell 5.1 `ConvertTo-Json` emits two spaces after a colon
+(`"body":  "..."`), and the payload body was a plain string. The identical regex
+loaded from a script file reported its expected length and matched both the
+two-space and zero-space forms. The command channel mangled the regex
+backslashes or quotes in transit. Put regex patterns and multi-step request
+logic in a script file and run it with `powershell -File`, not in a transported
+command string.
+
+The original object-serialization root cause (the echoed `PSPath`/`PSDrive`
+properties) still remains unproven. The main skill records the observed failure
+mode and the verified fix, not a root cause. If the assertion fires on a
+known-good payload, inspect the exact serialized text around the body key, then
+check how the pattern reached the shell.
 
 ## Environment notes
 
