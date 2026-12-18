@@ -1,13 +1,13 @@
 ---
 name: inference-gateway-backlog-low-engine-load-diagnosis
 license: BSD-3-Clause
-description: "Find why an LLM inference gateway rejects or queues requests while dashboards show low engine load. Use when: (1) clients get 429, 408, or 503 from the router, (2) engine load or capacity panels look low or empty, or (3) per-user throughput looks unfair, or (4) a latency-sensitive class is rejected while a bulk class holds nearly all slots."
+description: "Find why an LLM inference gateway rejects or queues requests while dashboards show low engine load. Use when: (1) clients get 429, 408, or 503 from the router, (2) engine load or capacity panels look low or empty, or (3) per-user throughput looks unfair, (4) a latency-sensitive class is rejected while a bulk class holds nearly all slots, (5) a pool shows serving with healthy registration but every chat times out, or (6) clients time out waiting for an admission slot while engine and router queues read zero and the pool does not scale out."
 category: debugging
 date: 2026-11-04
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 verification: verified-local
-tags: [capacity-starvation, replica-launch-failure, queue-timeout, inference, gateway, router, admission, queue, "429", "503", dashboard, stale-telemetry, dead-workers, fair-share, gpu-utilization, read-only]
+tags: [autoscaler-demand, proxy-gate, capacity-starvation, replica-launch-failure, queue-timeout, inference, gateway, router, admission, queue, "429", "503", dashboard, stale-telemetry, dead-workers, fair-share, gpu-utilization, read-only]
 ---
 
 # Inference Gateway Backlog With Low Engine Load
@@ -27,6 +27,7 @@ tags: [capacity-starvation, replica-launch-failure, queue-timeout, inference, ga
 - 408 failures concentrate on one model, and the fleet record shows far fewer ready replicas than desired replicas.
 - A status command reports the gateway as down while the health route answers.
 - One user or one model seems to get less throughput than its configured share.
+- Clients report a wait timeout for an admission slot, the engine and router queues are empty, and the autoscaler holds the pool at its floor.
 
 ## Verified Workflow
 
@@ -46,6 +47,7 @@ Check these in order. Each check is read-only. Do not restart anything before yo
 - **Stale data.** If the status record is older than its limit, find the reconcile or upload step that stopped. Read the first failing line, not the last. A validation gate that rejects the public projection stops status, autoscale, and metric refresh together. A blocked network path to the ingest service makes uploads time out while the gateway still serves.
 - **Dead registrations.** Dead workers inflate the registered count, hide real load behind `-1` metrics, and produce `no_available_workers` or upstream 500 responses when the router picks them. The fix owner is the component that deregisters on job end. Check why health eviction did not remove them.
 - **Real saturation.** Compare running requests per replica with the learned knee (the router metric for requests per replica at best throughput). If replicas run at the knee with 100% GPU use, the backlog is a true capacity shortage. Count the replicas that wait in the scheduler queue. Low KV-cache use does not show idle compute.
+- **Healthy registration, every chat times out.** Do not blame registration or the gateway first. Read the replica's own metrics and its engine health route. Compare running and waiting request counts. Compute the average time to first token as histogram sum divided by histogram count. Many waiting requests with the engine busy mean one heavy user saturates the engine. A queue of hundreds cannot serve a short request inside a client timeout. Report the numbers. Do not retry in a loop, and do not cancel the user's load. To add a replica, the autoscale path must work, so confirm that the supervisor runs the fixed code. A stale pool status file can mean that the supervisor skipped a pool whose artifact is missing. It does not prove a dead engine.
 - **Capacity starvation from replicas that cannot start.** A 408 is a queue timeout, not an engine error: the request waited longer than the router queue limit for a slot. When ready replicas stay far below desired replicas, the router is healthy and the pool is short. Find out why replacements do not arrive:
   - Count scheduler job outcomes per day for the pool's replica jobs. A day with many FAILED jobs and no new RUNNING job dates the onset. The replicas that still serve are old jobs. Capacity falls each time one ends, and nothing replaces it.
   - Classify the first error of every failed job in bulk, with one search over the per-job rank logs. Do not read one log and generalize. A single repeated first error across all jobs and all pools is a launch-contract defect, not load or hardware. Continue with the startup-failure branch of [serving-pool replica outage diagnosis](serving-pool-replica-outage-diagnosis.md), for example a missing bind-mount source.
@@ -54,6 +56,13 @@ Check these in order. Each check is read-only. Do not restart anything before yo
   - Name the heaviest users by their 408 count. A few clients can send most of the traffic, so they see most of the failures even when the cause is shared.
 - **Router counter semantics.** Before you quote a failure rate from router counters, compare them with the front-door status-code table. In one case the admitted and interrupted rates were about equal while the success rate was far below the delivered rate of 200 responses. Streamed completions can be counted in other classes. The status-code table gave the usable rate.
 - **Admission limits.** A 429 that returns in microseconds is an admission rejection, not engine work. Read the queue limit for the request class. A low class limit (for example, the bulk class) rejects work while other classes and the partition have free slots. Models without their own partition share one default partition, so one heavy user can fill it.
+- **A wait that the autoscaler does not count.** A request can wait in more than one place before an engine sees it: the proxy admission gate, the router partition queue, and the engine queue. If clients time out while engine queues, router queues, and queue-wait metrics read near zero and the pool stays at its floor, do not conclude that the pool is idle. List every place a request waits next to the demand inputs of the autoscaler. A queue with no demand input is a blind spot, and a saturated gate then looks like an idle pool.
+  - Find the layer that produced the client text. Search the proxy source, the router source or binary strings, and the logs. If the text is in none of them, a client or wrapper may have worded it, or a gate may only count the timeout. A gate that counts a timeout and writes no log line leaves no trace, so empty logs are not evidence that nothing waited.
+  - Read the live gate counters (waiting, timeout total, waited seconds) when you can reach the process. If they are private to a host that you cannot reach, say so. Then the code reading is the evidence, and the live value is an open check for the owner.
+  - Fix the demand: add the gate's waiting requests to the demand sum, as the router queue was added before. Read the gate telemetry once for each supervisor pass. Treat a missing, null, or stale reading as unknown, not zero and not an error, so an older proxy keeps the old behavior and a running component never stops.
+  - Make the next timeout visible: log each gate timeout once, rate-limited, with model, user, waited seconds, queue length, and limit. Export the wait count and wait seconds for each model.
+  - Keep the client error code and add a distinct reason field. Use the same token in the log line. A new error code can make older batch runners count each gate timeout as one failed attempt and stop the request at its attempt limit. Check the plan against old clients before you add a code.
+  - Review rule: every new queue between the client and the engine needs a named demand input.
 - **Per-tenant queue cap that protects no one.** When one user fills a shared queue and starves others, compare the per-tenant queued-request cap with the size of each queue it applies to: the global queue and every admission-partition queue. A cap stored as an absolute count that is larger than a queue is a no-op, so one tenant can take all of that queue. Do this check before you blame capacity or weights.
   - Store the cap as a percentage of the queue, with an upper bound of 75. Compute the absolute value at render or deploy time for each queue as `max(1, floor(percent * queue_size / 100))`. Never store the absolute count. Reject a percentage above the bound at validation. An unset value resolves to the bound, not to a fixed number.
   - Limit: if the router accepts only one global cap value, a partition queue smaller than that value stays fillable by one tenant. Read the router's own option list or source to see whether a per-partition cap exists. Do not invent a flag.
@@ -82,6 +91,8 @@ Check these in order. Each check is read-only. Do not restart anything before yo
 | Cap one tenant at a percentage of the global queue | Expected the router cap to stop one user from filling a small per-model queue. | The cap came from the 2000-slot global queue, so it was far above the 80-slot model queue and never applied. | Compute the cap from the queue it protects. If the router cannot, enforce it at the proxy gate per model. |
 | Send the protected class with a higher priority header | Expected the higher class to be admitted ahead of bulk. | Bulk filled the whole queue, and the new request was rejected as queue full, with the same result as the default class. | Priority orders waiters; it does not make room. Bound bulk first or give the class its own budget. |
 | Count log lines in a huge file | Ran a full-file scan. | The command passed the tool timeout. | Take a bounded tail, or run the scan in the background. |
+| Read engine and router queue depth only | Concluded that the pool was idle and that the timeouts came from the client side. | The requests waited in the proxy admission gate, which the autoscaler demand sum did not read. | List every queue in the request path and the demand input for each one. |
+| Search the logs for the client's timeout text | Expected the gateway to log each wait timeout. | The gate only incremented a counter. No log line, and no source file, held the text. | Check whether the gate logs a timeout. If it does not, read its counters or add the log line. |
 
 ## Results & Parameters
 
@@ -111,6 +122,7 @@ squeue -u <service-user> -h -t R -o "%j %N"   # compare node names with worker U
 | --------- | --------- | --------- |
 | An internal multi-model inference gateway | Backlog with low panel load | The status record was 18 hours old after a validation gate rejected a new directory. 17 of 29 registered workers were dead. Live GPUs ran at 100% and 440 to 460 W. The bulk class queue limit and policy keys for pools with no replicas explained the rejects and the unfair shares. |
 | An internal multi-model inference gateway | 408 queue timeouts for one model | Ready replicas fell from a few to none while desired replicas stayed high. Over many hours, every new replica job failed within minutes on one missing container bind-mount source, and the survivors were old jobs. |
+| An internal multi-model inference gateway | Client timeouts at a proxy admission gate, no scale-out | One ready replica, empty engine and router queues, and no queue-wait streak. The autoscaler demand summed engine and router queues only. The cause is confirmed from code. The live gate counter was not read (the host was not reachable), and the demand fix has not yet been checked on a live pool. |
 
 ## References
 
