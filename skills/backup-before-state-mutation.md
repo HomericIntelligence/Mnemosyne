@@ -1,10 +1,10 @@
 ---
 name: backup-before-state-mutation
 license: BSD-3-Clause
-description: "Never mutate shared persistent state without a verified restorable snapshot of the affected scope first; when a full dump is impractical, snapshot exactly the mutation's effect surface with a manifest and restore instructions. Use before database writes, bulk deletes, revocations, or migrations, especially when full-backup tooling or volume makes naive dumps infeasible. Also use when a delete is justified by a claim that the data already lives in another location: verify that copy's coverage before deleting the original. For a reusable cache, identify the canonical copy and verify each duplicate by content identity and active-use checks before deletion. When a migration makes a new root canonical while the live configuration still pins the legacy root, resolve the pin first and keep both copies until it moves."
+description: "Never mutate shared persistent state without a verified restorable snapshot of the affected scope first; when a full dump is impractical, snapshot exactly the mutation's effect surface with a manifest and restore instructions. Use before database writes, bulk deletes, revocations, or migrations, especially when full-backup tooling or volume makes naive dumps infeasible. Also use when a delete is justified by a claim that the data already lives in another location: verify that copy's coverage before deleting the original. For a reusable cache, identify the canonical copy and verify each duplicate by content identity and active-use checks before deletion. When a migration makes a new root canonical while the live configuration still pins the legacy root, resolve the pin first and keep both copies until it moves. A zero-reference scan of readable configuration does not prove non-use while a live consumer reads configuration you cannot read: ask the owner, and keep a name protected when the owner or a consumer re-creates it."
 category: architecture
 date: 2026-10-23
-version: "1.3.0"
+version: "1.4.0"
 user-invocable: false
 tags:
 - backup
@@ -82,6 +82,8 @@ A cache can contain one canonical reusable copy and several per-run copies. Trea
 6. Preview the exact paths and the bytes to reclaim. Delete only the verified copies. Keep the canonical copy, every recent or active copy, and every copy that a live pin references.
 7. Verify that the canonical copy remains and that each target is gone.
 
+A readable-configuration scan is not proof that an artifact is unused. A live component can read its configuration from a service-private record that the scan identity cannot read. If you cannot read one configuration surface of the live consumer, treat the artifact as possibly in use and ask the owner. An owner statement that production uses the artifact overrides a zero-reference scan. If a name is re-created after a move — a restored file or a symbolic link to a byte-identical copy — treat that name as protected: keep the link to the verified byte-identical content, list the name as protected in the cleanup tool, and do not move it again.
+
 Use an explicit age gate when age is part of the decision. `find -mtime +1` matches entries older than 48 hours, not 24 hours. Use `-mmin` for a precise window, or `-mtime +0` for more than 24 hours, and make the log text agree with the expression.
 
 ## Failed Attempts
@@ -95,6 +97,7 @@ Use an explicit age gate when age is part of the decision. `find -mtime +1` matc
 | Estimating reclaim from apparent size | Counted each cache copy at its full logical size and summed the directories | Hardlinked or reflinked copies share storage; removing one name frees much less than its apparent size | Check device, inode, and link count before you state the reclaim. Measure after deletion |
 | Using `-mtime +1` for a 24-hour gate | Set a 24-hour age gate with `find -mtime +1` and labeled skipped entries as "modified within 24 hours" | `-mtime +1` matches entries older than 48 hours, so entries 43 to 47 hours old were skipped | Use `-mmin +1440` for 24 hours, or `-mtime +0` for more than 24 hours, and make the label match the expression |
 | Treating the new canonical copy as the duplicate | Compared a legacy store copy and a new store copy by content identity, saw that live consumer manifests still pinned the legacy path, and labeled the new copy redundant | Deleting the new copy would destroy the designated future location; deleting the legacy copy would break the live consumers | Keep both copies until the consumer pin moves; make the pin change the tracked next step |
+| Trusting a readable-configuration zero-reference scan | Scanned the repository, the deployed configuration, the public projection, and operational scripts for the artifact name, found no hits, moved the artifact, and labeled it retired | A live component read that exact name from a service-private record that the scan identity could not read; after the move the owner restored the name as a link to a byte-identical copy because production needed it | A zero-hit scan is not proof of non-use while a live consumer can read configuration you cannot read. Ask the owner, and treat a re-created name as authoritative and protected |
 
 ## Results & Parameters
 
@@ -113,6 +116,9 @@ cache_active:     no cwd, fd, mmap, scheduler, or recent-write reference
 cache_pin:        live consumer configuration path; a pinned copy is in use
 cache_migration:  new root canonical, legacy root still pinned: change the pin first, delete neither copy
 cache_unreadable: keep both copies and report the permission limit
+cache_scan_scope: readable configuration only; unreadable live configuration is unverified, not absent
+cache_owner_assertion: an owner statement overrides a zero-reference scan
+cache_recreated_name: a reference restored after a move; keep it as a link to byte-identical content and list it as protected
 cache_age_gate:   -mmin +1440 for 24 hours; -mtime +0 for more than 24 hours
 ```
 
@@ -123,6 +129,7 @@ cache_age_gate:   -mmin +1440 for 24 hours; -mtime +0 for more than 24 hours
 - Zero skipped backups due to dump cost; procedure time stays in the seconds-to-minutes range.
 - Only verified duplicate cache copies are gone; the canonical copy remains.
 - A migration-state pair stays intact until the consumer pin moves; the pin change is tracked as a separate step.
+- A name re-created by a consumer or the owner stays in place as a link to verified byte-identical content, and the cleanup tool lists it as protected.
 - The reclaim estimate accounts for shared storage, and the result is measured after deletion.
 
 ## Verified On
