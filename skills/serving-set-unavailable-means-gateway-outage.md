@@ -3,7 +3,7 @@ name: serving-set-unavailable-means-gateway-outage
 description: "Classify an HTTP 503 inference error with code serving_set_unavailable as a gateway outage and prove recovery with one completion request before you continue. Use when: (1) a session turn or automation job fails with HTTP 503 and error code serving_set_unavailable or the text 'the current serving set is unavailable; retry shortly', (2) a provider wrapper reports a provider-internal error with HTTP status 503 and a gateway response body, (3) a resume prompt says a previous turn stopped with this error after an outage, (4) you must decide whether to repair a session model record, a credential, or the gateway configuration, or (5) a health route or model list answers while inference requests still fail."
 category: debugging
 date: 2026-12-18
-version: "1.1.0"
+version: "1.0.0"
 user-invocable: false
 tags: [inference-gateway, outage, serving-set, "503", model-unavailable, recovery, completion-probe, session-resume, diagnosis]
 ---
