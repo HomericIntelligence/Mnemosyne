@@ -9,6 +9,13 @@ features, major = breaking layout/format changes (e.g. the flat-skills migration
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-18
+
+### Changed
+
+- Linux x86-64 releases now use the shared Proteus release workflow and
+  publish the skills corpus as `mnemosyne-skills-<version>.tar.gz`.
+
 ## [3.1.0] - 2026-09-20
 
 ### Added
