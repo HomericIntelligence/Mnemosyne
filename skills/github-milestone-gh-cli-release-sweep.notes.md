@@ -134,3 +134,31 @@ Recovery rule: when a CLI rate-limit error contradicts `gh api rate_limit`,
 treat it as a CLI defect and switch to the REST PATCH by number. Do not add
 a retry or a quota-reset wait; both run against a limit that was never
 reached.
+
+## Due-date normalization observation (2026-12)
+
+A release-train re-date re-set `due_on` on seven open milestones through
+`gh api -X PATCH repos/{owner}/{repo}/milestones/{number}`. Observation
+sequence:
+
+1. Each PATCH sent a noon-UTC value (`YYYY-MM-DDT12:00:00Z`), following the
+   encoding rule this entry carried at the time.
+2. Every PATCH response and every subsequent GET returned the intended
+   calendar date at midnight UTC (`YYYY-MM-DDT00:00:00Z`). A repeat PATCH and
+   GET confirmed the same result: three consistent observations in one day.
+3. A verification written as exact-timestamp equality against the sent noon
+   value failed on a correct write; a date-prefix check (the stored `due_on`
+   starts with the intended `YYYY-MM-DD`) passed.
+4. Milestone membership counts were compared before and after each write and
+   were unchanged.
+
+Limits: single repository, single day; web-UI rendering of the normalized
+midnight value was not re-verified. The 2026-10 source session above records
+the earlier behavior, where a noon-UTC value was stored and read back with
+the time component intact. Treat the normalization as current platform
+behavior until re-observed otherwise; the safe workflow either way is to
+write the intended calendar date and verify the date component. The related
+entry `github-release-board-realignment` still phrases the rule as "use
+midday UTC; read back the date"; its read-back-the-date guidance remains
+correct, and its midday example is harmless because the time component does
+not survive the write.
