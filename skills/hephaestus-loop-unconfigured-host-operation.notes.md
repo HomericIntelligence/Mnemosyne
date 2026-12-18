@@ -292,3 +292,30 @@ parent/agent temporary-file sharing, so relocation needs a separate consumer and
 scope analysis. A node-local bucket was suitable for the isolated probe, not automatically
 for independent production agents that must share one account budget. The shared-storage
 lock defect requires a state-owner repair; the launcher rate change does not repair it.
+
+## Run evidence (2026-12-18 host launch, fresh-clone timeout and local preseed)
+
+A loop launch with a new empty `<projects-dir>` on a shared filesystem failed during
+checkout preparation before any agent job ran. The log showed `clone <owner>/<repo>`,
+`Subprocess timed out`, `checkout preparation failed: timeout`, a retry, another
+timeout, and the summary `FAIL:clone exhausted after 2 attempts: timeout clone=2`
+after 444.5 s.
+
+A direct fetch against the same remote from an existing local checkout completed in
+about 2 s. The remote and authentication were healthy; the fresh clone wrote the
+large repository through shared storage.
+
+The recovery used the same fresh run root but a preseeded projects directory:
+
+1. Create `<projects-dir>/<repo>` with a local shared-object clone from an existing
+   clean local checkout (`git clone --shared --branch <default-branch> ...`). The
+   measured copy took about 13 s.
+2. Set `origin` to the canonical remote URL and fetch the default branch.
+3. Launch the loop with that `--projects-dir` and the explicit issue scope. The repo
+   stage found the existing checkout, ran `prepare isolated intake`, logged
+   `isolated intake preparation completed` in about 10 s, and started work.
+
+The existing checkout and its registered worktrees were not modified or deleted. The
+shared-object clone depends on the source object store, so keep that source checkout
+available for the run. A longer timeout on a fresh remote clone was not verified as a
+recovery path.
