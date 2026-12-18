@@ -1,9 +1,9 @@
 ---
 name: pr-rebase-conflict-resolution-patterns
-description: "Use when a pull request reports DIRTY or CONFLICTING, an active task needs a main artifact to continue, a permitted stacked or same-file rebase needs serialization, conflict status is ambiguous (AA/UU/modify-delete), or a textually clean rebase may hide semantic, test, lint, policy, or inventory drift, or the resolution keeps both sides' guards for one failure mode, or a delete-side commit conflicts with trunk entries added inside the deleted block, or the conflict carries test-pinned values derived from source content that neither side can supply correctly, or the target pull request merged, closed, or lost its source ref between resolution work and the delivery mutation, or two lanes independently created the same file for one issue and the second to merge sees it as `AA` while either copy may be the narrower one, or every conflict resolves to the current target side because a sibling pull request already delivered the same intent and the reviewed head carries a delivered approval state, or an already-armed auto-merge on the same pull request can fire on the new head as soon as your rebase push turns its checks green, or a scripted resolution keeps only part of one conflict side and silently drops adjacent numbered steps, or a conflict was resolved by copying one side's whole file and the replayed commit's planned hunks are missing while its message still claims them, or a conflicted merge or rebase on a shared or slow filesystem produced a result that misses plain upstream files because the checkout had not finished when the paths were staged."
+description: "Use when a pull request reports DIRTY or CONFLICTING, an active task needs a main artifact to continue, a permitted stacked or same-file rebase needs serialization, conflict status is ambiguous (AA/UU/modify-delete), or a textually clean rebase may hide semantic, test, lint, policy, or inventory drift, or the resolution keeps both sides' guards for one failure mode, or a delete-side commit conflicts with trunk entries added inside the deleted block, or the conflict carries test-pinned values derived from source content that neither side can supply correctly, or the target pull request merged, closed, or lost its source ref between resolution work and the delivery mutation, or two lanes independently created the same file for one issue and the second to merge sees it as `AA` while either copy may be the narrower one, or every conflict resolves to the current target side because a sibling pull request already delivered the same intent and the reviewed head carries a delivered approval state, or an already-armed auto-merge on the same pull request can fire on the new head as soon as your rebase push turns its checks green, or a scripted resolution keeps only part of one conflict side and silently drops adjacent numbered steps, or a conflict was resolved by copying one side's whole file and the replayed commit's planned hunks are missing while its message still claims them, or a conflicted merge or rebase on a shared or slow filesystem produced a result that misses plain upstream files because the checkout had not finished when the paths were staged, or the branch being linearly rebased carries merge commits from the trunk whose conflict resolutions hold content that the replayed non-merge commits do not reproduce."
 category: ci-cd
 date: 2026-07-12
-version: "2.9.0"
+version: "2.10.0"
 license: BSD-3-Clause
 user-invocable: false
 tags: [git, rebase, merge-conflict, pull-request, worktree, force-with-lease, semantic-conflict, stacked-pr, ci]
@@ -58,6 +58,10 @@ runtime behavior, tests, policy prose, generated state, and inventories.
   is about to be staged or pushed. Upstream-added files can be absent from the
   working tree while the merge reports success, and a broad stage records them
   as deletions.
+- The branch being rebased contains merge commits from the trunk (reconcile
+  merges), and the rebase is linear. Git drops the merge commits, so content
+  introduced only in their conflict resolutions can vanish even when every
+  replayed commit applies cleanly.
 
 ## Verified Workflow
 
@@ -319,6 +323,27 @@ pre-commit run --all-files
 <repository type-check/build command>
 ```
 
+When the pre-rebase branch contains merge commits from the trunk, a linear
+rebase drops those merge commits and replays only the branch's own commits.
+Content that existed only in the dropped merge resolutions (a constructor
+argument added to a rebuild path, a documented CLI flag boundary) disappears
+even when every replay applies cleanly and no conflict marker appears. Diff the
+full tree against the original head and classify every old-head-only line as
+trunk-superseded or lost resolution content. Old-head-only lines show as
+additions when the original head is the second argument:
+
+```bash
+git log --oneline --merges "$trunk"..<original-head>   # merged history
+git diff <rebased-head> <original-head> --stat
+git diff <rebased-head> <original-head> -- ':!*.lock'
+```
+
+`git log -S` and `git log -G` skip merge commits unless `-m` is given, so the
+absence of an introducing non-merge commit proves nothing. Prove a
+trunk-superseded classification by finding the equivalent newer content in the
+trunk's own history or files; restore every other old-head-only line explicitly,
+then re-run the diff until only trunk-superseded content remains.
+
 Audit every decision-changing layer touched by either side:
 
 - constants, environment readers, option defaults, helper returns, and callers;
@@ -551,11 +576,15 @@ rebase again.
 | Programmatic side selection kept one line of a multi-line conflict side | Wrote a resolver that read only the first element of each side and joined the chosen lines | Adjacent numbered steps inside the same conflict block disappeared; the file parsed, linted, and passed every test because no test pinned the step inventory | Preserve each whole side or a verified union, then diff the heading and step inventory against both stages before every push in a stack |
 | Wholesale side copy dropped the replayed commit's planned hunks | Resolved a workflow-file conflict by taking the trunk side's whole file, then re-applying planned edits from memory | Two planned hunks were silently lost; the commit message and PR body still claimed them, and a review found the gap against the plan | After each replayed commit, diff each resolved path against the original head (`git diff "$trunk"...<original-head> -- <path>` versus `HEAD`); every planned hunk must still appear |
 | Broad stage after a conflicted merge on shared storage | Merged the trunk into a PR branch in a worktree, resolved conflicts, and staged everything with `git add -A` | The conflicted merge's working-tree checkout was still incomplete, so upstream-added files (a vendored patch stack and CI workflows) had no checkout; the stage recorded them as deletions and the result looked clean | Before the commit, compare the index against the trunk (`git diff --cached --stat "$trunk"` shows only the PR's paths) after every conflicted merge or rebase; on a mismatch, abort and redo the merge instead of repairing individual paths |
+| Linear replay of a branch that carries reconcile merges | Rebased a reviewed branch onto newer trunk; every non-merge commit replayed cleanly with per-hunk semantic resolutions | The linear replay dropped the merge commits, so constructor fields and documentation added only during earlier reconcile-merge conflict resolutions vanished from the new head; `git log -S` found no introducing commit because it skips merges | After any linear rebase of merged history, diff the original head against the rebased head and classify every old-head-only line; restore resolution-only content in an explicit signed commit and re-run the diff |
 
 ## Results & Parameters
 
 - `<trunk>`: current `origin/main` or the repository's documented default branch.
 - `<original-head>`: remote PR SHA captured immediately before the operation.
+- `<merged-history>`: a pre-rebase branch that contains merge commits from the
+  trunk; linear replay drops those merges, so compare both head trees and restore
+  resolution-only content.
 - `<known-trunk-evidence>`: a recently merged symbol, file, or test absent at the
   old merge base.
 - `<repository checks>`: exact commands required by repository policy; do not

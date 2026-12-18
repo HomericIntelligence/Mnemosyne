@@ -31,6 +31,7 @@ version 1.15.0. The complete v1.15.0 retrievable content is archived once in the
 | Scripted resolver dropped adjacent numbered steps | Mnemosyne merge-wave stack integration, 2026-11 (see below) | verified-local | Preserve each whole conflict side or a verified union, then diff the heading and step inventory against both stages before every push in a stack |
 | Wholesale side copy dropped planned hunks | Anonymized hosted monorepo CI-workflow PR rebase, 2026-11 (see below) | verified-local | Diff each resolved path against the original head; every planned hunk must survive, or restore it explicitly |
 | Incomplete merge materialization staged upstream files as deletions | Anonymized hosted monorepo PR merge on shared network storage, 2026-11 (see below) | verified-local | Verify the whole merge result against the trunk before the commit; abort and redo when upstream files are missing |
+| Linear replay dropped reconcile-merge resolutions | Anonymized hosted monorepo PR rebase with reconcile merges, 2026-12 (see below) | verified-local | Compare old and new head trees after a linear rebase; restore content that existed only in dropped merge resolutions |
 
 ## Stale Import Found Only by Lint
 
@@ -304,3 +305,37 @@ the working tree incomplete after it reports success. Verify the whole result
 against the trunk after every conflicted integration, before the commit and the
 push. When upstream files appear as deletions, abort and redo the merge; do not
 repair individual paths inside the incomplete tree.
+
+## v2.10.0 — linear replay dropped reconcile-merge resolutions
+
+Evidence from an anonymized hosted monorepo pull request whose branch history
+carried merge commits against the trunk from earlier conflict reconciliations.
+The task authorized a rebase of the reviewed branch tip onto a newer trunk.
+`git rebase` replayed the 24 non-merge commits; several conflicted, and each
+conflict was resolved semantically against the reviewed tip. No markers
+remained and the replayed history compiled.
+
+A full-tree comparison of the rebased head against the pre-rebase tip showed
+147 old-head-only lines and about 9,880 lines that the old head lacked. Almost
+all of the old-head-only content traced to the trunk's own newer work (a
+rewritten CI harness, bumped build requirements, third-party attribution
+comments, and replaced test fixtures from a later trunk documentation commit)
+or to files the trunk had since removed. Two groups did not:
+
+- a required constructor-argument pair in an optional cache rebuild path, whose
+  dataclass contract had gained the fields in a later replay; without the lines
+  the path raises a missing-argument error at runtime;
+- a CLI flag-boundary documentation block that also names a mutually exclusive
+  flag combination.
+
+`git log -S` and `git log -G` over the rebased range reported no commit
+introducing either group. Both were lines that lived only in the resolutions of
+dropped merge commits: `git log --merges` listed the reconcile merges, and plain
+`-S` skips merge diffs unless `-m` is given. The two groups were restored in one
+explicit signed follow-up commit whose diff against the pre-rebase head was
+empty on the affected lines.
+
+The durable rule: when the pre-rebase branch contains merge commits from the
+trunk, a linear rebase silently drops their conflict resolutions. Compare the
+old and new head trees, classify every old-head-only line as trunk-superseded
+or lost resolution content, and restore the loss explicitly.
