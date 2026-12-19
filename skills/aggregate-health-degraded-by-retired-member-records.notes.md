@@ -4,7 +4,7 @@ Supporting evidence for the main skill. Generalized from one production incident
 
 ## Measurements from the source incident
 
-- Aggregate record: `state: "stale"`, `ready: false`, `last_success` recent (about 8 seconds before the read), `last_failure: null`, `missing_workers: 0`, `worker_count: 8`.
+- Aggregate record: `state: "stale"`, `ready: false`, `last_success` recent (about 8 seconds before the read), `last_failure: null`, `missing_workers: 0`, `worker_count: 8`. Note: the incident payload used `missing_workers`; the generalized guidance uses `missing_members`.
 - Runtime directory: 13 member telemetry files for one generation digest. 8 files had live process IDs; 5 files had dead process IDs (verified with `kill -0` and `ps`).
 - The 8 live members each reported their own state as `fresh`, age about 19 seconds, no failure. The dead members' last recorded state was also `fresh`; their files stopped updating 10 to 12 hours before the check while the aggregate file kept being rewritten every 0.25 seconds.
 - Three live members had been replaced during the generation (start times later than the generation start), which is why dead files coexisted with a fully staffed pool.

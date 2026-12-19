@@ -1,7 +1,7 @@
 ---
 name: aggregate-health-degraded-by-retired-member-records
 license: BSD-3-Clause
-description: "Diagnose an aggregate health or telemetry state that stays degraded while every live member reports healthy, and fix the aggregation so state answers from live members only. Use when: (1) an aggregate health, readiness, or status field reports stale or degraded but all live members report fresh, (2) the degraded aggregate carries no failure cause and its age or last-success fields are empty, (3) a member process crashed and was replaced and the degradation persisted afterwards, (4) you design an aggregator that merges per-member records into one state, or (5) you consider restarting a whole component to clear a persistent degradation warning."
+description: "Diagnose an aggregate health or telemetry state that stays degraded while every live member reports healthy, and fix the aggregation so state answers from live members only. Use when: (1) an aggregate health, readiness, or status field reports stale or degraded but all live members report fresh, (2) the degraded aggregate carries no failure cause (null last failure) while every live member reports healthy with a recent last-success attestation, (3) a member process crashed and was replaced and the degradation persisted afterwards, (4) you design an aggregator that merges per-member records into one state, or (5) you consider restarting a whole component to clear a persistent degradation warning."
 category: debugging
 date: 2026-12-18
 version: "1.0.0"
@@ -22,7 +22,7 @@ tags: [health-aggregation, telemetry, aggregate-state, degraded-state, dead-work
 ## When to Use
 
 - An aggregate health, readiness, or status field reports a degraded state (`stale`, `degraded`, `failing`) but every live member reports healthy.
-- The degraded aggregate carries no failure cause: no error code, no last error, and empty or stale age and last-success fields.
+- The degraded aggregate carries no failure cause — no error code and no last failure — while every live member reports healthy with a recent last-success attestation rather than an empty or stale one.
 - Requests keep being admitted while the aggregate reports degraded.
 - A member process crashed or was stopped and a supervisor replaced it inside the same generation, and the degradation started or persisted after that.
 - You are about to restart the whole component, roll back a release, or page an operator to clear a persistent degradation warning.
@@ -34,16 +34,17 @@ tags: [health-aggregation, telemetry, aggregate-state, degraded-state, dead-work
 
 ```bash
 # 1. Read the aggregate record and its cause fields.
-jq '{state, last_failure, last_success, missing}' aggregate-record.json
+jq '{state, last_failure, last_success, missing_members}' aggregate-record.json
 
 # 2. List member records whose owning process is gone.
-for f in member-telemetry-*.json; do
+# Member files are named member-telemetry-worker-<pid>.json.
+for f in member-telemetry-worker-*.json; do
   pid=$(printf '%s' "$f" | sed -E 's/.*worker-([0-9]+)\.json/\1/')
   kill -0 "$pid" 2>/dev/null || echo "retired member record: $f (mtime $(stat -c %y "$f"))"
 done
 
 # 3. Compare one live member's own state against the aggregate.
-jq '.key_sync.state' member-telemetry-<live-pid>.json
+jq '.key_sync.state' member-telemetry-worker-<live-pid>.json
 ```
 
 ### Suggested Approach
@@ -60,11 +61,11 @@ jq '.key_sync.state' member-telemetry-<live-pid>.json
 6. Fix the aggregation with three rules:
    - the aggregate state answers for live members only;
    - retained records contribute monotonic counters only (cumulative totals stay monotonic; gauges that die with the process go to zero);
-   - absence surfaces through an explicit missing-member count: `missing = expected - live`, where expected is the configured member count.
+   - absence surfaces through an explicit missing-member count: `missing_members = max(0, expected_members - live_members)`, where expected_members is the configured member count.
 7. Mark retired records explicitly in memory so the live/retired split does not depend on list order. Keep the marker off disk: member files are written by the members, and the aggregate payload uses a fixed key set.
 8. Verify with two behavior tests:
-   - healthy live members plus one retired record: aggregate healthy, ready true, missing zero, and the rejection or error totals include the retired record's final counter;
-   - live members below the expected count: aggregate degraded, ready false, missing equals expected minus live.
+   - healthy live members plus one retired record: aggregate healthy, ready true, `missing_members` zero, and the rejection or error totals include the retired record's final counter;
+   - live members below the expected count: aggregate degraded, ready false, `missing_members` equals expected minus live.
 9. Do not drop the retained counters to fix the state. Monotonic totals are an observability contract; dropping them breaks trend lines and alert history.
 10. Check the designed states before you blame them. A follower that waits for an explicit handover, or a member that reports a planned transition state, can look degraded and be correct. Read the rule that owns the state before you file it as a fault.
 
