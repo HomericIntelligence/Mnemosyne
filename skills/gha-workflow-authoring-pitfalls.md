@@ -1,13 +1,13 @@
 ---
 name: gha-workflow-authoring-pitfalls
-description: "Author GitHub Actions workflows that parse, scope events, handle untrusted expressions, serialize mutations, and work under repository/organization permissions. Use for invalid job IDs, composite descriptions containing expressions, run-block injection guards, PR-creation policy failures, trigger fan-out, missing concurrency, or native-event plus workflow_call context gaps."
+description: "Author GitHub Actions workflows that parse, scope events, handle untrusted expressions, serialize mutations, and work under repository/organization permissions. Use for invalid job IDs, composite descriptions containing expressions, run-block injection guards, PR-creation policy failures, trigger fan-out, missing concurrency, secret-masked job outputs, or native-event plus workflow_call context gaps."
 category: ci-cd
 date: 2026-08-07
-version: "2.0.0"
+version: "2.1.0"
 license: BSD-3-Clause
 verification: verified-local
 user-invocable: false
-tags: [github-actions, workflow, yaml, injection, permissions, concurrency, reusable-workflow]
+tags: [github-actions, workflow, yaml, injection, permissions, concurrency, reusable-workflow, job-output, matrix, secret-masking]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/gha-workflow-authoring-pitfalls.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -36,6 +36,7 @@ prior source is in [`gha-workflow-authoring-pitfalls.history`](https://github.co
 - Adding label/auto-merge event types should wake only policy work, not expensive CI.
 - Event-driven mutations lack concurrency controls.
 - One reusable workflow supports a native entity event and `workflow_call`.
+- A producer job succeeds, but its dependent matrix job is skipped and the log omits a job output as secret-bearing.
 
 ## Verified Workflow
 
@@ -134,6 +135,24 @@ missing issue/PR identifier. Compute one normalized identifier, validate it as p
 and run both triggers through the same job and mutation path. Do not duplicate native/called jobs;
 they drift in permissions, conditions, and concurrency.
 
+### 10. Keep secret-like payloads out of job outputs and matrices
+
+GitHub can decide that a job output contains a secret and skip only that output. When the output is
+serialized JSON for a dynamic matrix, the downstream `fromJSON(needs.<job>.outputs.<name>)` matrix
+is empty or absent: the producer passes, the consumer job does not run, and the log contains a
+warning such as `Skip output '<name>' since it may contain secret.`
+
+Do not pass generated command lists, inline configuration, or token-like assignment text through
+`$GITHUB_OUTPUT` or `core.setOutput`. Put long or structured component data in a repository script
+or a workflow artifact and pass only short, non-secret names. If an output must carry structured
+data, remove secret-like fixtures from the payload, then confirm that the consumer matrix job exists
+in the run summary.
+
+```yaml
+# Safe: emit names only; the build job reads commands from repository scripts.
+echo "components=python-package,container-image" >> "$GITHUB_OUTPUT"
+```
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -146,6 +165,7 @@ they drift in permissions, conditions, and concurrency.
 | Job concurrency | Serialized only one job | Sibling mutators still raced | Put group at workflow scope |
 | Dual copied jobs | Duplicated event and called paths | Inputs/permissions diverged | Normalize context into one job |
 | Hook bypass | Disabled edit protection | Removed the safety boundary | Use approved exact edit path and validate |
+| Secret-like matrix payload | Serialized per-component commands into a job output; one command contained a token-like environment fixture | GitHub skipped the output as secret-bearing; the producer passed and the matrix consumer never ran | Keep command/config payloads in scripts or artifacts; emit only non-secret names |
 
 ## Results & Parameters
 
@@ -158,10 +178,12 @@ event-to-job matrix and required-check behavior
 workflow-level concurrency group and cancellation choice
 workflow_call typed inputs and normalized entity validation
 workflow parser/linter result and live dispatch/PR evidence
+job outputs checked for secret-masking warnings; consumer matrix job presence confirmed
 ```
 
 ## Verified On
 
 - Workflow parse, composite metadata, injection, platform, permission, trigger, concurrency, and
   reusable-workflow cases through 2026-08-07.
-- Verification remains `verified-local`; live policy-dependent outcomes are classified in notes.
+- Job-output secret masking was observed in a live GitHub Actions run on 2026-12-18: the producer job passed, the matrix output was omitted, and the dependent build job was skipped.
+- Verification remains `verified-local` for the existing cases; the job-output masking case has live CI evidence recorded in notes.
