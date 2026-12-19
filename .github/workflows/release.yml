@@ -26,13 +26,14 @@ jobs:
     needs: [agent-contract]
     if: github.ref_type != 'tag'
     permissions:
+      actions: read
       contents: write
       packages: write
       id-token: write
       attestations: write
-    uses: HomericIntelligence/Proteus/.github/workflows/linux-x86-release.yml@b43810d115ceee97f1f48d5a0e09ea66f2d35f59
+    uses: HomericIntelligence/Proteus/.github/workflows/linux-x86-release.yml@a8563d79e3f33f2fac4c5220d1061b94a3e50858
     with:
-      tooling_ref: b43810d115ceee97f1f48d5a0e09ea66f2d35f59
+      tooling_ref: a8563d79e3f33f2fac4c5220d1061b94a3e50858
       config_path: .release/linux-x86.json
       publish: false
 
@@ -41,13 +42,14 @@ jobs:
     needs: [agent-contract]
     if: github.ref_type == 'tag'
     permissions:
+      actions: read
       contents: write
       packages: write
       id-token: write
       attestations: write
-    uses: HomericIntelligence/Proteus/.github/workflows/linux-x86-release.yml@b43810d115ceee97f1f48d5a0e09ea66f2d35f59
+    uses: HomericIntelligence/Proteus/.github/workflows/linux-x86-release.yml@a8563d79e3f33f2fac4c5220d1061b94a3e50858
     with:
-      tooling_ref: b43810d115ceee97f1f48d5a0e09ea66f2d35f59
+      tooling_ref: a8563d79e3f33f2fac4c5220d1061b94a3e50858
       config_path: .release/linux-x86.json
       publish: true
       tag: ${{ github.ref_name }}
