@@ -14,7 +14,7 @@ tags: [powershell, rest-api, utf-8, json-payload, git-credential, github-api, wi
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-12-17 |
+| **Date** | 2026-12-18 |
 | **Objective** | Send one correct JSON REST request from Windows PowerShell 5.1 when the GitHub CLI is unavailable, without leaking the token. |
 | **Outcome** | Successful. Two sessions created pull requests through the REST API: the PowerShell-native path after a 422 fix, and a Python-built payload sent with `-InFile` that a byte-exact readback verified. |
 
