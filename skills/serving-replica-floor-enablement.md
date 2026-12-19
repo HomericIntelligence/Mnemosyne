@@ -1,12 +1,12 @@
 ---
 name: serving-replica-floor-enablement
 license: BSD-3-Clause
-description: "Verify that a serving replica floor enables the intended pool before you claim a warm lane. Use when: (1) a change raises, lowers, or adds a replica floor and the plan claims a warm or default lane, (2) a zero-floor pool must become available and the on-demand load path is the only documented start mechanism, (3) the same floor appears in a per-model recipe layer and a deployment-policy layer, or (4) a capacity check that sums floors disagrees with a recorded scheduler grant. Also use when a cluster pin selects an engine variant with its own floor, or when capacity-warning tests use the model's positive recipe floor as an incidental fixture."
+description: "Verify that a serving replica floor enables the intended pool before you claim a warm lane. Use when: (1) a change raises, lowers, or adds a replica floor and the plan claims a warm or default lane, (2) a zero-floor pool must become available and the on-demand load path is the only documented start mechanism, (3) the same floor appears in a per-model recipe layer and a deployment-policy layer, or (4) a capacity check that sums floors disagrees with a recorded scheduler grant. Also use when a cluster pin selects an engine variant with its own floor, or when capacity-warning tests use the model's positive recipe floor as an incidental fixture. Also use when a recipe's resource shape changes and the checked-in contexts or tests still declare the old per-replica slot cost."
 category: architecture
-date: 2026-12-17
-version: "1.1.0"
+date: 2026-12-19
+version: "1.2.0"
 user-invocable: false
-tags: [autoscaling, serving, replica-floor, pool-enablement, config-layers, runtime-authority, capacity-check, sealed-record, release, engine-variants, test-fixtures]
+tags: [autoscaling, serving, replica-floor, pool-enablement, config-layers, runtime-authority, capacity-check, sealed-record, release, engine-variants, test-fixtures, resource-shape, slot-cost]
 ---
 
 # Serving Replica Floor Enablement
@@ -15,9 +15,9 @@ tags: [autoscaling, serving, replica-floor, pool-enablement, config-layers, runt
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-12-17 |
-| **Objective** | Change a serving replica floor, prove that the runtime reads the intended layer for each engine, and keep the pool, capacity, and test evidence consistent. |
-| **Outcome** | Operational. Merged floor changes proved the runtime layer, the load and startup behavior, and the capacity checks. The amendment adds the selected engine-variant floor layer and the incidental positive-floor test fixture failure. |
+| **Date** | 2026-12-19 |
+| **Objective** | Change a serving replica floor or resource shape, prove that the runtime reads the intended layer for each engine, and keep the pool, capacity, and test evidence consistent. |
+| **Outcome** | Operational. Merged floor changes proved the runtime layer, the load and startup behavior, and the capacity checks. The amendments add the selected engine-variant floor layer, the incidental positive-floor test fixture failure, and the recipe slot-cost branch. |
 
 ## When to Use
 
@@ -30,18 +30,20 @@ Use this skill when these conditions apply:
 - A floor change must ride a release that pins a content-addressed pool record.
 - A model declares engine variants or a cluster pins an engine, and the floor edit must cover the recipe view that the runtime selects.
 - A floor change makes capacity-warning tests fail that used the model as an incidental positive-floor fixture.
+- A recipe's resource shape changes (engine, parallelism, per-replica slot cost) and a checked-in context or a test still declares the old shape.
 
 ## Verified Workflow
 
 ### Quick Reference
 
-Keep four rules:
+Keep five rules:
 
 ```text
 1. Resolve every layer the runtime can read before you edit: deployment policy, base cluster recipe, and the selected engine-variant recipe.
 2. A floor configures an enabled pool. It does not create the pool.
 3. Pick the start path from the floor value: zero permits the on-demand load, above zero requires the operator pool start.
 4. A floor rotates the sealed pool record. Add the model to the release re-authoring list.
+5. Check the slot cost too: every checked-in context that declares the model's per-replica slot cost must match the resolved recipe shape, and every test that pins the exact slot arithmetic must match the new shape. The capacity check catches that drift across every lane, not only the production lane, only in CI.
 ```
 
 ### Suggested Approach
@@ -62,6 +64,8 @@ Keep four rules:
 
 7. **Verify the pair and the behavior.** Run the tests that pin the policy floor to the recipe floor, the deployment-context tests, and the capacity checks. If the model's positive recipe floor was a fixture in unrelated capacity-warning tests, those tests can fail with no warning after the floor becomes zero. Search test references to the model, not only tests that pin the production floor. Replace the incidental fixture with a stable positive-floor recipe, or declare the bound in the bounded test context. Record the exact command and result. If the live operator tree is not writable, state that the change ships in the next release and give the one-time operator start commands.
 
+8. **Match the slot cost across every checked-in context and test pin.** A change that edits a recipe's engine, parallelism, or slot cost changes the resolved cost for the model. Edit the per-replica slot cost in every checked-in context that declares the model, in the same change. Search the tests for the model and for the exact slot arithmetic before you edit; capacity-warning tests pin the cost as an incidental fixture. The capacity check fails in CI, not locally, and the failure names every lane. Keep the declarations and the test reconciliation in the same commit as the recipe edit.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -72,6 +76,7 @@ Keep four rules:
 | Attempt 4 | Summed only the policy floors to predict the capacity check. | The check charged every declared recipe floor, including pools with no desired record, so the reported footprint was much larger. | Read the check's demand model. A shortfall can be a warning, not a refusal. Record the check type. |
 | Attempt 5 | Edited the base recipe cluster floor and the deployment policy, then verified only the base recipe view. | A cluster pin selected a variant recipe. The variant cluster recipe replaced the base cluster recipe, and the variant's own top-level floor stayed above zero. The unbounded runtime floor did not change. | Resolve each selected engine view and edit its floor: base cluster, variant recipe, and policy. Assert every view. |
 | Attempt 6 | Updated only the tests that asserted the production floor, then ran those tests. | Unrelated capacity-warning tests used the demoted model's positive recipe floor as an incidental fixture. At floor zero they emitted no warning and failed. | Find tests that rely on the model's positive floor as a fixture. Replace it with a stable positive-floor recipe or a declared test floor. |
+| Attempt 7 | Changed a recipe's engine and slot cost while the checked-in contexts, including non-production lanes, kept the old per-replica declaration. | The capacity check failed across the non-production lanes in CI; the production lane was consistent already. | Keep the per-replica slot cost equal between every checked-in context and the resolved recipe in the same change, and reconcile the tests that pin the exact cost. |
 
 ## Results & Parameters
 
@@ -91,7 +96,7 @@ engine_variants:
   <engine>:
     autoscale_min_replicas: 0
 
-# Deployment-policy layer: the mirrored floor and its slots.
+# Deployment-policy layer: the mirrored floor and the per-replica slot cost the resolved recipe uses.
 policy:
   models:
     <model>:
@@ -109,6 +114,7 @@ Start an enabled pool once when the desired record is absent:
 ### Expected Output
 
 - The cookbook floor and the policy floor agree.
+- The per-replica slot cost in every checked-in context matches the resolved recipe shape.
 - Each selected engine view resolves to the intended floor.
 - The pool reports one live or desired replica after the operator start.
 - The on-demand load path refuses the model with a protected-tier code.
@@ -122,6 +128,7 @@ Start an enabled pool once when the desired record is absent:
 | --------- | --------- | --------- |
 | Production model-serving control plane | Merged floor-policy change for five model families, with a sealed-record follow-up and a full CI pass. | [notes.md](./serving-replica-floor-enablement.notes.md) |
 | Production model-serving control plane | Zero-floor change on a model with a selected engine variant and incidental positive-floor test fixtures; full CI pass. | [notes.md](./serving-replica-floor-enablement.notes.md) |
+| Production model-serving control plane | Engine-shape change (engine, parallelism, slot cost) across checked-in contexts; full CI pass. | [notes.md](./serving-replica-floor-enablement.notes.md) |
 
 ## References
 

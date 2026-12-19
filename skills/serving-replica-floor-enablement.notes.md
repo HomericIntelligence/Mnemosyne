@@ -96,3 +96,22 @@ Validation for the amendment: focused tests passed after the fixture updates
 (the exact command and count are withheld because they identify the source
 repository); the full CI run passed on the final head, including lint,
 typecheck, documentation generation, capacity checks, and all test shards.
+
+## Amendment 2026-12-19: Recipe slot cost across checked-in contexts
+
+A follow-up engine-shape change for a small group of models hit a gap that
+the original entry did not cover. The recipes moved to a new engine and a new
+parallelism, which changed the per-replica slot cost. The production lanes
+were already consistent after an upstream floor change, so the checked-in
+non-production contexts kept the old slot cost. The capacity check failed in
+CI across the non-production lanes. The change updated the per-replica slot
+cost in every checked-in context that declared the models and reconciled the
+tests that pinned the old exact cost: two capacity-warning tests that used the
+model's cost as an incidental fixture and one service test that named a model
+dropped from the contexts. No runtime change was needed; only declarations
+and tests moved.
+
+Validation for the amendment: focused capacity, deployment-context and
+paths tests passed after the fix (the exact commands and counts are withheld
+because they identify the source repository); the full CI run passed on the
+final head of the change, including capacity checks and all test shards.
