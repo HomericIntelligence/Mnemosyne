@@ -1,10 +1,10 @@
 ---
 name: bluegreen-reload-candidate-worker-replay
 license: BSD-3-Clause
-description: "Reload a front-end gateway by blue/green handoff while workers are live, and read the real rejection reason. Use when: (1) an in-place gateway restart times out or reports a release mismatch, (2) the front-end log says the candidate worker readiness timed out and the active generation remains serving, (3) you must load a front-end change without a cold restart, (4) a dashboard shows no entries for the new generation."
+description: "Reload a front-end gateway by blue/green handoff while workers are live, and read the real rejection reason. Use when: (1) an in-place gateway restart times out or reports a release mismatch, (2) the front-end log says the candidate worker readiness timed out and the active generation remains serving, (3) you must load a front-end change without a cold restart, (4) a dashboard shows no entries for the new generation, or (5) a source fix did not take effect after a reload, because a long-running process still holds the old module in memory."
 category: debugging
 date: 2026-10-29
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 verification: verified-local
 tags: [blue-green, gateway-reload, candidate-readiness, worker-registration, handoff, dashboard-lag]
@@ -75,6 +75,8 @@ grep -n "candidate rejected\|reload rejected\|phase=candidate" <gateway log>
 7. Code of a separate long-lived process (a pool supervisor, a credential
    routine) is not necessarily reloaded by a front-end handoff. Check which
    processes start in the candidate before you rely on a reload for a patch.
+8. Find the process that runs the failing check before any reload. Read which component owns the failing operation (the process that fulfills the request, not the process that you call). Then confirm read-only with `ps` and the executable path of that process. A long-running process keeps the old module in memory until it restarts. A reload of a different process, for example the operator, cannot change it.
+9. Use the supported hot path when that process is part of the front-end runtime: render a candidate generation, wait until it is ready, flip, then drain. This keeps the allocation. Never use a cold restart to load one fix.
 
 ## Failed Attempts
 
@@ -83,6 +85,7 @@ grep -n "candidate rejected\|reload rejected\|phase=candidate" <gateway log>
 | Restart with a wait while workers were live | Ran the admin restart with its wait | The candidate had no workers, readiness timed out, and the CLI printed a timeout that named a release path | The cause is in the lifecycle log; read it first |
 | Reload to load a supervisor patch | Reloaded the front end after patching the supervisor module | The handoff replaced the front runtime, not the pool supervisor process | Prove which process loads the changed code before you choose the reload |
 | Judge the reload by the dashboard | Looked at the dashboard right after the handoff | The generation entries lagged about one minute | Verify with the discovery record and a status-only request |
+| Reload the operator for a fix in the control-plane supervisor | Reloaded the process that was easy to reach after a source fix. | A different process, the control-plane supervisor, fulfilled the failing request and still held the old module. | Read the owner of the failing operation, then check the process with `ps` and its executable. Reload that process through the generation handoff. |
 
 ## Results & Parameters
 
