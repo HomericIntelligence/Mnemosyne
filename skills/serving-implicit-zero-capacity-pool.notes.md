@@ -63,3 +63,17 @@ paths, identifiers, and counts omitted by the privacy rules.
 - A dirty or untrusted record counting as "record exists" was a review
   finding: without it, the overlay would mask a blocked state as an available
   implicit pool.
+
+## Group-drain evidence (amendment)
+
+- On a live lane, the deployment policy declared several models of one family
+  while the state directory held a desired-state record for only one of them.
+- Applying the drain verb to every declared model from the policy returned an
+  accepted drain for each and wrote a real out-of-service record (zero
+  replicas) for every record-less declared model. Enumeration from the record
+  directory alone would have skipped them.
+- A lane whose operator was down could not be drained. After the operator
+  returned, the same policy-driven loop drained every declared model and the
+  out-of-service records then existed for all of them.
+- Verification read the desired-state record of each declared model for the
+  out-of-service marker; the pre-drain directory count was not used as proof.
