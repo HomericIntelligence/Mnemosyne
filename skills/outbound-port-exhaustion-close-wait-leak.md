@@ -36,7 +36,7 @@ tags: [ephemeral-ports, EADDRNOTAVAIL, close-wait, socket-leak, reverse-proxy, s
 ss -s
 ss -tan | awk '{print $1}' | sort | uniq -c            # count by state
 cat /proc/sys/net/ipv4/ip_local_port_range             # about 28k ports by default
-ss -tan state close-wait | awk '{print $4}' | sort | uniq -c | sort -rn | head   # group by peer
+ss -tan -H state close-wait | awk '{print $5}' | sort | uniq -c | sort -rn | head   # group by peer
 ss -tanp state close-wait | grep -o 'pid=[0-9]*' | sort | uniq -c | sort -rn      # group by process
 ```
 
