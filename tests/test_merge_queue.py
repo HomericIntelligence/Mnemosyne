@@ -313,6 +313,7 @@ def test_workflows_keep_existing_least_privilege_permissions() -> None:
     assert release_jobs["package-linux-x86"]["with"]["publish"] is False
     assert release_jobs["release-linux-x86"]["with"]["publish"] is True
     assert release_jobs["release-linux-x86"]["permissions"] == {
+        "actions": "read",
         "contents": "write",
         "packages": "write",
         "id-token": "write",
