@@ -1,13 +1,13 @@
 ---
 name: wire-capability-probe-before-config-registration
 license: BSD-3-Clause
-description: "Probe a deployed service's wire capability with minimal live requests before an installer writes client configuration that depends on it, and hold the last known-good form when the probe is unsupported or inconclusive. Use when: (1) an installer or refresh writes references in a new wire form that the current source supports, (2) a deployment record's version or source fields would decide what the serving binary supports, (3) the deployed endpoint answers a not-found error for the new form while the old form still answers, (4) a fallback mode must flip automatically after the deployment upgrades, or (5) the conclusive unsupported outcome and the inconclusive outcome select the same fallback mode, and the final message must not report a definite rejection for an inconclusive probe."
+description: "Probe a deployed service's wire capability with minimal live requests before an installer writes client configuration that depends on it, and hold the last known-good form when the probe is unsupported or inconclusive. Use when: (1) an installer or refresh writes references in a new wire form that the current source supports, (2) a deployment record's version or source fields would decide what the serving binary supports, (3) the deployed endpoint answers a not-found error for the new form while the old form still answers, (4) a fallback mode must flip automatically after the deployment upgrades, (5) the conclusive unsupported outcome and the inconclusive outcome select the same fallback mode, and the final message must not report a definite rejection for an inconclusive probe, or (6) a not-found-class fallback is a normal state and must not emit a warning."
 category: tooling
-date: 2026-11-30
-version: "1.1.0"
+date: 2026-12-19
+version: "1.2.0"
 user-invocable: false
 verification: verified-live
-tags: [installer, deployment-record, version-skew, capability-probe, adaptive-registration, fallback, wire-compatibility, refresh, model-serving, diagnostics, inconclusive]
+tags: [installer, deployment-record, version-skew, capability-probe, adaptive-registration, fallback, wire-compatibility, refresh, model-serving, diagnostics, inconclusive, silent-fallback]
 ---
 
 # Wire-Capability Probe Before Config Registration
@@ -16,9 +16,9 @@ tags: [installer, deployment-record, version-skew, capability-probe, adaptive-re
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-11-30 |
+| **Date** | 2026-12-19 |
 | **Objective** | Stop an installer from registering client references that the deployed service binary cannot route. |
-| **Outcome** | Successful — the installers probe the live endpoint, select the reference form from a decision table, hold the safe form when the probe is inconclusive, flip to the new form automatically after the deployment upgrades, and keep a definite rejection separate from an inconclusive probe. |
+| **Outcome** | Successful — the installers probe the live endpoint, select the reference form from a decision table, hold the safe form when the probe is inconclusive, flip to the new form automatically after the deployment upgrades, keep the conclusive unsupported fallback silent, and warn only for an inconclusive probe. |
 
 ## When to Use
 
@@ -26,7 +26,7 @@ tags: [installer, deployment-record, version-skew, capability-probe, adaptive-re
 - The current source tree supports the new form, and you are about to conclude that the deployed binary supports it too.
 - A deployment record, manifest, or registry names a version or a source revision, and you would trust that field to learn what the serving binary runs.
 - The deployed endpoint answers a not-found-class error for the new form while the old form still answers.
-- A conclusive unsupported result and an inconclusive result select the same fallback mode, and you write the final user message.
+- A conclusive unsupported result and an inconclusive result select the same fallback mode, and you must decide which outcome warns and what the final summary says.
 - You design a fallback mode and need decision rules for supported, unsupported, and inconclusive probes.
 
 ## Verified Workflow
@@ -43,7 +43,9 @@ Re-probe on every refresh.
 
 Both the conclusive unsupported outcome and every inconclusive outcome
 select the old form. Record the probe outcome separately from the selected
-mode, and print a distinct message for each.
+mode. The conclusive unsupported fallback is normal and silent: do not warn
+and do not repeat a rejection claim in the final summary. Warn only for an
+inconclusive probe, and name the failed evidence.
 ```
 
 Decision table:
@@ -51,7 +53,7 @@ Decision table:
 | Old form | New form | Mode to register |
 | --------- | --------- | ----------------- |
 | answers   | answers   | new form |
-| answers   | not-found-class error | old form |
+| answers   | not-found-class error | old form (normal, silent fallback) |
 | answers   | 5xx, timeout, auth failure, cold target, redirect | old form, warn (inconclusive) |
 | no answer | any answer | old form, warn (inconclusive) |
 
@@ -66,14 +68,15 @@ Decision table:
 3. Send the minimal request in the old form first. Require a success status.
    Without that baseline, the probe cannot blame the form.
 4. Send the same minimal request in the new form. A success status selects
-   the new form. A not-found-class error selects the old form. Any other
-   result is inconclusive; select the old form and warn. Record the outcome
-   as supported, unsupported, or inconclusive. Keep it separate from the
-   selected mode.
+   the new form. A not-found-class error selects the old form as a normal,
+   silent fallback. Any other result is inconclusive; select the old form and
+   warn. Record the outcome as supported, unsupported, or inconclusive. Keep
+   it separate from the selected mode.
 5. Write the configuration in the decided mode. Keep the full inventory in
    both modes: the mode changes the reference form, not the registered set.
    Do not derive the final message from the mode alone. The unsupported and
-   inconclusive outcomes both select the old form.
+   inconclusive outcomes both select the old form, but only the inconclusive
+   outcome warns.
 6. Bake the decided mode into every background component that rewrites the
    same configuration (a monitor, a refresher, a scheduler). A background
    component must not re-probe or rewrite forms on its own, or it flips the
@@ -88,10 +91,10 @@ Decision table:
 9. While the gap is open, restore the live configuration to the last
    known-good form first, then ship the probe. Do not leave live inference
    broken while a fix is in review.
-10. Print the probe outcome with the selected mode. A conclusive unsupported
-    outcome states a definite rejection and the refresh path. An
-    inconclusive outcome names the failed evidence and does not claim a
-    rejection.
+10. Print the selected mode and the registered reference form. The conclusive
+    unsupported outcome is a normal fallback: do not emit a warning and do not
+    repeat a rejection claim in the final summary. An inconclusive outcome
+    warns and names the failed evidence.
 
 ## Failed Attempts
 
@@ -100,7 +103,8 @@ Decision table:
 | 1 | Trusted the deployment record's version and source fields to conclude that the serving binary supported the new reference form | The fields described the record producer; the serving binary ran an older release; every request in the new form answered a not-found error on every route | Verify the capability with a live request. Treat record identity fields as producer provenance only |
 | 2 | Registered the new form unconditionally, because the current source canonicalizes it at request time | Live requests failed for every client; the deployed error text did not exist anywhere in the source tree | Absent error text in the source is evidence of an older deployed binary. Probe before you write |
 | 3 | Left the live client configuration on the new form while the gap was open, and planned to fix it in a follow-up change | Live inference broke for the whole gap window; a restore to the previous configuration became an extra emergency step | Restore the last known-good configuration first. Ship the adaptive probe second |
-| 4 | Keyed the final summary text only on the selected mode | The conclusive unsupported outcome and every inconclusive outcome select the old form; an inconclusive probe printed a definite rejection and contradicted its own warning | Store the probe outcome separately. Gate the definite rejection on the conclusive unsupported branch only. Print a distinct inconclusive message with the failed evidence |
+| 4 | Keyed the final summary text only on the selected mode | The conclusive unsupported outcome and every inconclusive outcome select the old form; an inconclusive probe printed a definite rejection and contradicted its own warning | Store the probe outcome separately. Keep the conclusive unsupported outcome silent. Print a distinct warning with the failed evidence only for an inconclusive probe |
+| 5 | Emitted a warning and repeated a rejection line in the final summary for every conclusive not-found-class fallback | The deployed service that predates the new reference form is a normal state; the warning appeared on every install run and reported a problem while the old form worked | Treat the conclusive unsupported fallback as normal and silent. Reserve warnings for inconclusive probes |
 
 ## Results & Parameters
 
@@ -121,21 +125,21 @@ Mode rules:
 ```text
 supported      form-new answers success            -> register form-new; report acceptance
 unsupported    form-new answers not-found-class
-               while form-old answers success      -> register form-old; report a definite rejection
-inconclusive   any other result                    -> register form-old; warn; do not report a rejection
+               while form-old answers success      -> register form-old; silent normal fallback
+inconclusive   any other result                    -> register form-old; warn and name the failed evidence
 outcome        record supported, unsupported, or inconclusive separately from the mode
 re-probe       every refresh and endpoint move     -> flip when supported
 ```
 
 ### Expected Output
 
-- The installer prints the decided mode, the probe outcome, and the evidence
-  for both.
-- In the unsupported outcome, the installer states a definite rejection and
-  the refresh path. In the inconclusive outcome, it names the failed evidence
-  and does not claim a rejection.
-- In the old-form mode, the installer tells the user to run a refresh after
-  a deployment change that accepts the form; the refresh then flips the form.
+- The installer prints the decided mode and the registered reference form.
+- The conclusive unsupported outcome is silent: no warning and no rejection
+  claim in the final summary.
+- The inconclusive outcome warns and names the failed evidence. It selects the
+  old form and does not claim a rejection.
+- Re-probing on refresh flips the old form to the new form when the deployment
+  accepts it. The normal fallback needs no per-run message.
 - The background components honor the baked mode between user runs.
 
 ## Verified On
@@ -144,6 +148,7 @@ re-probe       every refresh and endpoint move     -> flip when supported
 | --------- | --------- | --------- |
 | A model-serving platform | Client installer rewrite with a new provider-qualified reference form | The deployment record named a current source revision, but the serving binary predated the canonicalization; two independent live probe passes confirmed the gap. Evidence in [notes](wire-capability-probe-before-config-registration.notes.md) |
 | A model-serving platform (follow-up review) | Review of the same installers after the probe shipped | The final text keyed only on the selected mode. Because both the unsupported and inconclusive outcomes select the old form, an inconclusive probe printed a definite rejection. Evidence in [notes](wire-capability-probe-before-config-registration.notes.md) |
+| A model-serving client installer | Removal of the expected not-found warning | The installer now treats the not-found prefix probe as a normal bare-id fallback with no warning or summary rejection line; inconclusive probes still warn. Evidence in [notes](wire-capability-probe-before-config-registration.notes.md) |
 
 ## References
 

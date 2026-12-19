@@ -64,3 +64,21 @@ product names are generalized.
   credential and for a non-2xx baseline probe. Assert it is present for a
   plain success plus a prefixed not-found. Run the focused tests on the base
   commit and confirm that they fail for the intended reason.
+
+## Follow-up: the conclusive unsupported fallback must stay quiet
+
+- A later setup-script fix found that the client installer warned each time
+  the live gateway answered 404 for the prefixed reference form and served the
+  plain form. The final summary also repeated the rejection claim, although
+  the plain-form configuration worked.
+- Fix: remove the warning for the conclusive 404 fallback and remove the
+  summary rejection text. Keep warnings for the inconclusive outcomes: a
+  missing credential, a non-404 prefixed response, or no live probe target.
+- Contract test: the prefixed-rejection case now asserts that neither the 404
+  warning nor the summary rejection text appears, and that the full model
+  inventory registers as bare ids.
+- Verification: the contract suite passed (135 tests), the focused rerun
+  passed (4 tests), and a live run with an isolated temporary client
+  configuration exited 0 with the plain mode and no warning.
+- A server-side alias change was not necessary and was reverted. The
+  client-side fallback alone now keeps the old-form path quiet.
