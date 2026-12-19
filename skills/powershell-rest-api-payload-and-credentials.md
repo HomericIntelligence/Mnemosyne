@@ -2,7 +2,7 @@
 name: powershell-rest-api-payload-and-credentials
 description: "Build a correct UTF-8 JSON request payload and read an API token from Git credential storage without printing it, in Windows PowerShell 5.1 when the GitHub CLI is unavailable. Use when: (1) a REST write returns 422 and the error echoes object properties such as PSPath or PSDrive, (2) non-ASCII characters in a request body arrive as question marks, (3) gh is absent or unauthenticated and a token must come from git credential fill, (4) a request body must be sent as explicit UTF-8 bytes, or (5) ConvertTo-Json keeps echoing the body as an object and the payload must survive byte-exact — then build the JSON in Python and send the file with -InFile."
 category: tooling
-date: "2026-12-17"
+date: "2026-12-18"
 version: "1.1.0"
 user-invocable: false
 tags: [powershell, rest-api, utf-8, json-payload, git-credential, github-api, windows, http-422, http-400, invoke-restmethod, in-file]
@@ -56,10 +56,11 @@ Invoke-RestMethod -Uri $uri -Method Post -Headers $headers `
 ```powershell
 # 1) Token: use the Path A credential block (step 1) and headers.
 
-# 2) Build the payload file in Python. argv keeps shell quoting safe.
-#    ensure_ascii=False keeps non-ASCII characters as real characters. A file
-#    opened with encoding='utf-8' is written without a BOM.
-python -c "import json,sys; body=open(sys.argv[1],encoding='utf-8').read(); json.dump({'title':sys.argv[2],'head':sys.argv[3],'base':'main','body':body},open(sys.argv[4],'w',encoding='utf-8'),ensure_ascii=False)" $bodyPath $title $head $payloadPath
+# 2) Build the payload file in Python. argv keeps shell quoting safe:
+#    (bodyPath, title, head, base, payloadPath). ensure_ascii=False keeps
+#    non-ASCII characters as real characters. A file opened with encoding='utf-8'
+#    is written without a BOM.
+python -c "import json,sys; body=open(sys.argv[1],encoding='utf-8').read(); json.dump({'title':sys.argv[2],'head':sys.argv[3],'base':sys.argv[4],'body':body},open(sys.argv[5],'w',encoding='utf-8'),ensure_ascii=False)" $bodyPath $title $head $base $payloadPath
 
 # 3) Send the file. -InFile transmits the file bytes as-is. There is no
 #    ConvertTo-Json and no string re-encoding on this path.
@@ -148,7 +149,7 @@ Invoke-RestMethod -Uri $uri -Method Post -Headers $headers `
 
 ```powershell
 # Payload build (argv keeps quoting safe; UTF-8 without BOM)
-python -c "import json,sys; body=open(sys.argv[1],encoding='utf-8').read(); json.dump({'title':sys.argv[2],'head':sys.argv[3],'base':'main','body':body},open(sys.argv[4],'w',encoding='utf-8'),ensure_ascii=False)" $bodyPath $title $head $payloadPath
+python -c "import json,sys; body=open(sys.argv[1],encoding='utf-8').read(); json.dump({'title':sys.argv[2],'head':sys.argv[3],'base':sys.argv[4],'body':body},open(sys.argv[5],'w',encoding='utf-8'),ensure_ascii=False)" $bodyPath $title $head $base $payloadPath
 
 # Pre-send verification of the payload file
 python -c "import json,sys; d=json.load(open(sys.argv[1],encoding='utf-8')); assert isinstance(d['body'], str); print('body is a string, chars:', len(d['body']))" $payloadPath
