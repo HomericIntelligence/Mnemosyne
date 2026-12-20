@@ -319,3 +319,37 @@ The existing checkout and its registered worktrees were not modified or deleted.
 shared-object clone depends on the source object store, so keep that source checkout
 available for the run. A longer timeout on a fresh remote clone was not verified as a
 recovery path.
+
+## Run evidence (2026-10-18 wave: provider free-tier access refusal)
+
+- A wave used a gateway-served model for the planner and reviewer roles and a
+  provider-hosted free-tier model for the implementer role. The first implementer
+  jobs failed within seconds of worktree creation with
+  `agent_error: opencode2_fatal_error_event: provider.auth ... free models aren't
+  available from your current network ... abusive traffic from this IP address`.
+  The circuit breaker logged a non-service exception and did not trip.
+- Items lost implementation attempts; the affected group ended
+  `FAIL:implement_exhausted` while planner and reviewer jobs on the gateway model
+  kept running. A second loop on the same host with the same implementer model
+  logged the same signature.
+- Pinning the implementer model and the base `--model` to the gateway-served
+  model removed the signature; implementer jobs then started normally. The
+  fast-failed attempts had created pre-PR implementation lanes and durable
+  records; a relaunch needs the lane-recovery record disposition first.
+
+## Dry-run evidence (planning poison is a simulation artifact)
+
+- A `--dry-run` over the same issue set reported each planning-routed item that
+  had no captured default-branch revision in durable state as
+  `FAIL:poisoned: planning source requires a captured full revision`. Planning
+  items whose durable payload already held a captured revision showed
+  `RESUMABLE at planning`.
+- Source inspection: the dry-run path logs `[dry-run] would submit ...` and
+  routes the step outcome without running the job-completion handler. The
+  repo-stage job-completion handler is what writes the captured default-branch
+  revision; the planning stage guard raises when the planner job request is
+  built without that revision, and the coordinator exception path finishes the
+  item as `poisoned: <exception>`.
+- The next live run completed repo intake preparation first; no planning item
+  showed this poison and the same items entered planning normally. No labels or
+  durable records were changed for these items.
