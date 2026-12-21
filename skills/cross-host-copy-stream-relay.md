@@ -1,9 +1,9 @@
 ---
 name: cross-host-copy-stream-relay
-description: "Stream a file copy whose source and destination are both remote hosts through the invoking host, resume an interrupted copy from the stage size, and never bound a large transfer with a fixed timeout. Use when a copy design would give one command a remote source and a remote destination, when the two ends are on different clusters, or when a tool check proved unreliable in production."
+description: "Stream a file copy whose source and destination are both remote hosts through the invoking host, resume an interrupted copy from the stage size, and never bound a large transfer with a fixed timeout. Use when a copy design would give one command a remote source and a remote destination, when the two ends are on different clusters, when a tool check proved unreliable in production, when a killed driver may have left live remote ends, when overlapping writes made a stage larger than its source, or when a dry-run probe passed but the apply write was refused."
 category: tooling
 date: 2026-11-23
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 license: BSD-3-Clause
 tags:
@@ -16,6 +16,10 @@ tags:
   - digest-verify
   - scheduler-limit
   - read-only-target
+  - driver-death
+  - orphan-process
+  - stage-corruption
+  - concurrent-writer
 ---
 
 # Cross-Host Copy Stream Relay
@@ -39,6 +43,9 @@ Use this entry when:
 - A check proves that a tool exists on PATH, but the needed behavior is variant-specific, for example flags that only one implementation provides.
 - A large transfer can run longer than any fixed wall-clock bound, or a previous run timed out before the file ended.
 - An interrupted copy can resume from a state file instead of restarting from byte zero.
+- A relay driver stopped mid-transfer (signal, supervisor kill, or a lost session), and the remote ends can outlive it.
+- A stage is larger than its source, or two copies or resumes wrote the same stage.
+- A dry-run directory probe passed, but the target stage open failed with permission denied.
 
 ## Verified Workflow
 
@@ -113,6 +120,46 @@ Verification steps:
    node, publish after the digest matches, and remove the stage by rename or
    link. Restore the store mode inside the same session that changed it.
 
+8. **Stop orphan remote ends before a relaunch after driver death.**
+   A killed local driver can leave the remote ends alive. Before a relaunch,
+   check both hosts:
+   - Source host: a live reader (`tail -c +<offset>`) for the source path.
+   - Target host: a live writer (`cat`) that holds the stage file open
+     (`/proc/<pid>/fd`).
+   Match exact process names (`pgrep -x tail`, `pgrep -x cat`), then filter
+   with `/proc/<pid>/cmdline` or `/proc/<pid>/fd` for the path. Do not use a
+   remote `pgrep -f` or `pkill -f` with the path as the pattern: the shell
+   that carries the ssh command line contains the pattern and can match its
+   own session. See
+   [Wait for process exit without self-match](wait-for-process-exit-without-self-match.md).
+
+9. **Validate the stage before you resume.**
+   Resume only a stage that exactly one writer produced, with a size at or
+   below the source size. A stage larger than the source, or one with two
+   known writers, has interleaved streams: delete it and restart from byte
+   zero with one writer. The target digest gate still verifies the whole
+   file before publish; the size check prevents a wasted full copy.
+   A stage whose size is static while a writer holds it open is a blocked
+   orphan, not progress. Stop the writer, then decide the stage from its size.
+
+10. **Read a denied stage open as a read-only store, not a transient fault.**
+    A dry-run directory probe checks reach, not write access: it can pass on
+    a read-only store, and the refusal appears only when the apply opens the
+    stage. A `Permission denied` error on the stage path means the store
+    mode is an owner decision. Do not retry the apply until the owner opens
+    the store. The owner opens it for the copy and restores it with a trap
+    (see the decision branch below and
+    [Shared filesystem group directory provisioning](shared-fs-group-directory-provisioning.md)).
+
+11. **Detach a long driver from a supervisor that kills its children.**
+    A supervisor that bounds background shells sends a termination signal and
+    can leave the remote ends alive. Launch the relay driver in a new session
+    with an operator-owned log (see
+    [Detached launch survives harness restart](detached-launch-survives-harness-restart.md)).
+    Where the `setsid` binary is absent, for example on macOS, use a
+    double-fork launcher that calls `os.setsid()` before it execs the command.
+    Detachment protects the driver only; if the driver dies, still do step 8.
+
 ### Decision Branches
 
 | Condition | Decision |
@@ -120,11 +167,16 @@ Verification steps:
 | The copy design gives one command a remote source and a remote destination | Replace it with two one-sided commands connected by a stream |
 | The source and target are on different clusters, and no node mounts both | Stream bytes through the invoking host; never assume one scheduler job moves both ends |
 | The source cluster cannot allocate the requested node (missing account or QOS, or fully allocated nodes) | Run the read-only source check on the source login node, and disclose the fallback; keep the heavy destination-side hash on the destination compute node |
-| The target store is mode 555 and must stay read-only | Open it with `chmod 755` for staging and publish; restore 555 via an exit trap even on failure |
+| The target store is mode 555 and must stay read-only | The store owner opens it with `chmod 755` for staging and publish, and restores `555` via an exit trap even on failure; an account that does not own the store asks the owner and does not change the mode |
 | A staged file is corrupt | Verify the target digest before publish; leave the stage on failure by default, or delete it when the task says to |
+| Two writers appended to one stage, or the stage size is larger than the source | Streams interleaved: the stage is corrupt; delete it and restart one writer from zero |
 | The transfer can exceed any fixed time bound | No timeout on the stream; bound only probes and the digest |
 | An interrupted copy must not restart | Stream from the existing stage size; refuse an oversized stage |
 | A tool exists, but the needed option is variant-specific | Probe the behavior, or remove the variant-specific option |
+| The driver died, or a supervisor killed it | Check both hosts for orphan source readers and target writers; stop them before any relaunch; then validate the stage by size and writer count |
+| The stage size does not change while a writer holds its file descriptor open | The writer is a blocked orphan; stop it, then decide the stage from its size |
+| The dry-run directory probe passed, but the apply stage open returns permission denied | The store is read-only; the owner opens it with a restore trap before the apply; do not retry the apply as a transient fault |
+| A long relay runs under a supervisor that kills child shells | Detach the driver in a new session with an owned log; if the driver dies anyway, its remote ends can outlive it |
 
 ## Failed Attempts
 
@@ -136,6 +188,9 @@ Verification steps:
 | Fixed timeout on the transfer | A 3600 second timeout bounded the whole transfer process | A 36 GB copy over the relay exceeded one hour; the timeout aborted a copy whose stage was complete but unpublished | No bound on the byte stream; bound only the probes and the target digest |
 | Restart an interrupted copy from zero | Each retry re-ran the full copy instead of resuming the stage | Multihour copies restarted after every interruption and never finished | Resume from the stage size; the resumed prefix is verified by the final digest |
 | Staging into a read-only store without a close trap | `chmod 755` ran, then the copy failed mid-transfer and the operation went away | The store remained writable for outside writers after the operation ended | Restore mode 555 via an exit trap inside the same session that changed the mode |
+| Relaunch while orphan ends held the stage | A killed driver's remote `tail -c` and `cat` stayed alive; a new run resumed the same stage | Two writers appended interleaved bytes; the stage grew past the source size, and no error named the overlap | Stop orphan source readers and target writers before the relaunch; refuse and delete a stage larger than the source |
+| Pattern-matched orphan cleanup over ssh | The remote cleanup used `pgrep -f` or `pkill -f` with the path pattern | The shell that carries the ssh command line contains the pattern, and the kill loop signaled its own session | Match exact process names with `pgrep -x`, then filter `/proc/<pid>/cmdline` or `/proc/<pid>/fd` |
+| Retried a denied stage open as a transient fault | Re-ran the apply on a read-only target store after the dry-run probe passed | The probe checks reach, not write access; each apply was refused on the stage open | The owner opens the store for the copy with a restore trap; the dry-run probe is not a write check |
 
 ## Results & Parameters
 
@@ -152,6 +207,11 @@ verify.digest:  SHA-256 of the staged file on the target host, compared before p
 probes.timeout: short bounded timeout on reads and hashes only
 publish:        rename or hard link after digest match; stage removed after publish
 target.mode:    555 restored at exit via trap, even on failure
+orphan.source:  pgrep -x tail, filtered by /proc/<pid>/cmdline for the source path
+orphan.target:  pgrep -x cat, filtered by /proc/<pid>/fd for the stage path
+stage.valid:    one writer and stage size <= source size
+stage.corrupt:  stage size > source size, or two writers: delete and restart from byte zero
+driver.detach:  new session with an owned log; double-fork + os.setsid() where the setsid binary is absent
 ```
 
 ### Expected Output
@@ -162,6 +222,9 @@ target.mode:    555 restored at exit via trap, even on failure
 - The destination-side digest confirms the whole file; the source-side fallback, when used, is disclosed in the report.
 - Publish never overwrites an existing name.
 - The target store returns to its read-only mode after publish or after failure.
+- A relaunch after driver death finds and stops orphan remote ends before it reads or appends the stage.
+- A stage larger than the source is deleted, and one writer restarts the copy from byte zero.
+- A denied stage open names the store mode, not a transient fault.
 
 ## Verified On
 
@@ -169,7 +232,11 @@ target.mode:    555 restored at exit via trap, even on failure
 | ------- | ------- | ------- |
 | A cross-cluster administrative image copy on one production deployment | A pending release command failed in production with the two-remote rsync design and a one-hour transfer timeout | The relay design, offset resume, bounded probes, and digest verify shipped with a full TDD record; the merged change passed focused tests, lint, typecheck, and the full CI matrix. Generalized provenance in [notes](cross-host-copy-stream-relay.notes.md) |
 | A production cross-cluster image copy (2026-12) | Source and target filesystems on different clusters; a read-only target store | The scheduler-limit fallback and the read-only target directory trap were exercised; the source hash ran on the source login node and the destination hash ran on the destination compute node. Generalized provenance in [notes](cross-host-copy-stream-relay.notes.md) |
+| A cross-cluster image copy (2026-12-19) | A supervisor killed the local relay driver twice; the remote ends outlived the driver, and overlapping resumes interleaved one stage to larger than the source | Orphan ends stopped with exact-name and `/proc` filters; the corrupt stage was deleted; one-writer copy verified by digest on both ends. Generalized provenance in [notes](cross-host-copy-stream-relay.notes.md) |
 
 ## References
 
 - [Slurm Shared-Storage Artifact Relocation](slurm-shared-storage-artifact-relocation.md): single-cluster relocation with promotion and reconciliation.
+- [Wait for process exit without self-match](wait-for-process-exit-without-self-match.md): exact-name and bracket pattern matching for waits and cleanup.
+- [Detached launch survives harness restart](detached-launch-survives-harness-restart.md): new-session launch with an operator-owned log.
+- [Shared filesystem group directory provisioning](shared-fs-group-directory-provisioning.md): a read-only shared directory is an owner decision.

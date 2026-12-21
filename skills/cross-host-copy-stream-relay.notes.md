@@ -87,6 +87,38 @@ The publish happened after the digest match. A digest mismatch removes or
 retains the stage according to the task instruction; the trap still restores
 mode 555 either way.
 
+### The killed-driver and corrupt-stage variant (2026-12-19)
+
+A second production copy of a large cross-cluster image exposed three
+conditions that the first version of the entry did not cover.
+
+- The supervising harness killed the local background relay driver with
+  SIGTERM twice. Each time the local driver exited with no output, while the
+  remote ends stayed alive: a source-side `tail -c` reader and a target-side
+  `cat` writer that held the stage file descriptor open.
+- A second resume attempt ran while an orphan writer still held the stage.
+  Both writers appended to the same stage. The stage grew to about 45 GB
+  against a 37 GB source, with two readers at different offsets, and no
+  output named the overlap. A stage in that state is corrupt; it was deleted
+  and the copy restarted with one writer.
+- The stage size was static for several seconds while the orphan writers
+  held it open. That pattern (no growth, live writer on the file descriptor)
+  identifies blocked orphan ends.
+- Cleanup matched exact process names (`pgrep -x tail`, `pgrep -x cat`) and
+  filtered with `/proc/<pid>/cmdline` and `/proc/<pid>/fd`. A remote
+  `pgrep -f` or `pkill -f` with the path pattern matched the ssh shell's own
+  command line, and the kill loop signaled its own session (exit 255).
+- A dry-run plan reported a copy against a target store at mode 555; the
+  apply refused when it opened the stage (`Permission denied`). The owner
+  opened the store for the copy and restored mode 555 afterward. The final
+  single-writer copy was verified on both hosts: equal SHA-256 digest, equal
+  size, mode 0444 on the target, and no sidecars.
+- A long driver that must outlive a supervisor belongs in a new session with
+  an owned log (see `detached-launch-survives-harness-restart`). Where the
+  `setsid` binary is absent (macOS), a double-fork launcher that calls
+  `os.setsid()` in Python gave the same detachment. A detached driver still
+  leaves remote ends behind if it dies.
+
 ### What the notes do not record
 
 No hostnames, tenant identifiers, paths, account names, or job identifiers are
