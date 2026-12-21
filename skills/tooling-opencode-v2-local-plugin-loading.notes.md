@@ -7,8 +7,9 @@ holds the rules. This file holds the generalized verification records.
 
 The evidence comes from installing locally developed plugins from project
 checkouts on OpenCode v2 public stable releases (v2.0.24 through v2.0.26), in an
-isolated local environment, and from one locally installed provider plugin on
-v2.5.x. All identifiers are generalized.
+isolated local environment, from one locally installed provider plugin on
+v2.5.x, and from a multi-location provider plugin incident on v2.6.4. All
+identifiers are generalized.
 
 ## Experiment records
 
@@ -77,6 +78,23 @@ ls <directory>/index.js
 grep -E '"(main|exports)"' <directory>/package.json
 ```
 
+For a provider registration failure after a restart or reload, compare host
+locations and probe the model-list endpoint:
+
+```bash
+# Host log: plugin loads, provider updates, and failed session drains
+grep -E "loading plugin|provider.updated|Failed to drain Session" <host-log>
+
+# Sequential serving probe; require HTTP 200 and the model entry
+curl -sS -o /dev/null -w '%{http_code}\n' \
+  -H 'Authorization: Bearer <placeholder-token>' \
+  <gateway>/v1/models
+```
+
+Run a small concurrent burst only when needed to confirm a capacity limit.
+Keep the burst bounded, and do not treat a capacity rejection on one request as
+proof that the gateway or model is down.
+
 ## Notes on the failure signature
 
 The silent skip has a distinct signature: presence in the configuration plus
@@ -104,3 +122,41 @@ error or reference; they are covered by their own entries.
   provider's canonical reader did not read, so a "legacy files present" reading of the
   store was misleading. This is the same canonical-reader-rule failure as a dry-run
   reader misreporting a broken store; the fix belongs to the canonical path.
+
+## Transient probe failure at startup or reload — evidence record
+
+- **Scenario.** An OpenCode v2.6.4 host service restarted while 17 sessions had
+  open turns. The new service loaded the provider plugin for each directory
+  location and probed the gateway model-list endpoint once per location. The
+  host model listing and policy allowed the provider, and the model had two
+  live backends.
+- **Diagnosis.** Some location probes did not complete within the plugin's 5 s
+  timeout or got an HTTP 503 capacity rejection. The plugin's setup started
+  from no working registration; when the probe returned no result, setup
+  removed the provider for that location. At drain time, 13 sessions in the
+  failing locations failed with a model-unavailable error. A sibling location
+  whose probe succeeded started turns and received responses seconds later.
+  The failure was per location, not per session model record or provider
+  policy.
+- **Evidence from the host log and session store.** The new service logged
+  plugin loads for each location, then provider-update events immediately
+  before the failed session drains. The failed sessions recorded a
+  provider no-route error. Sessions in the working location started normally
+  after the same restart. Later, a plugin file rewrite triggered a hot reload
+  across all locations; some probes failed again, removed the provider while
+  generations were in flight, and those generations failed on the next step.
+- **Probe reproduction.** A sequential model-list probe returned HTTP 200 in
+  about 1.1 s. A burst of 20 concurrent probes returned 15 HTTP 200 responses
+  and 5 HTTP 503 capacity rejections. The rejection was immediate, so a single
+  probe can hide the capacity limit.
+- **Recovery.** The plugin's timer refresh and later successful reload restored
+  registration. Sessions that received a new prompt after recovery completed
+  normally. A session with no new prompt stayed in the failed state even after
+  the provider returned.
+
+Verification limit: the gateway-side log for the incident was not captured.
+The per-location diagnosis uses the host plugin behavior, timing of
+provider-update events and session drain failures, and the reproduced
+concurrent-probe rejection. Do not treat this entry as proof that every
+model-unavailable error comes from a probe failure; first probe the serving
+endpoint and compare locations.
