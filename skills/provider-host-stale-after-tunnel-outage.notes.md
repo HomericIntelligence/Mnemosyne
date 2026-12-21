@@ -58,3 +58,24 @@ console.log(added ? added.models.length + " models" : "nothing registered")
 - The health probes, isolation check, listing, and live completion were all run after the same
   recovery; no claim is made about earlier states beyond the supervisor log and the observed
   process ages.
+
+## Health status versus request readiness (verified live)
+
+1. A bring-up request for a laptop tunnel fleet found the tunnel supervisor running and four
+   armed `ssh -L` forwards listening on loopback. The supervisor `--once` check reported all
+   four forwards healthy and repaired zero rows.
+2. Health probes answered on all four local ports. Two forwards reported `status: ok` with
+   `record_ok: true` and `credential_ok: true`. An authenticated model listing through each of
+   those two forwards returned HTTP 200 with live model entries.
+3. The other two forwards reported `status: ok` with `record_ok: false` and
+   `credential_ok: false`. An authenticated model listing through each returned HTTP 503 with a
+   record-unavailable error. The published gateway record path was a symbolic link to a target
+   that did not exist, so the edge could not resolve the upstream gateway record.
+4. Decision: the listeners, forwards, edge processes, and supervisor were healthy. The fault was
+   the missing published discovery record, not the tunnel. Re-arming the forwards or restarting
+   the supervisor could not repair it. Report the serving forwards as usable, report the other
+   forwards as blocked on the missing record, and route the record repair to its owner.
+
+Verification limit: the health route kept the top-level `status: ok` value while both readiness
+subfields were false. A probe that checks only the top-level status cannot distinguish a serving
+forward from a non-serving one.
