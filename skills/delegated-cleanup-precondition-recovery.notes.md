@@ -60,6 +60,33 @@ repository, organization, host, path, or identifier names.
   unlanded, and unverifiable worktrees. The local default branch now tracks
   the remote tip with no detached state.
 
+## Incident (date of record: 2026-12-21)
+
+- Target: a shared primary repository checkout with registered worktrees across
+  several workspace locations. The checkout started detached at another branch
+  tip. Its local `<default-branch>` branch was ahead of the remote by one
+  local-only commit and behind it by many commits.
+- Trigger: a delegated tidy run after a home-directory cleanup. The target
+  checkout had two untracked snapshot files; after they were listed in
+  `.git/info/exclude`, the clean-tree gate passed.
+- First attempt: the delegated tool checked out `<default-branch>` and tried
+  `git pull`. The pull failed with exit status 128 because the branch and remote
+  had diverged and no pull reconciliation strategy was configured. The tool
+  reported an unknown cleanup state. It had switched the checkout and
+  fetched/pruned remote-tracking refs, but no worktree or branch deletion had
+  started.
+- Reconciliation:
+  - Compared worktree and local-branch counts with the pre-run inventory.
+  - Inspected the one unique local commit and saved it on a rescue branch.
+  - Moved local `<default-branch>` to `origin/<default-branch>` with a clean
+    checkout reset, then re-verified clean status and the branch tip.
+  - Re-ran the delegated tidy; exit code 0. It removed many clean landed
+    worktrees and merged branches, kept dirty, unlanded, and detached
+    worktrees, and skipped branches checked out in another worktree.
+  - Removed the temporary dependency clone and restored the target checkout to
+    its original detached commit. Local `<default-branch>` remained at the
+    remote tip and the rescue branch remained for the unique commit.
+
 ## Command sequence (generalized)
 
 ```bash
@@ -92,6 +119,13 @@ python3 <installed-helper>.py <clone-path>
 
 # 7. Verify and clean scaffolding
 rm -rf <clone-path>                 # only when it holds no unique work
+
+# 8. Diverged target trunk with a unique local commit (clean checkout)
+git log --oneline origin/<default-branch>..<default-branch>
+git branch <rescue-branch> <default-branch>
+git checkout -B <default-branch> origin/<default-branch>
+git status --porcelain=v1 -b
+# retry delegation, then restore the original detached or branch position
 ```
 
 ## Decision boundaries observed
@@ -114,6 +148,14 @@ rm -rf <clone-path>                 # only when it holds no unique work
   the remote tip, and the required revision re-verified after the repair.
   Any of those three failing sends the checkout to the fresh-clone path or a
   stop, never to a blind fast-forward.
+- A target repository checkout that owns the worktrees must be repaired in
+  place when its local trunk diverges. Cloning it fresh separates the cleanup
+  from the worktrees that need removal. Preserve the unique local commit on a
+  rescue branch; do not merge or rebase the trunk.
+- A failed pull can occur after the tool has switched branches and pruned
+  remote-tracking refs. Check worktree and branch counts before the retry and
+  report the side effects. Restore the original checkout position after cleanup
+  when the tool moved it.
 
 ## Related evidence limits
 
