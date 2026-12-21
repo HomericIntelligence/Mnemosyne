@@ -79,3 +79,27 @@ console.log(added ? added.models.length + " models" : "nothing registered")
 Verification limit: the health route kept the top-level `status: ok` value while both readiness
 subfields were false. A probe that checks only the top-level status cannot distinguish a serving
 forward from a non-serving one.
+
+## Upstream address versus tunnel (verified live)
+
+1. A later check found the same fleet healthy: all four forwards listening, the supervisor cycle
+   with zero repaired rows, and readiness subfields true on all four. Two forwards served an
+   authenticated model listing with HTTP 200. The other two returned HTTP 502 with an
+   upstream-gateway error code and a message that the gateway did not answer a complete response.
+2. The published record for the failing deployment resolved, and its upstream address resolved to
+   a host. A direct request to that host and port from the login node got a refused connection in
+   about one millisecond. The same probe against the serving deployment's address returned HTTP
+   200. The two deployments had different upstream host and port values in their records.
+3. A development deployment's record pointed to yet another host and port. This confirmed that
+   upstream addresses are per-deployment, so a comparison must read each record, not assume a
+   shared address.
+4. Decision: with true readiness, an upstream-gateway error names the upstream address. The
+   tunnel, forwards, edge processes, and supervisor were healthy. Re-arming the forwards or
+   restarting the supervisor could not repair it. Route the repair to the upstream gateway owner.
+5. The upstream gateway was restarted on a new host, and its record was republished with the new
+   address. The same forwards then returned HTTP 200 with no re-arm, no supervisor restart, and no
+   setup re-run. This shows that the edge reads the record on each request.
+
+Verification limit: the 502 was observed during a restart window, so a single upstream error does
+not prove a stale address. Probe the record's address directly, and probe again after the planned
+restart.
