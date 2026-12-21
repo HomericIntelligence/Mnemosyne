@@ -8,7 +8,7 @@ Supporting detail for the isolation, check, and classification rules in the main
 - A stricter mode requires a complete evidence record; an absent record is a failure, not a pass.
 - A changed test that exceeds the threshold **without a valid integration marker** fails the check.
 - A separate report mode publishes every over-budget and borderline test for advisory review (nightly), and does not fail the build.
-- The marker itself is validated against the measured duration; a marker state other than "valid" counts as not exempt. A missing duration or missing reason fails the check.
+- The evidence plugin requires exactly one integration marker with a non-empty string `reason`; a marker state other than "valid" counts as not exempt. In the observed checker, the reason was not parsed for a duration: markers without a measured duration passed. Keep the measured duration in the reason for the author's decision record, and confirm the local validator's rules before relying on a missing field to fail.
 
 ## Module-context widening
 
@@ -17,6 +17,13 @@ Supporting detail for the isolation, check, and classification rules in the main
 - Consequence for the fixed set: a pull request that deletes one test helper can change the status of every test in a large module. The budget job then fails on all over-budget tests that lack a marker, not on the helper deletion itself.
 - A module-level marker is not a shortcut. The evidence plugin counts the integration markers that apply to each test and accepts exactly one. A module-level marker plus an existing per-test marker gives two markers, and the recorded state is invalid. The check then fails even though a marker exists.
 - Measured case: a module of subprocess tests with a 2.000 s threshold. Deleting the module helpers made 68 test definitions changed; 39 were over budget and 33 had no marker. A module-level marker produced 15 invalid duplicate states. Per-test markers on the 33 unmarked tests produced a passing check: 66 changed definitions after one more deletion, 133 observed records, 0 missing, 0 violations.
+
+## Parametrized definitions and marker scope
+
+- A changed test definition matches every selected node ID equal to the definition name or starting with `<definition>[`. For a parametrized test, all parameter cases therefore share one changed definition.
+- The integration marker is declared on the test function. One marker applies to every parameter node; there is no way to mark one parameter case alone. When one case exceeds the threshold, mark the function once and expect all sibling cases to report the same marker.
+- Node durations vary near the threshold. One CI run named one over-budget node in a changed parametrized definition. After that definition was marked, a later run named several other over-budget parameter nodes in other changed definitions. Per-definition markers made every node valid and the budget check passed.
+- Group the reported node IDs by definition name before editing. Review every changed parametrized definition in the budget report instead of editing the single node named by the first failure.
 
 ## Verification recipe
 
@@ -27,9 +34,10 @@ Supporting detail for the isolation, check, and classification rules in the main
 
 ## Markers and classification
 
-- When the changed set is one definition, mark the specific test named by the check. Do not mark neighboring tests.
+- When the changed set is one definition, mark the specific test definition named by the check. Do not mark neighboring separate tests.
+- For a parametrized definition, mark the function once. All parameter nodes carry that marker because the marker is attached to the function, not to a node.
 - When a module-level node changed, the changed set is the module. Mark the unmarked over-budget tests in that module and keep the existing reasons.
-- The reason string carries at least: the measured duration and the production-path reason. Long or vague reasons do not help the check make the decision.
+- The reason string should carry at least: the measured duration and the production-path reason. Long or vague reasons do not help the author or reviewer make the decision.
 - Do not use the marker as an exemption from the suite; a marked test is still executed and must still pass.
 
 ## Boundary rules
