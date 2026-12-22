@@ -1,13 +1,13 @@
 ---
 name: inference-gateway-backlog-low-engine-load-diagnosis
 license: BSD-3-Clause
-description: "Find why an LLM inference gateway rejects or queues requests while dashboards show low engine load. Use when: (1) clients get 429, 408, or 503 from the router, (2) engine load or capacity panels look low or empty, or (3) per-user throughput looks unfair, (4) a latency-sensitive class is rejected while a bulk class holds nearly all slots, (5) a pool shows serving with healthy registration but every chat times out, or (6) clients time out waiting for an admission slot while engine and router queues read zero and the pool does not scale out."
+description: "Find why an LLM inference gateway rejects or queues requests while dashboards show low engine load. Use when: (1) clients get 429, 408, or 503 from the router, (2) engine load or capacity panels look low or empty, or (3) per-user throughput looks unfair, (4) a latency-sensitive class is rejected while a bulk class holds nearly all slots, (5) a pool shows serving with healthy registration but every chat times out, (6) clients time out waiting for an admission slot while engine and router queues read zero and the pool does not scale out, or (7) a request-scoped worker target is refused while the pool reports healthy workers."
 category: debugging
 date: 2026-11-04
-version: "1.3.0"
+version: "1.4.0"
 user-invocable: false
 verification: verified-local
-tags: [autoscaler-demand, proxy-gate, capacity-starvation, replica-launch-failure, queue-timeout, inference, gateway, router, admission, queue, "429", "503", dashboard, stale-telemetry, dead-workers, fair-share, gpu-utilization, read-only]
+tags: [autoscaler-demand, proxy-gate, capacity-starvation, replica-launch-failure, queue-timeout, inference, gateway, router, admission, queue, "429", "503", dashboard, stale-telemetry, dead-workers, strict-worker-target, worker-health, fair-share, gpu-utilization, read-only]
 ---
 
 # Inference Gateway Backlog With Low Engine Load
@@ -36,7 +36,7 @@ tags: [autoscaler-demand, proxy-gate, capacity-starvation, replica-launch-failur
 Check these in order. Each check is read-only. Do not restart anything before you finish them, because a restart destroys evidence.
 
 1. **Data age.** Read the age of every state file and telemetry upload that feeds the panels. Stale files and failed uploads show old values, not current load.
-2. **Registered workers against the scheduler.** Compare the worker list that the router holds with the replicas that the job scheduler runs. A worker whose job ended, and that still reports health or load of `-1`, is a dead registration.
+2. **Registered workers against the scheduler.** Compare the worker list that the router holds with the replicas that the job scheduler runs. A worker whose job ended, and that still reports health or load of `-1`, is a dead registration. When a request-scoped strict target or affinity target exists, compare it with the router's `status`, `is_healthy`, and `stalled` fields for that worker.
 3. **Engine ground truth.** Run `nvidia-smi` inside a live replica allocation (`srun --jobid=<job> --overlap`). Utilization near 100% and high power draw means the engine is saturated, whatever the panel says.
 4. **Router counters by outcome.** Group responses by status and error code. Read the per-partition and per-class admission counters.
 5. **Control plane.** Read the supervisor or reconcile log for a repeating failure, and the age of its heartbeat.
@@ -46,6 +46,7 @@ Check these in order. Each check is read-only. Do not restart anything before yo
 
 - **Stale data.** If the status record is older than its limit, find the reconcile or upload step that stopped. Read the first failing line, not the last. A validation gate that rejects the public projection stops status, autoscale, and metric refresh together. A blocked network path to the ingest service makes uploads time out while the gateway still serves.
 - **Dead registrations.** Dead workers inflate the registered count, hide real load behind `-1` metrics, and produce `no_available_workers` or upstream 500 responses when the router picks them. The fix owner is the component that deregisters on job end. Check why health eviction did not remove them.
+- **Strict target to a worker the router rejected.** When the router logs `no_available_workers` and the pool summary still shows available or healthy workers, read the request-scoped target or affinity header and the worker record it names. A strict target drops every other candidate and refuses the request when the named worker is not routable, even while the rest of the pool is healthy. Compare the named worker with the router's own `status`, `is_healthy`, and `stalled` fields. A separate capacity route can still answer with an empty queue while the liveness route fails; an empty queue is not readiness. Fix the component that chooses the target: offer only workers the router reports routable, and take the shared route when no routable target remains. Add a regression test with failed, stalled, and ready workers.
 - **Real saturation.** Compare running requests per replica with the learned knee (the router metric for requests per replica at best throughput). If replicas run at the knee with 100% GPU use, the backlog is a true capacity shortage. Count the replicas that wait in the scheduler queue. Low KV-cache use does not show idle compute.
 - **Healthy registration, every chat times out.** Do not blame registration or the gateway first. Read the replica's own metrics and its engine health route. Compare running and waiting request counts. Compute the average time to first token as histogram sum divided by histogram count. Many waiting requests with the engine busy mean one heavy user saturates the engine. A queue of hundreds cannot serve a short request inside a client timeout. Report the numbers. Do not retry in a loop, and do not cancel the user's load. To add a replica, the autoscale path must work, so confirm that the supervisor runs the fixed code. A stale pool status file can mean that the supervisor skipped a pool whose artifact is missing. It does not prove a dead engine.
 - **Capacity starvation from replicas that cannot start.** A 408 is a queue timeout, not an engine error: the request waited longer than the router queue limit for a slot. When ready replicas stay far below desired replicas, the router is healthy and the pool is short. Find out why replacements do not arrive:
@@ -93,6 +94,7 @@ Check these in order. Each check is read-only. Do not restart anything before yo
 | Count log lines in a huge file | Ran a full-file scan. | The command passed the tool timeout. | Take a bounded tail, or run the scan in the background. |
 | Read engine and router queue depth only | Concluded that the pool was idle and that the timeouts came from the client side. | The requests waited in the proxy admission gate, which the autoscaler demand sum did not read. | List every queue in the request path and the demand input for each one. |
 | Search the logs for the client's timeout text | Expected the gateway to log each wait timeout. | The gate only incremented a counter. No log line, and no source file, held the text. | Check whether the gate logs a timeout. If it does not, read its counters or add the log line. |
+| Treat an empty capacity queue as proof that a pinned worker is ready | The worker chooser checked URL presence and a separate capacity metrics route, but not the router's worker health or stalled state. | A failed worker returned an empty queue on its metrics route while its health route timed out. The chooser sent a strict target to it, and the router refused requests while healthy workers stayed available. | Build a strict target only from workers the router reports routable; use its health and stalled state, not a separate capacity metric. |
 
 ## Results & Parameters
 
@@ -123,6 +125,7 @@ squeue -u <service-user> -h -t R -o "%j %N"   # compare node names with worker U
 | An internal multi-model inference gateway | Backlog with low panel load | The status record was 18 hours old after a validation gate rejected a new directory. 17 of 29 registered workers were dead. Live GPUs ran at 100% and 440 to 460 W. The bulk class queue limit and policy keys for pools with no replicas explained the rejects and the unfair shares. |
 | An internal multi-model inference gateway | 408 queue timeouts for one model | Ready replicas fell from a few to none while desired replicas stayed high. Over many hours, every new replica job failed within minutes on one missing container bind-mount source, and the survivors were old jobs. |
 | An internal multi-model inference gateway | Client timeouts at a proxy admission gate, no scale-out | One ready replica, empty engine and router queues, and no queue-wait streak. The autoscaler demand summed engine and router queues only. The cause is confirmed from code. The live gate counter was not read (the host was not reachable), and the demand fix has not yet been checked on a live pool. |
+| An internal inference gateway | Strict affinity target to a failed worker | A proxy gave an affinity router every worker URL that listed the model. A failed worker still returned an empty queue from its metrics route while its health route timed out, so the proxy sent it as a strict target; the router refused requests while other workers were healthy. Filtering the inventory to router-reported healthy, unstalled workers restored shared fallback. | Verified locally: the regression test failed before the filter and passed after it. |
 
 ## References
 
