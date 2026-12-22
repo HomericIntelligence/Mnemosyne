@@ -1,11 +1,11 @@
 ---
 name: release-rehearsal-preflight-prior-label-host-pin-stale-path
-description: "Prepare a release rehearsal so it does not fail on a known setup trap. Use when: (1) a rehearsal names the prior version by an unpublished label and a typed check needs the prior manifest, (2) a re-run in a fresh run directory fails at the first step after the operator slot moved, (3) a host job that has no node pin cannot reach an operator that listens only on its own node, (4) a release step reads an artifact path from a manifest and the artifact was moved by a reclaim to another store, or (5) a non-production rehearsal reaches a step that writes only on the production lane."
+description: "Prepare a release rehearsal or release cut so it does not fail on a known setup trap. Use when: (1) a rehearsal names the prior version by an unpublished label and a typed check needs the prior manifest, (2) a re-run in a fresh run directory fails at the first step after the operator slot moved, (3) a host job that has no node pin cannot reach an operator that listens only on its own node, (4) a release step reads an artifact path from a manifest and the artifact was moved by a reclaim to another store, (5) a non-production rehearsal reaches a step that writes only on the production lane, or (6) a plan file copied from a prior cut names a deploy root that is not the root of the live lane, and the preflight fails."
 category: ci-cd
 date: 2026-12-16
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
-tags: [release, rehearsal, prior-release, run-directory, node-pin, stale-path, manifest, warn-and-follow]
+tags: [release, rehearsal, prior-release, run-directory, node-pin, stale-path, manifest, warn-and-follow, copied-plan, lane-root]
 ---
 
 # Release Rehearsal Preflight: Prior Label, Run Directory, Host Pin, Stale Path
@@ -25,6 +25,7 @@ tags: [release, rehearsal, prior-release, run-directory, node-pin, stale-path, m
 - A host job runs on a node that is not the node where the operator listens.
 - A manifest lists an artifact path, and the artifact may have moved to another store.
 - A rehearsal runs in a non-production lane, and a step writes only on the production lane.
+- You prepare a new cut (for example a point release after a bad one) by copying the plan file of a prior cut.
 
 ## Verified Workflow
 
@@ -37,6 +38,7 @@ tags: [release, rehearsal, prior-release, run-directory, node-pin, stale-path, m
 | Host job without node pin | Is the operator reachable only from its own node? | Pin the host job to that node. |
 | Stale carried path | Does the file exist in every accepted store? | Warn and follow the file. Do not stop the service start. |
 | Production-only step in a rehearsal lane | Does the step name the production lane as its only writer? | Stop the run at that step. Do not force it. |
+| Copied plan from a prior cut | Does each root and path in the plan equal the value that the live lane reports now? | Re-derive the values from the live lane record. Run the preflight again before the first step. |
 
 ### Suggested Approach
 
@@ -45,7 +47,8 @@ tags: [release, rehearsal, prior-release, run-directory, node-pin, stale-path, m
 3. When the operator listens only on its own node, place the host job there with an explicit node pin. A job without a pin can land on a node that cannot reach the operator. Check reachability from the placed node before you blame the operator.
 4. Before a release step uses a path from a manifest, test the path in every accepted store. A reclaim can move an artifact to another store and leave the manifest path stale. If the artifact exists in another accepted store, log a warning and use the file at its real location. A stale path must not stop a service generation that already runs or is starting; record the path and the real location for traceability.
 5. A step that writes only on the production lane fails by design in a non-production lane (lane mismatch). Stop the run at the first such step. Do not force it and do not edit the lane to pass it. Record the skipped step and the reason. If a fresh run directory cannot pass its first step, run each lane-specific step alone with an explicit single-step selector. For the hot path, the acceptance test is a second hot generation swap on the same gateway allocation, with the allocation never cancelled.
-6. If a check is not available, continue the independent steps and record the missing evidence.
+6. Do not reuse a plan file from a prior cut without a check. A lane root or deploy root can move between cuts, so a copied value can name a root that the live lane no longer uses. Read the live lane record, and set each root and path in the new plan from it. Then run the read-only preflight (doctor) before the first step. A preflight failure on a root mismatch is a plan defect: fix the plan, not the lane.
+7. If a check is not available, continue the independent steps and record the missing evidence.
 
 ## Failed Attempts
 
@@ -55,6 +58,7 @@ tags: [release, rehearsal, prior-release, run-directory, node-pin, stale-path, m
 | Re-run in the old run directory | Re-ran after the operator slot moved. | The first step failed on the stale slot binding. | Make a new run directory. |
 | Host job with no pin | Submitted the host job without a node. | It landed on a node that could not reach the operator. | Pin it to the operator node. |
 | Force a production-only step | Ran a production-only step in a rehearsal lane. | The lane check refused the write by design. | Stop at the first such step and record it. |
+| Copy the prior cut's plan | Copied the plan file of an earlier cut for a new point release. | Its deploy root came from the earlier cut and did not match the live lane root, so the preflight failed. | Re-derive roots and paths from the live lane; run the preflight before the first step. |
 | Stop on a stale manifest path | Treated a missing manifest path as fatal. | The artifact existed in another accepted store after a reclaim. | Warn and follow the file. |
 
 ## Results & Parameters
@@ -64,6 +68,7 @@ prior_version: latest published tag (asset holds the prior manifest)
 run_directory: new when the operator slot moved
 host_job: node pin = operator node
 artifact_lookup: all accepted stores; missing path warns, real location is used
+plan_roots: re-derived from the live lane record for each cut, never copied from a prior plan
 ```
 
 ## Verified On
@@ -71,6 +76,7 @@ artifact_lookup: all accepted stores; missing path warns, real location is used
 | Project | Context | Details |
 | --------- | --------- | --------- |
 | A scheduler-managed model-serving deployment | Release rehearsals, 2026-12 | Each trap stopped one rehearsal run. The fixes above let the next run pass its steps. |
+| A scheduler-managed model-serving deployment | Point-release cut after a release on the wrong commit, 2026-12 | A plan copied from the prior cut failed the preflight on its deploy root. After the root was set from the live lane, the preflight passed. |
 
 ## References
 
