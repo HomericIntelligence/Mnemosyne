@@ -1,12 +1,12 @@
 ---
 name: serving-replica-floor-enablement
 license: BSD-3-Clause
-description: "Verify that a serving replica floor enables the intended pool before you claim a warm lane. Use when: (1) a change raises, lowers, or adds a replica floor and the plan claims a warm or default lane, (2) a zero-floor pool must become available and the on-demand load path is the only documented start mechanism, (3) the same floor appears in a per-model recipe layer and a deployment-policy layer, or (4) a capacity check that sums floors disagrees with a recorded scheduler grant. Also use when a cluster pin selects an engine variant with its own floor, or when capacity-warning tests use the model's positive recipe floor as an incidental fixture. Also use when a recipe's resource shape changes and the checked-in contexts or tests still declare the old per-replica slot cost."
+description: "Verify that a serving replica floor enables the intended pool before you claim a warm lane. Use when: (1) a change raises, lowers, or adds a replica floor and the plan claims a warm or default lane, (2) a zero-floor pool must become available and the on-demand load path is the only documented start mechanism, (3) the same floor appears in a per-model recipe layer and a deployment-policy layer, or (4) a capacity check that sums floors disagrees with a recorded scheduler grant. Also use when a cluster pin selects an engine variant with its own floor, when capacity-warning tests use the model's positive recipe floor as an incidental fixture, when a recipe's resource shape changes and the checked-in contexts or tests still declare the old per-replica slot cost, or when the source already retired a pool but the deployed config tree still resolves the old floor and the pool reports floor_breach with no issuance path."
 category: architecture
-date: 2026-12-19
-version: "1.2.0"
+date: 2026-12-22
+version: "1.3.0"
 user-invocable: false
-tags: [autoscaling, serving, replica-floor, pool-enablement, config-layers, runtime-authority, capacity-check, sealed-record, release, engine-variants, test-fixtures, resource-shape, slot-cost]
+tags: [autoscaling, serving, replica-floor, pool-enablement, config-layers, runtime-authority, capacity-check, sealed-record, release, engine-variants, test-fixtures, resource-shape, slot-cost, config-sync, pin, deployed-tree]
 ---
 
 # Serving Replica Floor Enablement

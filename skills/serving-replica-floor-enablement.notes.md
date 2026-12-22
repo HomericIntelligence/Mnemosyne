@@ -115,3 +115,31 @@ Validation for the amendment: focused capacity, deployment-context and
 paths tests passed after the fix (the exact commands and counts are withheld
 because they identify the source repository); the full CI run passed on the
 final head of the change, including capacity checks and all test shards.
+
+## Amendment 2026-12-22: Deployed-tree floor residue
+
+A release retired two pools from the deployment policy and already carried
+their new floor value in the release-tree recipes. The deployed config-tree
+copies still carried the old floor in the cluster block, so the supervisor
+kept a floor-1 pool for each retired model, reported `floor_breach` with no
+pending job, and refused every replica issuance with a missing-artifact
+error. The flat deployment-policy value was already correct; only the
+deployed recipe cluster block was stale.
+
+The first repair attempt used the typed config set on the cluster key. The
+surface refused it because the model settings schema is flat; cluster blocks
+live in the recipe, not in the settings. The second attempt set the flat
+setting and re-pinned. The pin re-resolved, but the floor stayed 1: the
+supervisor materializes the pinned recipe and resolves the launch view from
+it, so the cluster block wins. The effective repair re-seeded the recipe
+from the release tree with the typed config sync, then re-pinned the pool
+with the typed adopt-config. On the next supervisor pass both pools
+reported `tiers: {floor: 0}` and `state=off`, and the issuance refusals
+stopped (the grouped refusal count stayed stable, with no new line).
+
+Validation for the amendment: the typed commands ran against the live
+operator surface and each recorded an operation result; the floor change
+was read from the supervisor public status record (freshness under 10
+seconds) and from the per-pool status records. The lesson was generalized
+before delivery: no cluster, model, path, hostname, repository name, or
+issue ID appears in the main entry or this note.
