@@ -114,3 +114,35 @@ shapes: counts, orders of events, and message classes.
 - Check that separates this from a device or inode identity fault: the same replicas started and served before the edit.
 - Result of the restore: replicas that started after it passed the 20-second failure point. Replicas that had started before it still failed with the old error, so read only a post-restore job as the test.
 - The restore reverts the quota fit that motivated the edit. The edited copy and its checksum keep that work for the next planned supervisor restart.
+
+## Amendment 2026-12-22: transitional dual-digest binding and sealed-directory rebind
+
+A live recipe fix rotated the recipe digest while a pending launch still used
+the previous live pin. The two launch paths therefore expected different recipe
+digests for one sealed checkpoint: the live-pin cookbook resolved one digest and
+the reviewed source cookbook resolved another because one cluster image pin
+differed. The checkpoint manifest started with an empty cookbook digest set.
+
+- **Additive bind.** Running the supported rebind verb once for each distinct
+  expected digest produced the sorted union of both digests. The checkpoint ID
+  and all recorded file metadata stayed unchanged.
+- **Read-only directory constraint.** The rebind implementation creates a
+  temporary sibling beside the manifest and replaces the manifest atomically.
+  The sealed checkpoint tree used a read-only directory mode and a read-only
+  manifest. With owner authorization, the operator added owner-write to that
+  one directory only, ran the rebind calls, restored the exact directory mode
+  in an exit trap, and confirmed the manifest owner and mode were unchanged.
+  No recursive mode change and no manifest byte edit occurred.
+- **Verification.** After the mode restore, read-only checkpoint verification
+  with each expected recipe digest passed. It reported the same checkpoint ID,
+  reused all 43 recorded file digests, and rehashed none.
+- **Launch membership behavior.** A launch whose expected recipe digest is
+  absent from the manifest set logs a binding drift record and continues. Bind
+  both digests until the live pin advances to the reviewed recipe. This removes
+  drift for the pending live launch and for the next reviewed launch.
+- **Limit.** This is one deployment and one tool. Command names, digest
+  lifetimes, and exact modes vary. The reusable rules are: enumerate every
+  expected digest, append each one with the designed verb, keep earlier
+  digests while any launch expects them, get owner authorization for the
+  one-directory write and restore the exact mode, and verify read-only
+  membership for each launch path.

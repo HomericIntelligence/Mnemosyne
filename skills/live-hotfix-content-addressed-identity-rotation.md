@@ -1,10 +1,10 @@
 ---
 name: live-hotfix-content-addressed-identity-rotation
 license: BSD-3-Clause
-description: "Restore a live content-addressed deployment lane after an in-place recipe, flag, or qualification change rotates its release identity. Use when: (1) pools report stale or foreign runtime contracts after a hotfix, (2) a service boot fails with an identity mismatch that tells the operator to restart from the active deployment release, (3) rendered job scripts, exported identity environment files, or long-lived services keep the old identity after a document edit, or (4) an urgent fix cannot wait for a full release cut and a documented bypass is authorized."
+description: "Restore a live content-addressed deployment lane after an in-place recipe, flag, or qualification change rotates its release identity. Use when: (1) pools report stale or foreign runtime contracts after a hotfix, (2) a service boot fails with an identity mismatch that tells the operator to restart from the active deployment release, (3) rendered job scripts, exported identity environment files, or long-lived services keep the old identity after a document edit, (4) an urgent fix cannot wait for a full release cut and a documented bypass is authorized, (5) a sealed checkpoint must add a digest for a second expected recipe during a pin transition, or (6) the read-only checkpoint directory blocks the rebind verb."
 category: architecture
 date: 2026-10-22
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 verification: verified-live
 tags:
@@ -19,6 +19,8 @@ tags:
   - rendered-artifacts
   - supervisor
   - checkpoint-binding
+  - sealed-tree
+  - transitional-binding
   - requeue
   - declaration-driven-scaling
   - fail-closed
@@ -32,7 +34,7 @@ tags:
 | ------- | ------- |
 | **Date** | 2026-10-22 |
 | **Objective** | Apply an urgent in-place fix to a live content-addressed deployment lane and return the lane to one consistent identity, with every pool unblocked and the fix serving real traffic. |
-| **Outcome** | Operational. A one-flag recipe change rotated four layers of derived identity. After one full-chain recompute, one cascade repin of all stale pool contracts, a blue/green traffic drain, and a purge of every stale-identity carrier, all 15 pools cleared their contract errors and the hotfixed model served real traffic past its known failure window. |
+| **Outcome** | Operational. A one-flag recipe change rotated four layers of derived identity. After one full-chain recompute, one cascade repin of all stale pool contracts, a blue/green traffic drain, and a purge of every stale-identity carrier, all 15 pools cleared their contract errors and the hotfixed model served real traffic past its known failure window. The workflow also covers transitional dual-digest binding and rebinding through a sealed directory. |
 | **Verification** | verified-live: every step ran against the production lane; liveness came from job logs, a published record, pool status files, and a pid-matched service heartbeat. See [notes](live-hotfix-content-addressed-identity-rotation.notes.md). |
 
 ## When to Use
@@ -42,6 +44,8 @@ tags:
 - A lane service fails boot with an identity mismatch whose message tells the operator to restart from the active deployment release, after the operator sourced an older release environment file.
 - Rendered batch scripts, exported identity environment files, or long-lived services keep the old identity after a document edit, and lifecycle operations silently revert the edit.
 - Every replica fails seconds after launch with a rendered-identity error whose *expected* value differs from the *observed* one, and the registered identity document on disk changed after the long-lived supervisor started. The replica derives *expected* from the disk document; the supervisor rendered *observed* into the job from its older in-RAM copy.
+- The same sealed checkpoint has two expected recipe digests during a transition: a live deployment pin and the reviewed source recipe resolve different digests, and each launch path checks its own expected value against the manifest's digest set.
+- The sealed checkpoint directory is read-only, so the rebind verb cannot create its temporary manifest sibling until the tree owner authorizes temporary owner-write on that directory.
 - The designed path — a full release cut with promotion attestation — cannot meet the incident time budget, and a documented, issue-tracked bypass is authorized.
 
 Do not use this skill for a routine release cut: the designed release pipeline remains the default. Do not use it for a single-service restart that changes no digest-bearing input.
@@ -61,6 +65,9 @@ Do not use this skill for a routine release cut: the designed release pipeline r
 4. RE-RENDER and bring traffic up with the new identity. Verify by behavior
    (job log, published record, real traffic), not by CLI receipts.
 5. SCALE declared pools explicitly: declarations, not demand, drive floors.
+6. BIND: enumerate every recipe digest that a current or next launch can
+   expect; append each digest with the designed rebind verb; restore the
+   exact sealed directory mode; verify read-only membership for each digest.
 ```
 
 ### Choose the Repair Branch First
@@ -92,6 +99,9 @@ Compare the document's modification time with the supervisor's start time. Pick 
 7. **Blue/green the traffic entrypoint, never kill.** The drain verb refuses foreign jobs, so it is safe under mixed identity. The replacement lands about 90 seconds after submission. A CLI receipt-verification timeout is a cosmetic known class: verify the activation line in the job log and the identity in the published record. Never blind-resubmit after an unknown-outcome operation.
 
 8. **Repair checkpoint bindings through the designed verb.** Launch-time binding checks can be membership checks: the launch gate requires the qualification digest of the current recipe to be an element of the manifest's digest set. A manifest rewritten by an untracked actor can hold a wrong or missing digest; the error then names expected = current recipe digest and got = the manifest set. The rebind verb appends and preserves membership; never byte-edit a read-only, signature-protected manifest.
+   - **Enumerate every expected digest first.** During a transition, a live deployment pin and the reviewed source recipe can resolve different recipe digests, for example when one cluster image pin differs. Append every distinct digest with one rebind call per digest. Keep every earlier digest while any launch path still expects it. Do not replace the live-pin digest with the reviewed digest.
+   - **Get directory-write authorization for a sealed tree.** The rebind implementation replaces the manifest through a temporary sibling in the manifest's directory. A sealed directory can carry no owner-write bit. Ask the tree owner for authorization before you change the mode. Record the exact directory mode, add owner-write to that one directory only, run the rebind verb, restore the exact mode in an exit trap, and confirm the restored mode. Do not change modes recursively and do not edit the manifest bytes.
+   - **Verify each launch path after restore.** Run the checkpoint verification with read-only enforcement and the expected digest for each launch path. Require the same checkpoint ID, membership for every expected digest, no content mismatch, and recorded file-digest reuse when the file identity is unchanged. A launch logs binding drift and continues when its expected digest is absent; add the digest to remove the drift and do not stop the component.
 
 9. **Scale declaration-driven pools explicitly.** A declared replica floor persists independently of demand; autoscale never zeroes a declared floor. Scale to zero with the positional CLI form, then cancel the supervisor's orphaned pending submissions by hand (the supervisor does not reap them on scale-to-zero), requeue disabled first.
 
@@ -111,7 +121,7 @@ Compare the document's modification time with the supervisor's start time. Pick 
 | Boot with a sourced release environment | Exported the pinned release environment file, including its identity trio, before starting the service | Boot refused with an identity mismatch telling the operator to restart from the active deployment release | Sanitize every identity variable; services derive identity from the disk document |
 | Re-submit a rendered script | Identified the previously rendered entrypoint script for re-submission after the rotation | Caught before submission: the script baked the old identity environment at render time and would have launched the old identity | Re-render after any rotation; rendered scripts are stale by construction |
 | Trust a receipt timeout as failure | The CLI reported an activation-receipt timeout for the replacement entrypoint | The entrypoint had in fact activated about 90 seconds later; a blind resubmit would have double-submitted | Treat receipt timeouts as unknown outcome; verify through the job log and published record first |
-| Byte-edit the checkpoint manifest | Considered editing the manifest to add the current recipe digest | The manifest is read-only and signature-protected; the designed rebind verb appends while preserving membership semantics | Use the designed rebind verb; binding checks are membership checks against a digest set |
+| Byte-edit the checkpoint manifest | Considered editing the manifest to add the current recipe digest | The manifest is read-only and signature-protected; the designed rebind verb appends while preserving membership semantics | Use the designed rebind verb; binding checks are membership checks against a digest set. If the sealed directory blocks the verb, get owner authorization for one-directory write and restore the exact mode |
 
 ## Results & Parameters
 
@@ -131,7 +141,12 @@ carrier_purge_order:
   - bring traffic up with the new identity; verify by behavior
 scheduler:
   cancel_rule: disable requeue on the job before cancelling requeue-marked jobs
-  binding_check: membership of the current recipe digest in the manifest digest set; repair only through the designed rebind verb
+  binding_check: membership of every expected recipe digest in the manifest digest set; repair only through the designed rebind verb
+  binding_transition:
+    expected_digests: [live deployment pin recipe digest, reviewed source recipe digest]
+    action: call the rebind verb once for each distinct expected digest; retain every earlier digest
+    sealed_directory: owner-authorized temporary owner-write on one directory; exit trap restores the exact mode; verify read-only after
+    verify: unchanged checkpoint ID; each expected digest is a member; recorded file digests reused when identity matches
   pool_scaling: declaration-driven; scale-to-zero is explicit, then reap orphaned pending submissions by hand
 observability:
   cli_receipt_timeout: cosmetic class; verify through the job log and the published record
@@ -145,6 +160,8 @@ governance:
 
 - One final identity on the disk document, in service RAM, on live jobs, and in the published record, with zero foreign-context rejections.
 - Every pool unblocked, and the hotfixed behavior serving real traffic past its known failure window.
+- After a transitional rebind, the manifest lists each expected recipe digest, the checkpoint ID is unchanged, and read-only verification reports file-digest reuse.
+- The sealed directory mode equals its recorded original value, and no temporary manifest sibling remains.
 - A tracking issue per workaround and per documented bypass, and stale release environment files marked as such.
 
 ## Verified On
@@ -152,6 +169,7 @@ governance:
 | Project | Context | Details |
 | --------- | --------- | --------- |
 | Shared-cluster multi-model inference deployment (Slurm, content-addressed release document, blue/green traffic entrypoint) | Live production hotfix: a serving-flag change rotated the identity chain; the full rotation executed live across 15 pools | Generalized evidence in [notes](live-hotfix-content-addressed-identity-rotation.notes.md); product, model, host, and job identifiers intentionally omitted |
+| Multi-model inference deployment with sealed checkpoints | A recipe transition required two additive recipe digests on one sealed checkpoint; read-only verification passed after the sealed directory mode was restored | Generalized evidence in [notes](live-hotfix-content-addressed-identity-rotation.notes.md); product, model, host, and job identifiers intentionally omitted |
 
 ## References
 
