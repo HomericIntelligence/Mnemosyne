@@ -18,6 +18,13 @@ Supporting detail for the isolation, check, and classification rules in the main
 - A module-level marker is not a shortcut. The evidence plugin counts the integration markers that apply to each test and accepts exactly one. A module-level marker plus an existing per-test marker gives two markers, and the recorded state is invalid. The check then fails even though a marker exists.
 - Measured case: a module of subprocess tests with a 2.000 s threshold. Deleting the module helpers made 68 test definitions changed; 39 were over budget and 33 had no marker. A module-level marker produced 15 invalid duplicate states. Per-test markers on the 33 unmarked tests produced a passing check: 66 changed definitions after one more deletion, 133 observed records, 0 missing, 0 violations.
 
+## Shared fixture setup attribution
+
+- The measured duration of a test is the sum of its setup, call, and teardown phases. A module- or session-scoped fixture runs setup once, so its setup duration appears in the setup phase of the first test that requests the fixture in that run.
+- The first consumer can exceed the threshold while its test body is fast. In an observed case, the setup phase of a module-scoped fixture that built a real repository history took about 2.3 s and caused an unmarked changed test to fail the budget.
+- When several changed tests share the fixture, selection order, sharding, and filtered runs decide which consumer is first. A later run can charge another changed consumer.
+- Measured case: a module-level helper deletion made every test in one module changed. Three tests used one module-scoped fixture whose setup built the real repository history. One test already had a marker. The failing run named one unmarked test at 2.30 s. Marking the remaining two consumers gave every changed consumer a valid single marker, and the budget check passed.
+
 ## Parametrized definitions and marker scope
 
 - A changed test definition matches every selected node ID equal to the definition name or starting with `<definition>[`. For a parametrized test, all parameter cases therefore share one changed definition.
@@ -30,13 +37,14 @@ Supporting detail for the isolation, check, and classification rules in the main
 1. Run the module with the execution-evidence plugin and write a manifest.
 2. Run the budget check with the base reference, the manifest, and the configured threshold.
 3. Require: status `passed`; changed definition count equal to the module's test count; missing count 0; violation count 0.
-4. Confirm that each over-budget test has exactly one marker. A helper that lists the tests and their marker counts is enough; do not add a test that asserts marker text.
+4. Confirm that each over-budget test and each changed consumer of a production-path shared fixture has exactly one marker. A helper that lists the tests and their marker counts is enough; do not add a test that asserts marker text.
 
 ## Markers and classification
 
-- When the changed set is one definition, mark the specific test definition named by the check. Do not mark neighboring separate tests.
+- When the changed set is one definition, mark the specific test definition named by the check. Do not mark neighboring separate tests. If the measured time is a shared fixture setup, also apply the shared-fixture rule below.
 - For a parametrized definition, mark the function once. All parameter nodes carry that marker because the marker is attached to the function, not to a node.
-- When a module-level node changed, the changed set is the module. Mark the unmarked over-budget tests in that module and keep the existing reasons.
+- When a module-level node changed, the changed set is the module. Mark the unmarked over-budget tests in that module and keep the existing reasons. Include every unmarked changed consumer of a production-path shared fixture in that module.
+- When several changed tests share a module- or session-scoped fixture whose setup genuinely exercises the production path, mark every unmarked changed consumer. The setup time is recorded on the first consumer, so any consumer can be the failing test in a later selection or shard. Do not mark unrelated tests in that module.
 - The reason string should carry at least: the measured duration and the production-path reason. Long or vague reasons do not help the author or reviewer make the decision.
 - Do not use the marker as an exemption from the suite; a marked test is still executed and must still pass.
 
@@ -46,6 +54,7 @@ Supporting detail for the isolation, check, and classification rules in the main
 - Do not mark a test whose slowdown is caused by a defect in the test or the code. Fix the defect, or report it.
 - Do not fabricate measurements. If the duration is not reproducible locally, record the measured value reported by the CI check and say that the local re-measure was not performed.
 - Do not add a marker to a test that already has one, and do not combine a module-level marker with per-test markers.
+- Do not mark unrelated tests; mark the named test or the changed consumers of a production-path shared fixture that carries the setup cost.
 
 ## Cross-reference
 
