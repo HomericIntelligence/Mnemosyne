@@ -257,3 +257,65 @@ closed artifact, not a regression in the change.
     result, different invariant: authority, not state currency.
   - `peer-rewrote-pr-head-orphaned-push` — a peer moves an open branch head;
     this case is a peer that does not know the branch is gone.
+
+## Concurrent peer wave on PR-bound loop lanes (2026-12)
+
+Environment: a large shared repository under active multi-agent operation. An
+explicit-scope automation loop drove a bounded set of issues while a concurrent
+peer agent wave pushed to the same pull-request branches, merged pull requests,
+and closed issues.
+
+Observed loop signatures (identifiers generalized):
+
+- After `implementation:<item>: existing PR #<n> (branch '<branch>'); preparing
+  adopted worktree` and `requesting worktree job`, the loop logged `worktree
+  job failed: worktree creation failed: writer_transition` three times and
+  finished `FAIL:git_error` on three PR-bound items. The peer wave had pushed a
+  commit to each PR branch during the run. The branch was already advanced on
+  the remote, and the preserved worktree stayed for debugging.
+- Several other items finished after implementation with `push landed after
+  ownership failure; treated as published (head=<sha>)` and exited. The loop
+  skipped the PR review stage. A pull request existed at the pushed head. One
+  such pull request later received an independent read-only review with NO-GO
+  findings (an unmet owner-decision gate plus an accuracy finding). Publication
+  did not imply review completion.
+- The coordinator held an earlier open-issue snapshot while the peer wave closed
+  two obsolete epics and merged many pull requests. A live re-read reduced the
+  open scope from seven issues to four.
+
+### Decision value added over v1.4.0
+
+- New trigger: a concurrent peer wave moves a PR branch or closes issues while
+  an explicit-scope automation loop runs.
+- New failure signatures: `worktree creation failed: writer_transition` or
+  `writer_receipt` on worktree adoption, and `push landed after ownership
+  failure; treated as published` followed by loop exit without PR review.
+- New decision branch: a loop terminal state is a claim about the loop, not the
+  PR contract. Bind the live PR head and review state; audit peer delivery or
+  finish the missing review. Do not relaunch blindly or assume review/merge
+  completion. Do not reopen peer-closed issues without an owner decision.
+
+## Provenance (v1.5.0)
+
+- Delivery base: `098cd64acff5b408a2157d57d099731725c6b639` (default branch,
+  write-mode refresh verified at creation time).
+- Duplicate checks at write time: bounded selector returned 1,288 entries;
+  `mid-drive-peer-completion-audit` is the only entry for active parallel-lane
+  reconciliation. Adjacent entries examined and rejected as the write target:
+  `shared-repo-interruption-yield-to-peer-pr` (resume after interruption),
+  `hephaestus-interrupted-implementation-lane-recovery` (pre-publication
+  salvage), `hephaestus-automation-loop-branch-sync-drive-green` (PR-bound
+  drive-green and branch sync; near the 30,000-byte guideline at 29,960 bytes),
+  `cross-lane-issue-closure-ownership` (closing keyword ownership), and
+  `blocked-label-backlog-triage-interview` (blocked-label owner triage).
+- Open PRs inspected at write time: 38 open pull requests enumerated. None
+  changes `mid-drive-peer-completion-audit` or has the same intent. Adjacent
+  open candidates examined and not selected: #4407 head `166074d7d2`
+  (`skills/pr-drive-stop-on-operator-hold.md`, operator hold stop), #4424 head
+  `a0b8d0d480` (`skills/pr-drive-post-merge-closeout-steps.md`, issue-link
+  decision), #4425 head `37866d9f92`
+  (`skills/github-release-board-realignment.md`, release board), and #4410 head
+  `de43e9a495` (`skills/review-exchange-head-refresh-carrier-repair.md`,
+  review exchange).
+- Commands run: bounded selector and open-PR list at the delivery base;
+  validation results are recorded in the pull request and commit.

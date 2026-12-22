@@ -1,12 +1,12 @@
 ---
 name: mid-drive-peer-completion-audit
-description: "Reconcile live forge state against a stale snapshot while driving an issue-to-merge queue that parallel lanes also work. Use when: (1) your queue map or status snapshot is minutes-to-hours old and the repository moves under you, (2) a peer lane can complete a review round or merge on your PR while you wait, (3) you must decide between redoing and auditing-plus-finishing leftover bookkeeping, (4) more than one review process can race on one PR, (5) a plan decision table can make a merged PR partial so the issue must stay open, (6) a single-PR directive carries a mergeability premise captured at issuance (conflicting state, red checks) and a peer may have delivered the whole task before you start, (7) an assigned review round targets an artifact that was already merged, (8) a peer session reports a PR number and its blocking state (a missing owner-applied label, red checks) and the artifact may already be closed-unmerged because another change superseded it."
+description: "Reconcile live forge state against a stale snapshot while driving an issue-to-merge queue that parallel lanes also work. Use when: (1) your queue map or status snapshot is minutes-to-hours old and the repository moves under you, (2) a peer lane can complete a review round or merge on your PR while you wait, (3) you must decide between redoing and auditing-plus-finishing leftover bookkeeping, (4) more than one review process can race on one PR, (5) a plan decision table can make a merged PR partial so the issue must stay open, (6) a single-PR directive carries a mergeability premise captured at issuance (conflicting state, red checks) and a peer may have delivered the whole task before you start, (7) an assigned review round targets an artifact that was already merged, (8) a peer session reports a PR number and its blocking state (a missing owner-applied label, red checks) and the artifact may already be closed-unmerged because another change superseded it, or (9) an automation loop fails at worktree creation with writer_transition or writer_receipt on a PR-bound item while a peer lane moves the branch, or finishes with push landed after ownership failure; treated as published and skips PR review."
 category: tooling
 date: 2026-10-31
-version: "1.4.0"
+version: "1.5.0"
 license: BSD-3-Clause
 user-invocable: false
-tags: [parallel-lanes, stale-snapshot, peer-completion, adopt-pr, refs-vs-closes, partial-scope, label-hygiene, review-race, immutable-artifact, lane-record, rebase-audit, force-push-timeline, zero-delta, peer-report, closed-unmerged, supersession]
+tags: [parallel-lanes, stale-snapshot, peer-completion, adopt-pr, refs-vs-closes, partial-scope, label-hygiene, review-race, immutable-artifact, lane-record, rebase-audit, force-push-timeline, zero-delta, peer-report, closed-unmerged, supersession, automation-loop, branch-contention, published-without-review]
 ---
 
 # Mid-Drive Peer-Completion Audit
@@ -17,7 +17,7 @@ tags: [parallel-lanes, stale-snapshot, peer-completion, adopt-pr, refs-vs-closes
 | ------- | ------- |
 | **Date** | 2026-10-25 |
 | **Objective** | Drive an issue-to-merge queue to completion in a repository that parallel lanes share, without redoing delivered work, losing leftover bookkeeping, or forcing wrong closure state. |
-| **Outcome** | Operational. A three-issue queue completed with every PR merged. Peers completed exchange rounds or merges on all three PRs mid-drive. Each takeover was audited against the live forge instead of redone; the one bookkeeping step peers skipped (the issue-label swap, on two of three issues) was finished after the audit; one issue was correctly kept open as partial scope per its plan decision table. A later single-PR pickup verified a peer's complete delivery of its directive (zero-delta takeover) and stopped without a second mutation. |
+| **Outcome** | Operational. A three-issue queue completed with every PR merged. Peers completed exchange rounds or merges on all three PRs mid-drive. Each takeover was audited against the live forge instead of redone; the one bookkeeping step peers skipped (the issue-label swap, on two of three issues) was finished after the audit; one issue was correctly kept open as partial scope per its plan decision table. A later single-PR pickup verified a peer's complete delivery of its directive (zero-delta takeover) and stopped without a second mutation. v1.5.0 adds the peer-loop contention branch (verified-live): a loop can fail at worktree creation with `writer_transition` or `writer_receipt` after a peer moves the PR branch, or finish after `push landed after ownership failure; treated as published` and skip PR review; bind the live PR head and finish the missing review or audit instead of relaunching or declaring completion. |
 
 ## When to Use
 
@@ -30,6 +30,9 @@ tags: [parallel-lanes, stale-snapshot, peer-completion, adopt-pr, refs-vs-closes
 - You must label, merge, clean up, or report against artifacts whose state you did not verify in the last few minutes.
 - You are assigned a review round on a specific artifact, and the artifact may have merged before you started.
 - A peer session reports a PR number and its blocking state (a missing owner-applied label, red checks), and the artifact may already be closed-unmerged because another change superseded it.
+- An automation loop fails on an open-PR item with `worktree job failed: worktree creation failed: writer_transition` (or `writer_receipt`), `3 consecutive git failures (cap 2)`, and `finished failed (git_error)`, while another agent wave is active.
+- A loop finish summary says `push landed after ownership failure; treated as published (head=<sha>)` and exits without a PR review stage.
+- A peer wave pushes to the PR branch, changes review labels, closes the issue, or merges the PR while your drive runs.
 
 ## Verified Workflow
 
@@ -68,6 +71,14 @@ gh api graphql -f query='{ repository(owner:"<user>", name:"<repo>") { pullReque
     nodes { __typename
             ... on HeadRefForcePushedEvent { createdAt }
             ... on LabeledEvent { createdAt label { name } } } } } } }'
+
+# Peer wave moved a PR-bound loop lane? Bind the live PR head and peer commits:
+gh pr view <PR> --json state,headRefOid,labels,mergeStateStatus,reviews,comments
+git log --oneline <known-head>..<live-head> --format='%h %an %ad %s'
+
+# Loop finished "push landed after ownership failure; treated as published"?
+# Confirm the PR exists at the logged head, then check whether review ran:
+gh pr view <PR> --json headRefOid,reviews,labels,statusCheckRollup
 ```
 
 Rule: **redo never; audit, then finish the leftovers.** When a peer delivered or advanced the artifact, your remaining work is the delta between the delivered state and your contract — usually a few bookkeeping steps, not the implementation. When the delta is empty, the audit ends in a takeover report and a stop, not in a repeat mutation.
@@ -75,6 +86,8 @@ Rule: **redo never; audit, then finish the leftovers.** When a peer delivered or
 Rule: **an assigned review of a merged artifact ends as a read-only report.** Do not publish a review carrier, a label, or a verdict for an artifact that is no longer open. The reviewer-side delta is the report, not a rerun.
 
 Rule: **a closed-unmerged artifact is superseded, not blocked.** Its close comment and timeline name the change that replaced it. Verify that the replacement merged, that the tracked issue closed, and that the delivered file or test exists on the default branch. Then report the supersession and stop. Do not reopen, rebase, or re-push the dead branch, and do not act on a label request for it.
+
+Rule: **a loop terminal state is a claim about the loop, not the PR contract.** When a peer wave is active, bind the live PR head and issue state. Finish a missing review after a published push, and audit peer delivery before any relaunch.
 
 ### Suggested Approach
 
@@ -86,6 +99,10 @@ Rule: **a closed-unmerged artifact is superseded, not blocked.** Its close comme
 6. **Test a task premise, then stop on a zero-delta takeover.** A single-task directive can arrive after a peer lane delivered it without a claim post. Verify the premise at the live forge before the first mutation: a rebase task is already done when `git merge-base <default> <head>` equals the default-branch head, and the PR timeline shows the peer's force-pushes after the approval-label timestamp. The forge mergeability field and a directive premise can each be stale; merge-base equality is the authority for "already based on the current default head". A rebased PR has no merge commit, so merge-base equality — not a compare against a merge commit — is the content-binding probe. Then audit the peer's handover comment (old head, new head, conflict resolutions, check claims) against the live forge: checks at the new head, the label retained, mergeable state, auto-merge state. If every contract step is delivered, including the report, the delta is empty: do not re-run the mutation to produce deliverables. A second rebase changes the head again, invalidates the peer's green checks, and duplicates the report. Report the takeover evidence (old head, new head, checks, label coverage) to your coordinator and stop. State in the record that an approval label delivered at the old head does not cover the new head, even while the label stays on the PR.
 7. **Recheck the artifact state after strict evidence collection, and stop when the review target is no longer open.** A reviewer directive carries a target captured at issuance; a peer can merge the artifact between your target resolution and your evidence collection. Two signals prove the change: the strict collector reports that the artifact is not open, and a fresh forge read shows a merged state with a merge timestamp and a merge commit. When they occur, do not publish a review carrier. Most review protocols bind a carrier to an open artifact, so the carrier cannot exist, and any state label depends on a carrier that was never published. Do not score a partial review to imitate a verdict. The source has not changed: read-only inspection of the exact head tree is still valid evidence, so audit the merged content against the bound head and report it with an explicit no-score note, then stop. Also compare the published terminal carrier history: if the artifact already has a delivered terminal carrier at your exact head, a new carrier for the same head would duplicate a reviewer round.
 8. **Treat a peer-reported PR number as a claim about state, and read the closure fields.** A peer session that asks for a mutation on a PR number can carry a premise that was true when the peer wrote it. Read `state`, `closedAt`, `mergedAt`, and `mergeable` together. `mergeable: MERGEABLE` does not prove `state: OPEN`. When the artifact is closed-unmerged, the premise is not "blocked"; it is superseded. Find the replacement in the close comment or the timeline, and verify that it merged, that the tracked issue closed, and that the delivered artifact is on the default branch. Report the supersession and stop, and name the replacement in the message to the peer so it can end its own branch. When an owner applies a gated label to a closed artifact, the label cannot unblock or merge anything: it can start `pull_request_target` workflows, and a check there can fail. Report that failure as noise on a closed artifact, not as a regression in the change.
+9. **Reconcile a peer move on a PR-bound automation lane before relaunch or closure.** When an explicit-scope loop runs while a peer wave also pushes to its PR branches:
+   - `worktree job failed: worktree creation failed: writer_transition` (or `writer_receipt`) while preparing the adopted worktree, followed by `3 consecutive git failures (cap 2)` and `finished failed (git_error)`, is branch or receipt contention, not proof that work was lost. Read the live PR head and compare it with the last known head. Inspect the preserved worktree and peer commits. If the peer already pushed, reviewed, or merged the PR, audit the delivery and finish only leftover bookkeeping. If the peer pushed a new head without review, continue the PR-bound review at that head. Do not relaunch the same item into the same contention without this read.
+   - `push landed after ownership failure; treated as published (head=<sha>)` means the commit reached origin, but the loop treated the push as terminal and skipped PR review. Confirm the PR exists at the logged head, check its reviews and labels, and run or request the missing PR review. Continue the review and merge path. A loop finish is not a review verdict or a merge.
+   - Re-read issue and linked PR state before every action. A peer wave can close or skip issues, merge PRs, or flip review labels while your list is stale. Record peer closures. Do not reopen them without an owner decision.
 
 ## Failed Attempts
 
@@ -97,6 +114,9 @@ Rule: **a closed-unmerged artifact is superseded, not blocked.** Its close comme
 | Act on a directive's mergeability premise | Accepted "this PR is conflicting and cannot merge" as current state and prepared the assigned rebase | The premise was minutes stale: a peer worker had already rebased onto the then-current default head, force-pushed twice, repaired the branch-caused check failures, and posted the required handover report; a redo would have changed the head again and duplicated the report | A directive premise is a claim, not state: prove it with merge-base equality plus the force-push timeline; when the audit delta is empty, verify the handover, report, and stop |
 | Prepare a review carrier from the target-resolution result | Treated the open state from target resolution as current and continued into strict evidence collection | A peer merged the artifact about six minutes later; the strict collector rejected it as not open, and the publication and state-label helpers also refuse a merged artifact, so the prepared round could not be delivered | Recheck the artifact state at collection time; when it is merged, deliver a read-only audit report and stop instead of a carrier |
 | Verify a peer-reported PR by mergeability and checks | Read `mergeable` and the check list for a PR number that a peer reported as blocked on a label, and surfaced the unblock command to the owner | The read omitted `state`, `closedAt`, and `mergedAt`; the artifact had closed-unmerged four days earlier because another change superseded it, so the blocking premise was false and the label could not unblock it | Read the closure fields with `mergeable`; `MERGEABLE` does not prove `OPEN`, and a closed-unmerged artifact is superseded, so find the replacement before you surface an unblock action |
+| Relaunch at `writer_transition` or `writer_receipt` on an existing PR | Treated the worktree creation failure as an item failure and prepared a relaunch | A peer wave had pushed to the PR branch during the run, so the adopted worktree creation failed three times; the peer head carried the new commits | Read the live PR head and peer commits before relaunch; audit peer delivery or continue the PR-bound review at the new head |
+| Treat a loop finish as completed delivery | Read `push landed after ownership failure; treated as published` as publication plus completion | The loop exited after implementation and skipped the PR review stage; the PR had no review verdict | Loop finish is not review or merge completion; confirm the PR at the logged head and run or request the missing review |
+| Act on an issue list captured before a peer wave | Used the earlier open-issue snapshot while a peer wave merged PRs and closed obsolete issues | The live open set differed from the snapshot, and some tracked items were already closed or merged | Re-read issue and linked PR state before every action; record peer closures and do not reopen without an owner decision |
 
 ## Results & Parameters
 
@@ -136,6 +156,21 @@ peer_report_check:                    # before any mutation on a peer-reported P
   on_verified: report supersession; name the replacement to the peer; stop
   forbidden: [reopen, rebase, re-push, act-on-label-request]
   gated_label_on_closed: no unblock; may start pull_request_target runs whose failures are noise
+peer_branch_contention:
+  loop_signatures:
+    - "worktree creation failed: writer_transition"
+    - "worktree creation failed: writer_receipt"
+    - "push landed after ownership failure; treated as published"
+  on_worktree_writer_failure:
+    - read-live-pr-head
+    - compare-peer-commits
+    - inspect-preserved-worktree
+    - audit-peer-delivery-or-continue-pr-bound-review
+  on_published_without_review:
+    - confirm-pr-at-logged-head
+    - check-reviews-and-labels
+    - run-or-request-missing-pr-review
+  peer_closed_issue: record-closure; do-not-reopen-without-owner-decision
 ```
 
 ### Expected Output
@@ -148,6 +183,8 @@ peer_report_check:                    # before any mutation on a peer-reported P
 - Lane branches and worktrees removed only against merge and snapshot evidence.
 - An assigned review of an already-merged artifact ends as a read-only audit report with an explicit no-score note.
 - A peer-reported PR whose premise was closed-unmerged ends as a verified supersession report, not as a label, a rebase, or a re-push.
+- A loop worktree `writer_transition` or `writer_receipt` failure on a peer-moved PR branch ends with a live-head audit or a review at the peer head, not a blind relaunch.
+- A loop finish with `push landed after ownership failure; treated as published` ends with the missing PR review run or requested, not with an assumption of review or merge completion.
 
 ## Verified On
 
@@ -159,6 +196,7 @@ List the projects in which you tested this skill:
 | Large shared monorepo under many-lane operation | Single-PR rebase-directive pickup, 2026-10-31; a peer had delivered the full contract about 30 minutes earlier | Zero-delta takeover detail in [mid-drive-peer-completion-audit.notes.md](mid-drive-peer-completion-audit.notes.md) |
 | Repository with a bounded review-exchange protocol | Assigned round-1 review, 2026-11-01; a peer merged the artifact about six minutes after target resolution | Merged-artifact stop detail in [mid-drive-peer-completion-audit.notes.md](mid-drive-peer-completion-audit.notes.md) |
 | Isolated delivery repository under parallel sessions | Peer reported a PR blocked on an owner-applied label, 2026-12-01; the PR had closed-unmerged four days earlier because another change superseded it | Supersession chain detail in [mid-drive-peer-completion-audit.notes.md](mid-drive-peer-completion-audit.notes.md) |
+| Large shared repository under concurrent peer wave | Explicit-scope automation loop over PR-bound items, 2026-12-18 to 2026-12-21; a peer wave pushed to the same PR branches and closed issues mid-run | Peer-loop branch contention detail in [mid-drive-peer-completion-audit.notes.md](mid-drive-peer-completion-audit.notes.md) |
 
 ## References
 
@@ -166,5 +204,6 @@ List the projects in which you tested this skill:
 - [shared-repo-interruption-yield-to-peer-pr.md](shared-repo-interruption-yield-to-peer-pr.md) — the resume-after-interruption sibling: inventory peer deliveries before redoing prepared work. This skill covers the active-drive case: the peer advances your artifact while you work.
 - [stale-plan-already-resolved.md](stale-plan-already-resolved.md) — the premise-still-reproduces sibling for defect and plan artifacts; this skill adds the peer-completion branch of the same stale-premise family.
 - [hephaestus-interrupted-implementation-lane-recovery.md](hephaestus-interrupted-implementation-lane-recovery.md) — salvage when a lane stopped before first publication.
+- [hephaestus-automation-loop-branch-sync-drive-green.md](hephaestus-automation-loop-branch-sync-drive-green.md) — PR-bound loop recovery and drive-green invocation guidance; this skill adds the concurrent peer-branch contention signatures.
 - [parallel-agent-swarm-dispatch-patterns.md](parallel-agent-swarm-dispatch-patterns.md) — dispatch-time keyword rule (`Refs` for partial fixes); this skill adds the issue-side bookkeeping that must follow the merge.
 - [github-pr-review-record-void-repair.md](github-pr-review-record-void-repair.md) — repair of an already-published review carrier; the publication guard that withholds post-merge delivery is the safe side of the same boundary.
