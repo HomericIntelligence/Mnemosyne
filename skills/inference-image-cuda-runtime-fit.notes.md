@@ -56,3 +56,30 @@ pattern is absent rather than guessing.
 The model described here supports 16 global layers that grow KV; the chosen
 engine args can include fp8 KV and a small windows ratio — that tuning is a
 cookbook-profile concern, not part of this skill.
+
+## Host-driver library overlay branch (2026-12-22)
+
+Evidence from a multi-cluster serving rollout with two different host driver
+versions (570.133.20 and 595.91.07):
+
+1. The image carried zero-byte `libcuda.so.1` and `libnvidia-ml.so.1`
+   placeholders under `/usr/local/nvidia/lib`; the recipe mounted a host driver
+   copy over them.
+2. On the newer-driver cluster, the older cluster's overlay
+   (`libcuda.so.570.133.20`) was mounted over the placeholder. The container
+   failed before weight load: PyTorch reported CUDA initialization error 803
+   ("system has unsupported display driver / cuda driver combination") and
+   SGLang raised "No accelerator (CUDA, ...) or platform plugin is available".
+   `nvidia-smi` inside the same allocation showed the GPUs.
+3. The host libraries on that node were
+   `/usr/lib/x86_64-linux-gnu/libcuda.so.595.91.07` and
+   `/usr/lib/x86_64-linux-gnu/libnvidia-ml.so.595.91.07`. Staging those files
+   atomically under the shared overlay root and making the legacy versioned
+   path and a new generic path hard links to them made the next step load
+   weights, capture graphs, and serve; a fresh smoke returned HTTP 200 `OK`.
+4. Replacing the mount source with a symlink was rejected by the renderer's
+   canonical path check. The mount source must be the non-symlink path; hard
+   links passed.
+5. The previous version-pinned recipe kept the old versioned path; keeping that
+   path as a hard link to the current bytes prevented the running pin from
+   breaking until the recipe could be adopted.
