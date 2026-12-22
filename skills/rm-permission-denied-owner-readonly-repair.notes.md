@@ -26,3 +26,10 @@ Session evidence, generalized. No internal paths, hostnames, project names, or a
 - First delete attempt failed on read-only files (`r--r--r--`) and read-only directories (`dr-xr-xr-x`), all owned by the requesting user; no foreign-owned entries existed in the tree (verified with `find TREE ! -user <user>`).
 - After `chmod -R u+rwX` and a second `rm -rf`, every entry was gone. Only the empty top-level shell remained, in a restrictive private mode with the setgid bit.
 - `rmdir` on the shell failed for the requesting user because the parent store directory is owned by the store's service account. The store owner ran the `rmdir`; a parent listing confirmed the shell was gone.
+
+## Re-created leftover evidence (v1.2.0)
+
+- Source operation: cleanup of old entries in a personal temp root on a parallel shared filesystem, with explicit cache and backup targets.
+- The first bulk deletion returned nonzero after 125 top-level targets failed on owner-owned read-only directories (`dr-xr-xr-x`). A targeted owner-write repair on directories and one retry removed all 125 targets with exit code 0.
+- During and after cleanup, a lock file and a compile cache directory appeared again with modification times newer than the cleanup start. They belonged to active processes. They were left in place and reported as skipped; they were not treated as failed deletions or deleted in another loop.
+- Final verification found no remaining explicit targets and only those two recreated active paths. The live owner data remained intact.
