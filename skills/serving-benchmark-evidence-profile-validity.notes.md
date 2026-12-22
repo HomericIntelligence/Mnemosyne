@@ -1,7 +1,8 @@
 # Notes: Serving Benchmark Evidence and Profile Validity
 
-Supporting evidence for the measured-shape and A/B-attribution checks in the
-main entry. No host, model, account, job, or organization identifiers.
+Supporting evidence for the measured-shape, A/B-attribution, execution-mode,
+and capacity checks in the main entry. No host, model, account, job, or
+organization identifiers.
 
 ## Measured shape (2026-12)
 
@@ -30,9 +31,28 @@ main entry. No host, model, account, job, or organization identifiers.
 - The corrective rule: diff every engine flag in both arms before you name a
   cause. Label a delta that combines changes as a combined effect.
 
+## Execution mode and capacity (2026-12)
+
+- A serving A/B compared a production backend with an alternative fused-kernel
+  backend. The alternative path cannot be captured in CUDA graphs because it
+  uses a persistent kernel, session state, and a host-side epoch handshake.
+- The plan first framed a graphs-on baseline against an eager candidate. The
+  campaign instead ran both arms eager for a matched comparison. The published
+  page states that the production baseline with graphs enabled was not
+  measured, and it makes no production-parity claim from the eager pair.
+- Both arms used the same memory fraction. The alternative arm booted with a
+  materially smaller KV pool and a lower KV-derived concurrency cap, so the cap
+  level ran fewer streams. The cause of the smaller pool was not isolated.
+- The corrective rule: name the execution mode of both arms, state any
+  unmeasured shipped mode, record each arm's boot KV pool and cap, and treat a
+  cap row with unequal caps as a saturation comparison.
+
 ## Verification
 
 - The canonical table kept only rows whose blocks matched its shape. The
   short-context rows moved to their own section, and that section states the
   measured counts, so a reader cannot compare them with the canonical table by
   mistake.
+- The third audit page records the eager pair, the unmeasured graphs-on
+  baseline, each arm's own cap, and the capacity difference. It does not
+  attribute the cap-level delta to the backend alone.
