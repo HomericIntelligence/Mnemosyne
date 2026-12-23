@@ -90,3 +90,27 @@ A worktree-preparation helper also refused to create the staging branch because 
 merged branch already owned the exact name. Recovery: verify the existing branch's ancestry
 (`git merge-base --is-ancestor <branch> <default>` showed it fully merged), leave it untouched,
 and stage the work on a slug-suffixed branch name. Do not delete or reset the foreign branch.
+
+## Post-version evidence: observer sentinel and in-flight marker retention
+
+During a review of a scheduler-backed deployment controller, a state reader mapped read errors,
+timeouts, malformed responses, invalid cluster evidence, and missing accounting rows to an unknown
+sentinel. The preflight and adoption callers treated every non-live state as stale: they cleared an
+in-flight replacement marker and continued with a fresh submission. Independent review found that
+an unreadable response could therefore retire the marker and duplicate the replacement. The fix
+required an explicit terminal-state set or explicit absence to clear the marker. Unknown and other
+non-terminal states keep the marker and refuse the new mutation.
+
+A second failure branch cleared the marker after a hold or lock failed and before a verified cancel
+of the same target ran. The cancel revalidated the same drifted target and refused too, leaving the
+marker cleared while the replacement job could still exist. The fix cleared the marker only after
+the verified cancel succeeded. Behavior tests covered the same-target refusal, the retained marker,
+and one submission after retry.
+
+Disposition: `amend` the canonical unknown-outcome entry with this state-observer and in-flight
+marker decision branch. Merged candidates checked: `reconcile-before-retry-mutation-status-loss`,
+`github-graphql-fail-closed-mutation-proof`, `debugging-absence-of-evidence-verify-with-authority`,
+`scheduler-submit-duplicate-guard-and-wait-cancel`, `stale-deployment-record-retirement`, and
+`cutover-stop-previous-release-daemon`. Open pull-request candidates were checked; none targets
+this file. Checkout refresh was unavailable because the shared checkout was on a non-default
+branch. This change uses the local default-branch base commit.
