@@ -19,6 +19,7 @@ The byte-exact prior main is archived once in the history companion and is not d
 | NUL-safe porcelain parser | [Immutable source snapshot](https://github.com/HomericIntelligence/Mnemosyne/blob/1ae0cb498e5250c341c2a4bf585f97e2a28060af/skills/git-worktree-parallel-execution-lifecycle.md) of the ProjectHephaestus cleanup plan, 2026-08-06 | unverified | Proposed `--porcelain -z` stateful parser |
 | Creation helper failed on an old Git | Observed local case, 2026-12 | verified-local | Native fallback; helper reported broken in the delivery report |
 | Bulk cleanup with in-progress Git state | Observed local cleanup, 2026-12-17 | verified-local | Archive per-worktree merge/rebase state before removal; deepest-first nested order |
+| Bulk snapshot classification and staged index reverts | Observed local cleanup, 2026-12-23 | verified-local | Commit-associated PR lookup, older-commit staged snapshot matching, and live HEAD recheck before removal |
 
 ## Detailed Evidence
 
@@ -77,6 +78,15 @@ nested inside another worktree were removed deepest first. One stale rebase had 
 editor still open days later; after archiving the staged diff and rebase directory, only the exact
 processes whose commands named that worktree Git directory were terminated before the abort and
 removal. This is local procedural evidence, so the main skill remains `unverified`.
+
+The bulk snapshot classification case came from a large worktree registry with detached heads,
+renamed local branches, and staged-only trees. Branch-name PR lookup missed many snapshots. The
+commit-associated PR endpoint returned associations for 35 of 104 queried tips; merged PRs carried
+`state=closed` with a non-empty `merged_at`, while 404 and empty results stayed for content review.
+Staged-only trees included an index that matched an older ancestor commit and sample blobs that
+matched historical commits through `git log --all --find-object`; these were reverted snapshots,
+not new work. One approved path advanced its HEAD between verification and execution; the live
+recheck skipped it. No identifying repository or path is retained.
 
 ## Provenance
 

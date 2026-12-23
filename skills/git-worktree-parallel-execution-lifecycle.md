@@ -1,9 +1,9 @@
 ---
 name: git-worktree-parallel-execution-lifecycle
-description: "Use when parallel agents need isolated Git state; one issue is split across disjoint owners; worktree creation races across processes; branch ownership, stale, locked, dirty, mid-merge or mid-rebase, submodule, or foreign-repository worktrees must be classified; hundreds of stale worktrees need a bulk audit and removal; or cleanup is constrained by preservation and destructive-action policy; or a worktree-creation helper fails on an unsupported Git version."
+description: "Use when parallel agents need isolated Git state; one issue is split across disjoint owners; worktree creation races across processes; branch ownership, stale, locked, dirty, mid-merge or mid-rebase, submodule, staged-snapshot, detached, or foreign-repository worktrees must be classified; hundreds of stale worktrees need a bulk audit and removal; or cleanup is constrained by preservation and destructive-action policy; or a worktree-creation helper fails on an unsupported Git version."
 category: tooling
 date: 2026-08-06
-version: "2.6.0"
+version: "2.7.0"
 license: BSD-3-Clause
 verification: unverified
 user-invocable: false
@@ -43,6 +43,8 @@ The complete superseded source is in
   stale after a squash/rebase merge.
 - A worktree holds an in-progress merge or rebase that cleanup must preserve or hand off.
 - Worktree creation races even though an in-process `threading.Lock` exists.
+- A detached worktree or a local-only branch has no matching PR by branch name.
+- A worktree has staged-only changes that may restore an older commit rather than introduce new work.
 - Cleanup would require discarding uncommitted work, force-removing a worktree, or deleting a
   branch.
 - A write or directory create fails with "No space left on device" while `df` reports ample free
@@ -192,6 +194,30 @@ the touched paths still exist on main. For apparent deleted-file drift:
 git cat-file -e origin/main:<path>
 ```
 
+When branch-name lookup returns no PR, including for a detached HEAD or a branch with a renamed
+head, ask which PRs contain the commit:
+
+```bash
+gh api repos/<owner>/<repo>/commits/<sha>/pulls
+```
+
+Use `merged_at` to separate a merged-PR snapshot from a closed-unmerged PR: the endpoint reports
+`state=closed` for both. An empty result or 404 does not prove unique work; inspect the content and
+keep the worktree. A commit that belongs to a merged PR is evidence of a stale snapshot, not proof
+that removal is safe.
+
+For staged-only changes, compare the index with history before treating the diff as new work. An
+index that matches an older commit, or blobs that occur in older commits, is a reverted snapshot:
+
+```bash
+git diff-index --cached --quiet <commit>
+git rev-parse :<path>
+git log --all --oneline --find-object=<blob> -- <path>
+```
+
+If every staged path matches an older committed state, do not archive or commit it as novel work.
+If any path has no history match, treat it as unique until content review proves otherwise.
+
 Success means the path exists on main and the checkout may merely be stale. Inspect untracked
 files; do not assume a large dirty count is cache noise. If unstaged edits vanished after a foreign
 branch switch, inspect `git stash list` for `WIP on <branch>` and apply the matching stash only in a
@@ -293,8 +319,10 @@ request. Do an audit first. Remove nothing until a dry-run list exists.
    - the main checkout and your own worktree.
 
    Check that each directory still exists when the loop reaches it, because another tool can remove
-   it during the run. Do not run `pkill -f <script>` from a shell whose own command line contains
-   the pattern. The command kills its own shell.
+   it during the run. Also re-read HEAD and skip a candidate when it differs from the audited
+   value; a new commit means new work entered the tree after approval. Do not run
+   `pkill -f <script>` from a shell whose own command line contains the pattern. The command kills
+   its own shell.
 6. Retire old release trees and evidence by version or date against a cutoff. Keep the current
    release and the previous release, and keep anything unclear near the cutoff. List the candidates
    with their sizes and get approval before you delete. Delete in a background script that logs each
@@ -351,6 +379,9 @@ create a new owned worktree and redo the work there. To recover the vanished wor
 | Patch the creation helper or re-spell the `--porcelain -z` call to sneak past the guard | The helper dies at preparation because the installed Git rejects it | A helper patch is not authority over the target repository; the wrapper records a false success and hides the real failure | Report the failure, the Git version, and the fallback commands in the delivery report; run the native preparation instead |
 | Removing mid-merge or mid-rebase worktrees with only a diff archive | Saved the worktree diff and untracked files, then force-removed dirty worktrees that had an operation in progress | Staged conflict resolutions, sequencer todo, original head, and marker files exist only in the per-worktree Git directory | Archive the Git-directory state and staged, unstaged, and untracked content before removal; keep another actor's operation for handoff |
 | Removing nested worktrees in inventory order | Iterated over registered paths in listing order | A parent path removal came before registered child worktrees under it | Sort removal candidates deepest path first and remove child worktrees before a discarded parent |
+| Treating an absent branch-name PR lookup as unique work | Classified detached and renamed-branch worktrees only by `gh pr list --head <branch>` | The branch lookup missed merged-PR commits and mislabeled many stale snapshots as local-only | Query `commits/<sha>/pulls`; use `merged_at`, not `state`, to distinguish merged from closed-unmerged snapshots; keep 404/empty results for content review |
+| Treating a staged-only revert as new work | Compared the staged tree only with `HEAD` and trunk | The index exactly matched an older commit; the diff was a stale reverted snapshot, not an edit to commit or archive | Compare index blobs or the whole index with older commits before archiving or committing |
+| Removing an approved worktree after its HEAD advanced | Reused the audit HEAD during a delayed removal batch | A new commit arrived before the loop reached the path | Re-read HEAD immediately before removal and skip the path when it changed |
 
 ## Results & Parameters
 
@@ -377,6 +408,7 @@ Safety invariants:
 ## Verified On
 
 - Source observations through 2026-08-06; bulk in-progress state archival observation added
-  2026-12-17; overall status remains `unverified`.
+  2026-12-17; bulk snapshot classification and staged-index comparison added 2026-12-23; overall
+  status remains `unverified`.
 - Compacted for issue #3335 without upgrading evidence. Detailed cases and proposed helper
   contracts are indexed in the notes companion.
