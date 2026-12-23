@@ -47,6 +47,24 @@ organization identifiers.
   unmeasured shipped mode, record each arm's boot KV pool and cap, and treat a
   cap row with unequal caps as a saturation comparison.
 
+## Queue observation (2026-12)
+
+- A long-context serving sweep at the offered concurrency recorded the same
+  whole-cell waiting-queue maximum for every arm, one less than the offered
+  concurrency, from a server metrics scrape over the full cell.
+- An eligibility rule that required the whole-cell queue maximum to be zero
+  rejected every arm, including arms whose capacity cap equaled the offered
+  concurrency.
+- Parsed server batch log lines split the populations. Capacity-clean arms
+  reached the offered running concurrency with queue zero on every decode
+  sample; the waiting queue reached its maximum during chunked-prefill
+  admission. Capacity-capped controls queued during decode with a maximum
+  below the offered concurrency.
+- The corrective rule: split queue samples into prefill and decode phases, use
+  decode-phase queue and achieved running concurrency as capacity evidence, and
+  report prefill admission and warmup queue separately. Do not use a whole-cell
+  maximum as a clean-capacity failure.
+
 ## Verification
 
 - The canonical table kept only rows whose blocks matched its shape. The
@@ -56,3 +74,6 @@ organization identifiers.
 - The third audit page records the eager pair, the unmeasured graphs-on
   baseline, each arm's own cap, and the capacity difference. It does not
   attribute the cap-level delta to the backend alone.
+- The fourth audit page records the phase split between prefill admission queue
+  and decode queue, so the whole-cell maximum is not read as a clean-capacity
+  failure or as proof of no queueing.

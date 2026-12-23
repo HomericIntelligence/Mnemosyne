@@ -1,11 +1,11 @@
 ---
 name: serving-benchmark-evidence-profile-validity
-description: "Decide if an internal serving benchmark can justify a configuration profile or an operating-point choice. Use when: (1) a profile is labelled measured but the benchmarked flags may differ from the shipped flags, (2) one low-concurrency run is used to choose a layout, (3) a benchmark ran on a shared pool where other traffic or autoscaling can change the result, (4) rows from different clients or token units are compared, (5) a campaign requests one token shape but its result blocks measure different input or output token counts per request, (6) a row's delta comes from two arms that differ by more than one engine flag, (7) one arm of an A/B cannot run the shipped acceleration mode such as CUDA graph capture, or (8) two arms at the same memory fraction report different KV-cache capacity or concurrency caps."
+description: "Decide if an internal serving benchmark can justify a configuration profile or an operating-point choice. Use when: (1) a profile is labelled measured but the benchmarked flags may differ from the shipped flags, (2) one low-concurrency run is used to choose a layout, (3) a benchmark ran on a shared pool where other traffic or autoscaling can change the result, (4) rows from different clients or token units are compared, (5) a campaign requests one token shape but its result blocks measure different input or output token counts per request, (6) a row's delta comes from two arms that differ by more than one engine flag, (7) one arm of an A/B cannot run the shipped acceleration mode such as CUDA graph capture, (8) two arms at the same memory fraction report different KV-cache capacity or concurrency caps, or (9) a whole-cell waiting-queue maximum rejects a capacity-clean arm or hides prefill admission queueing."
 category: optimization
 date: 2026-12-02
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
-tags: [benchmarking, serving, profiles, pareto, concurrency, isolation, speculative-decoding, evidence, measured-tokens, row-comparability, execution-mode, kv-capacity]
+tags: [benchmarking, serving, profiles, pareto, concurrency, isolation, speculative-decoding, evidence, measured-tokens, row-comparability, execution-mode, kv-capacity, queue-observation, prefill-admission]
 ---
 
 # Serving Benchmark Evidence and Profile Validity
@@ -29,6 +29,8 @@ tags: [benchmarking, serving, profiles, pareto, concurrency, isolation, speculat
 - A row compares two arms, and you have not listed the flags of both arms.
 - One arm of an A/B cannot use the shipped acceleration mode (for example CUDA graph capture), or the report does not state the mode boundary.
 - Two arms use one memory fraction, but their boot KV pools or concurrency caps differ.
+- A whole-cell waiting-queue maximum rejects every arm, including an arm that reaches target concurrency with zero decode queue.
+- A capacity claim must separate persistent decode queueing from prefill admission or startup warmup queueing.
 
 ## Verified Workflow
 
@@ -41,6 +43,7 @@ tags: [benchmarking, serving, profiles, pareto, concurrency, isolation, speculat
 | Does the delta belong to one change? | Only if the two arms differ by one engine flag. Diff every flag in both arms and the execution mode before you name the cause. |
 | Is the execution mode matched? | Compare both arms in one mode. When one arm cannot run the shipped mode, run both arms in the common mode, state that the shipped baseline mode was not measured, and do not call that row a profile measurement. |
 | Do the arms have the same cap? | Measure the boot KV pool and concurrency cap for each arm. When the caps differ, label each cap row with its own cap and treat it as a saturation comparison, not a pure engine-change delta. |
+| Is observed queueing capacity-hidden? | Split waiting-queue samples by scheduler phase. Use achieved decode concurrency and decode-phase queue for capacity queueing; report prefill admission and warmup queue separately. A whole-cell queue maximum is not a capacity verdict. |
 | Which concurrency? | A sweep from 1 to the limit of the configuration. The limit is the smaller of KV capacity at the request length and the running-request cap. |
 | How to compare layouts? | On one node basis (below). |
 | Where to run? | On dedicated, static, private capacity, through the real route. |
@@ -54,7 +57,8 @@ tags: [benchmarking, serving, profiles, pareto, concurrency, isolation, speculat
 5. **Use one client and one unit.** Pin the harness versions on each page. Report output tokens per second, and not total tokens that include input. Keep rows from an older client, marked `legacy client`; do not delete them.
 6. **Verify the measured shape in the result block.** A campaign can request one input and output length and measure another, because template rendering or a different client path changes the token count. Divide the total input and output tokens in the result block by the successful request count, and compare both values with the shape of the table. If they differ, the row is a different workload: keep it out of that table, give the measured shape its own section, and record the excluded file. Do not delete the file, because a recorded mismatch is evidence about the harness.
 7. **Measure the KV capacity of each arm.** Use the same memory fraction and request shape for both arms. Record each arm's boot KV pool and the concurrency cap that follows from it. When the caps differ (for example, an alternative weight layout keeps extra state resident), run each arm to its own cap and label the row with the arm and its cap. The cap row compares two saturation points; do not attribute the full delta to the named engine change unless an equal-cap row isolates it.
-8. **Check speculation on realistic text.** Acceptance length on random-token input, or on output that loops at temperature 0, overstates the gain of draft-free methods. Re-measure on text with normal repetition before a profile relies on it. For cache tiers use [cache-tier-verdict-depends-on-reuse-shape](cache-tier-verdict-depends-on-reuse-shape.md).
+8. **Separate prefill admission queue from decode queue before you reject a capacity claim.** A server waiting-queue gauge sampled over a full cell includes startup warmup and chunked-prefill admission. A capacity-clean arm can have a large whole-cell queue maximum while its decode batches run at the target concurrency with queue zero. Parse per-batch server log lines or phase-tagged metrics into prefill and decode populations. Use decode-phase queue and achieved running concurrency for capacity queueing. Report prefill admission queue separately as a latency and throughput effect. Do not use a whole-cell zero-queue threshold as an eligibility gate unless the measurement is phase filtered.
+9. **Check speculation on realistic text.** Acceptance length on random-token input, or on output that loops at temperature 0, overstates the gain of draft-free methods. Re-measure on text with normal repetition before a profile relies on it. For cache tiers use [cache-tier-verdict-depends-on-reuse-shape](cache-tier-verdict-depends-on-reuse-shape.md).
 
 If the shipped flags cannot run at a level (for example, the cap is below the target concurrency), run the cap, record the reason, and do not change the cap inside the benchmark task.
 
@@ -72,6 +76,8 @@ If the shipped flags cannot run at a level (for example, the cap is below the ta
 | Name a delta after one flag | Attribute an A/B gain to the flag in the arm name. | The other arm also removed a second engine change, so the delta combined two effects. | Diff every engine flag in both arms, and label a delta that combines changes. |
 | Compare an eager candidate with a graphs-on baseline | Planned the A/B with the production baseline in its shipped graphs-on mode and the candidate in eager mode because the candidate cannot capture CUDA graphs. | The mode difference mixes graph acceleration with the backend change, so the delta does not isolate the backend. | Run both arms in the common mode for the matched A/B, state that the shipped baseline mode was not measured, and keep any graphs-on comparison as a separate labelled row. |
 | Read the cap row as a pure backend comparison | Compared the two arms at their KV-derived cap level with the same memory fraction. | The arms booted with different KV pools and caps, so the cap row mixed backend speed with a different saturation point. | Label each arm's own cap, record its KV pool and cap, and treat the cap row as a saturation comparison rather than a pure engine delta. |
+| Gate capacity on whole-cell maximum queue | Rejected every arm at the offered concurrency because the whole-cell waiting-queue maximum was one less than the offered concurrency on every arm. | The maximum came from warmup and chunked-prefill admission. Capacity-clean arms ran target concurrency with queue zero on every decode batch log, while cap-limited controls queued during decode. | Split queue samples by scheduler phase; use decode-phase queue and achieved running concurrency for capacity queueing, and report prefill queue separately. |
+| Report only decode queue and omit prefill queue | Cleared a capacity-clean arm from all queueing because its decode queue was zero. | The server still held requests in the waiting queue during chunked prefill, which explains part of the latency and throughput cost. | Report decode-phase queue, prefill admission queue, and warmup queue separately. |
 
 ## Results & Parameters
 
@@ -97,11 +103,17 @@ ab_arms:
 kv_capacity:
   measure: "boot KV pool and concurrency cap per arm at the same memory fraction"
   unequal_caps: "label each cap row with its own cap; treat it as a saturation comparison"
+queue_observation:
+  whole_cell_max: "not a capacity verdict; includes warmup and prefill admission"
+  phase_split: [prefill, decode]
+  capacity_evidence: "decode-phase queue and achieved running concurrency"
+  report_separately: "prefill admission queue and warmup queue"
+  eligibility_gate: "phase-filtered zero decode queue only"
 ```
 
 ### Expected Output
 
-A page that lists the harness pins and the isolation, one row per concurrency, both node-normalized metrics, and a statement of which cells equal the shipped flags and execution modes. Each row group states its measured input and output tokens per request, and each A/B delta lists the engine flags and execution modes that differ. Each A/B page names the execution mode of both arms and states any shipped mode that was not measured. When the arms have different KV capacities, each cap row names its own cap and states the capacity difference. A profile moves to `measured` only from such a page.
+A page that lists the harness pins and the isolation, one row per concurrency, both node-normalized metrics, and a statement of which cells equal the shipped flags and execution modes. Each row group states its measured input and output tokens per request, and each A/B delta lists the engine flags and execution modes that differ. Each A/B page names the execution mode of both arms and states any shipped mode that was not measured. When the arms have different KV capacities, each cap row names its own cap and states the capacity difference. Queueing claims state the phase split: decode-phase queue with achieved running concurrency, and the separate prefill admission and warmup queue. A profile moves to `measured` only from such a page.
 
 ## Verified On
 
@@ -109,3 +121,4 @@ A page that lists the harness pins and the isolation, one row per concurrency, b
 - The corrective plan: one harness, private static capacity, and a sweep up to the configuration limit.
 - Second audit: a campaign that requested one input and output length produced result blocks with about a third to a half of the requested input per request, so its rows were segregated and the files recorded. A second row compared two arms that differed by two engine flags, and the delta is labelled as a combined effect.
 - Third audit: an A/B compared a production backend with an alternative backend that cannot capture CUDA graphs, so both arms ran eager and the page records that the shipped graphs-on baseline was not measured. The arms also booted with different KV pools at one memory fraction; each cap row names its own cap and the page treats the cap delta as a saturation comparison.
+- Fourth audit: a long-context concurrency sweep recorded the same whole-cell waiting-queue maximum on every arm because the maximum covered warmup and prefill admission. Decode batch logs showed target concurrency with zero queue on capacity-clean arms and persistent queue on cap-limited controls. The page records both phases and does not use the whole-cell maximum as a clean-capacity gate.
