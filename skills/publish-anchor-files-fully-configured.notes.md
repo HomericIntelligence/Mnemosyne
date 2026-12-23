@@ -114,3 +114,46 @@ invariant test, and returned GO.
 Two hosts can report different metadata for the same logical operation. A zero local failure rate is
 a property of the local filesystem and kernel, not of the code. Use the ordering argument and the
 traceback, not the local pass rate, to decide whether a defect exists.
+
+## Required group loss on replacement
+
+Added 2026-12-23 from a private shared service deployment. Identifiers are
+withheld.
+
+A service-owned desired-state record had mode `0600`, the service account as
+owner, and the configured administrator group. An operator script updated the
+record with a temporary file, `chmod 0600`, and `os.replace`. The replacement
+JSON parsed, and its owner and mode matched the record contract. Its `st_gid`
+was the writer account's primary group, not the administrator group. The
+service secure-state predicate required the service owner, exact mode `0600`,
+and the exact administrator group. It skipped the record silently:
+
+- the record status file stopped updating;
+- the pool disappeared from the supervisor's pool list;
+- the published model status reported an unknown state with zero live
+  replicas, while the engine on its allocation continued to run;
+- sibling records in the same directory kept the administrator group.
+
+The cause was inode replacement. `os.replace` creates a new directory entry for
+the temporary inode; it does not inherit the target file's group. The parent
+directory did not have a setgid bit, so the temporary file kept the writer's
+primary group.
+
+Diagnosis and repair:
+
+1. Compare `stat -c '%a %u %g'` of the replacement file with sibling records and
+   with the required owner, mode, and group.
+2. Run the reader's secure-state predicate against the directory. A failed
+   predicate can exclude the record without a parse error.
+3. Set the required group on the temporary file before the rename, or apply
+   `os.chown(path, -1, required_gid)` to the replacement, then verify the mode
+   and group.
+4. Let the next service reconcile pass read the repaired record. Confirm that
+   the record re-enters the status map and that the published status includes
+   the pool. No service restart was needed.
+5. Do not treat a successful JSON parse as proof that the service accepts the
+   record.
+
+Generalized evidence: the observed metadata difference was exactly the group
+field between the replacement and its siblings; changing only that group made
+the service accept the record on its next pass.
