@@ -353,3 +353,31 @@ recovery path.
 - The next live run completed repo intake preparation first; no planning item
   showed this poison and the same items entered planning normally. No labels or
   durable records were changed for these items.
+
+## Failed-attempt rows that restate the layer table
+
+| Attempt | What Was Tried | Why It Failed | Lesson Learned |
+| ------- | -------------- | ------------- | -------------- |
+| opencode backend | Existing adapter against the installed v2 CLI | Adapter emits v1-only flags (`--dir`, `--variant`, `--pure`) and a removed auth subcommand (`providers list`) | Translate argv at a PATH shim; v2's stdin prompt and `--format json` stream are parser-compatible with the v1-era adapter (row 4) |
+| codex backend | `wire_api = "chat"` in codex config | codex 0.160.x hard-requires the Responses API for the served models | Probe `/v1/responses` before configuring codex (row 3) |
+| `settings.json` auth for claude | Endpoint and token in the user settings `env` block | `auth status` exits 0 with `loggedIn:false`; print mode stays gated | Only the process environment authorizes print mode (row 1) |
+| Cold model as planner | Listed model selected without a liveness probe | First real call hung >60 s | Catalog membership is not liveness (row 5) |
+| Default timeouts | Planner at the 1200 s default with a thinking model | `job failed: timeout` mid-plan | Size agent budgets to the model's latency (row 12) |
+| Resume without reset | Loop retried a timed-out planner session in place | Resumed turn answered the synthetic `No response requested.`; the parsed plan was empty and the loop self-blocked | Archive the transcript to force create-mode (row 14) |
+| Review without a prompt contract | Stock review prompt, read-only tool scope | Reviewer spiraled into denied `Bash` calls and died with `reviewer error` | Add the tool contract and bounded inspection through the overlay (row 13) |
+| Fresh remote clone into a new projects directory on shared storage | Let checkout preparation retry the remote clone after `Subprocess timed out` | Both attempts timed out before any agent job; a direct fetch from an existing checkout completed in seconds | Preseed the new projects directory from a local shared-object clone, set its origin to the canonical remote, and let intake bind the fetched default-branch SHA (row 21) |
+
+## Run evidence (unattended multi-worker passes, environment failures)
+
+- Many workers contended on the lock files of one shared repository metadata
+  directory. An isolated checkout and fewer workers are the remedy.
+- The initial repository copy timed out on a network filesystem. Source
+  inspection of the installed release (0.14.1) shows that the job that prepares
+  the isolated intake takes the network budget, and the job that clones takes
+  the clone budget.
+- A provider usage limit showed only as a generic non-zero job exit in the loop
+  log. The limit text was in the worker's session transcript.
+- Two related findings added no new rule. A system git below the minimum is
+  layer row 7. A re-run that makes new per-run branch names and opens a second
+  pull request is the failed attempt that lists open pull requests before a
+  launch.
