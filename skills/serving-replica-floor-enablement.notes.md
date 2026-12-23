@@ -143,3 +143,44 @@ was read from the supervisor public status record (freshness under 10
 seconds) and from the per-pool status records. The lesson was generalized
 before delivery: no cluster, model, path, hostname, repository name, or
 issue ID appears in the main entry or this note.
+
+## Amendment 2026-12-22: Model-setting floor ownership and explicit scope
+
+A configuration ownership migration moved the per-model replica floor and
+runtime settings from a deployment policy section into seeded model settings
+and shared per-lane defaults with per-cluster overlays. The migration exposed
+four coupled gaps:
+
+- **One floor rule across consumers.** Some consumers used
+  `max(explicit, recipe)`, some let a recipe-only model inherit a positive recipe
+  floor, and some treated an absent deployment context as production on a
+  fallback cluster name. The change introduced one resolver: production lane
+  only, explicit model setting including zero overrides the recipe default, an
+  unset configured model inherits the recipe floor, a recipe-only model has
+  floor zero, and an absent context or lane reports no protected floor.
+  Capacity validation, runtime bounded views, operator notes, pool-record
+  retention, scale floors, and supervisor fallbacks now call the same rule.
+- **Release-owned sync keys only.** Reconciliation compared every model-setting
+  key even when the release default omitted it, so an administrator-only
+  per-cluster setting looked changed and could be overwritten. Reconcile now
+  compares only keys present in the release default, and sync preserves an
+  administrator-only key and its administrator origin.
+- **Pin replacement after sync.** Pin adoption used release defaults instead of
+  the current synced model file, so an administrator-only setting vanished from
+  the replaced pin. A later change also found that when the model write was
+  refused, pin adoption fell back to a sparse default model object and replaced
+  the pin. Pin adoption now uses current configured settings, falls back to
+  release defaults only so the floor refusal still runs, and keeps the prior
+  pin on a refused write.
+- **Writer and reader agreement.** The same migration verified that release
+  authoring reads staged model defaults with the cluster overlay before seeding
+  and that a retired per-model profile map accepted by an admin writer cannot be
+  silently discarded by the reader; non-empty retired writes are refused and
+  retired model names are rejected in both neutral and legacy map keys.
+
+Validation for the amendment: focused local tests covered explicit zero
+override, unset fallback, recipe-only zero, non-production and absent-context
+zero, administrator-only settings across sync and pin replacement, and a
+refused model write that keeps the prior pin. All required hosted checks
+passed. Exact commands, counts, repository names, model names, and issue
+identifiers are withheld because they identify the source repository.
