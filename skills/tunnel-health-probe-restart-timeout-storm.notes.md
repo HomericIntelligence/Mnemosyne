@@ -20,6 +20,23 @@ Supporting evidence for the main entry. Environment-specific identifiers are gen
   - 5 fresh full connections: 0.74 s, then 0.63 s, 0.62 s, 0.62 s, 0.62 s.
   - Layer probe with a 2 s bound: 0.39 s, 0.50 s, 0.51 s (all returned `ok`).
 
+## Recurrence before the fix was deployed
+
+A later timeout storm ran on the same production path before the fix reached
+the active release. The fix commit was on the default and promotion branches,
+but the active release source revision and the newest point-release tag did not
+contain it. Over about 33 hours, the pre-fix supervisor log had 67 forward
+restarts and about 9,955 database timeout lines. The path recovered after the
+burst ended; the health route stayed green while database-backed holder passes
+failed. The next action was a release cut from the promotion branch that
+contained the fix, not a new timeout change.
+
+Lesson: bind the active release source revision from the runtime record for the
+ancestry check. Do not use the newest release tag as proof that the fix is
+running; a tag can be cut before the promotion branch receives the fix. The
+fixed build was not active during this recurrence, so it does not verify the
+revised probe and timeout values in production.
+
 ## Worst-path timeout budget
 
 With connect 10 s, operation 15 s, layer probe 5 s, close 1 s, and at most 8
