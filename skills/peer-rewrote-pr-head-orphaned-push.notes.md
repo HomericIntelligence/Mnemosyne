@@ -84,3 +84,31 @@ comm -23 <mine>.txt <base>.txt   # empty means no regression
 
 A stash-based comparison once ended a long run mid-way with the changes still
 stashed. The separate worktree removes that risk.
+
+## Later case: merged head superseded an older local tip
+
+A squash-merged pull request had a peer force-updated head on the same parent
+as the clean local worktree tip. The peer's update changed two test files to
+improve fixture coverage. The local tip was an older draft of the same test
+edits. The cleanup rule required the local branch tip to equal the recorded PR
+head and told the worker to keep the worktree on a mismatch.
+
+The initial cleanup stopped and reported the mismatch. After continuation,
+the worker compared the local tip with the merged head:
+
+- Non-test files were identical.
+- The local-only test hunks were earlier versions that the merged head had
+  replaced with better coverage.
+- No local-only behavior remained absent from the merged head.
+
+With no unique work, the worker detached the clean worktree at the merged
+head, updated the local branch ref to that head, verified the tip matched and
+the worktree was clean, removed the worktree without force, deleted the local
+branch, and pruned stale records. The remote branch was already deleted by
+auto-merge. A pre-existing unrelated modification in the primary checkout was
+left unchanged.
+
+Validation: `git diff --stat` and the per-file diff between the two commits;
+`git status --porcelain`, `git ls-files --others --exclude-standard`, clean
+worktree status before removal, and `git rev-parse` equality after updating
+the local branch ref. No follow-up pull request was needed.
