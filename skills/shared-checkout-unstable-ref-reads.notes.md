@@ -1,0 +1,19 @@
+# Notes: shared-checkout-unstable-ref-reads
+
+## Multi-ref fetch reproduction (git 2.34.1)
+
+Setup: a scratch remote with `main` and `feature` from one base commit. `main` then
+gets `main-fix`; `feature` gets `feature-only`. `feature` does not contain `main-fix`.
+
+```bash
+git fetch origin main feature
+git rev-parse FETCH_HEAD                              # tip of main
+git merge-base --is-ancestor <main-fix> FETCH_HEAD    # exit 0: wrong answer for feature
+
+git fetch origin feature main
+git rev-parse FETCH_HEAD                              # tip of feature
+git merge-base --is-ancestor <main-fix> FETCH_HEAD    # exit 1: correct
+```
+
+The `FETCH_HEAD` file holds one line for each fetched ref. A command that wants one
+commit takes the first line.
