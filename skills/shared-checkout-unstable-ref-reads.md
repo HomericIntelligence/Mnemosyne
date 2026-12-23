@@ -3,7 +3,7 @@ name: shared-checkout-unstable-ref-reads
 license: BSD-3-Clause
 description: "Verify live remote revision state through a forge API or an explicitly pinned SHA before a repair or write decision, because ambient refs in a shared or multi-lane Git environment can silently regress between two reads or differ across checkout lanes. Use when a fetch-by-branch-name result (such as FETCH_HEAD) is read again after any time gap, when two reads of the same ambient ref disagree, when a peer lane can fetch or merge in the same store between your reads, when one checkout lane's remote-tracking ref lags behind a lane another process refreshes, or when one fetch command names two or more refs and a later command reads FETCH_HEAD."
 category: tooling
-date: 2026-12-23
+date: 2026-10-30
 version: "1.1.0"
 user-invocable: false
 verification: verified-live
@@ -22,7 +22,7 @@ tags:
 
 | Field | Value |
 | --- | --- |
-| **Date** | 2026-12-23 |
+| **Date** | 2026-10-30 |
 | **Objective** | Prevent repair or write decisions from accepting stale readings of ambient Git refs (`FETCH_HEAD`, `origin/<branch>`) in shared, concurrently fetched environments |
 | **Outcome** | A false "pull request content dropped" conclusion, minutes from an unneeded recovery push, was stopped by a forge API re-read; a stale `origin/main` in a second checkout lane was caught by SHA pinning before it became a stale delivery base |
 | **Impact** | Prevents false remote-state conclusions, duplicate recovery writes, and branches based on silently outdated tips |
@@ -60,14 +60,19 @@ tags:
    git show ${HEAD_SHA}:<path>              # never re-read FETCH_HEAD after a gap
    ```
 
-   Name one ref in that fetch. After a fetch of two or more refs, `FETCH_HEAD`
-   resolves to the first ref on the command line only. This needs no peer and no time
-   gap. To fetch several refs, read each tip by a SHA that the forge gave you, or give
-   each ref its own destination:
+   Name one ref in that fetch. After a fetch of two or more named refs,
+   `git rev-parse FETCH_HEAD`, and other commands that read one commit, use the first
+   ref on the command line only. `git merge FETCH_HEAD` is different: it merges all
+   the named refs. This needs no peer and no time gap. To fetch several refs, read
+   each tip by a SHA that the forge gave you, or give each ref its own destination:
 
    ```bash
-   git fetch origin <base>:refs/tmp/<id>/base <branch>:refs/tmp/<id>/head
+   git fetch origin +<base>:refs/tmp/<id>/base +<branch>:refs/tmp/<id>/head
    ```
+
+   The `+` is necessary. Without it, Git refuses the update after a force-push and the
+   ref keeps the old commit. Use an `<id>` that no peer uses. Stop if the fetch exits
+   nonzero.
 
 3. Treat an ambient-ref read as valid only within one uninterrupted command
    sequence. A resume, a response gap, or any peer activity invalidates the earlier
@@ -84,7 +89,7 @@ tags:
 | --- | --- | --- |
 | Second read of an ambient ref returns an older revision | A peer lane's fetch rewrote the shared ref, or an idle clone lane holds an older copy | Pin the SHA in the same command block as the fetch; fetch in the lane you branch from |
 | `git diff <ambient-ref> origin/main` suddenly empty while the forge diff still shows the change | The ambient ref regressed to the checkout's for-merge upstream | Trust `gh pr diff`; investigate the checkout |
-| An ancestry or content test says a branch already has a change from the base branch | One fetch named the base first, so `FETCH_HEAD` is the base tip and the test compared the base with itself | Test the branch head by its own SHA |
+| An ancestry or content test says a branch already has a change from the base branch | One fetch named the base first, so `FETCH_HEAD` is the base tip and the test asked about the base branch, not the pull request | Test the branch head by its own SHA |
 | Local "content lost" signal after a time gap | Stale ref, not lost content | Re-verify through the forge API before any repair write |
 
 ## Failed Attempts

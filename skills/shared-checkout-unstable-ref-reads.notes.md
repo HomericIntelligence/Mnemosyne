@@ -17,3 +17,15 @@ git merge-base --is-ancestor <main-fix> FETCH_HEAD    # exit 1: correct
 
 The `FETCH_HEAD` file holds one line for each fetched ref. A command that wants one
 commit takes the first line.
+
+## Named destinations after a force-push (git 2.34.1)
+
+Fetch `feature` into `refs/tmp/a/head`, rewrite the remote `feature` commit, and fetch
+again with the same destination:
+
+```bash
+git fetch origin feature:refs/tmp/a/head     # rejected (non-fast-forward); ref keeps the old commit
+git fetch origin +feature:refs/tmp/a/head    # exit 0; ref is the new commit
+```
+
+The `+` changes only a local ref. It pushes nothing.
