@@ -29,3 +29,15 @@ git fetch origin +feature:refs/tmp/a/head    # exit 0; ref is the new commit
 ```
 
 The `+` changes only a local ref. It pushes nothing.
+
+## Source names with fetch pruning (git 2.34.1)
+
+With `fetch.prune=true`, run each fetch two times:
+
+```bash
+git fetch origin +main:refs/tmp/a/base +feature:refs/tmp/a/head
+# second run: exit 0, and both refs/tmp/a refs are deleted
+
+git fetch origin +refs/heads/main:refs/tmp/b/base +refs/heads/feature:refs/tmp/b/head
+# second and third runs: exit 0, and both refs stay
+```

@@ -4,7 +4,7 @@ license: BSD-3-Clause
 description: "Select the commit for a deploy of one component between releases, and prove that users get the change. Use when: (1) a merged dashboard, UI, or read-side fix must reach production before the next release, (2) the head of the default branch can need schema migrations that the production database does not have, (3) a component deploy reports success and you must confirm the new content and live data."
 category: ci-cd
 date: 2026-12-23
-version: "1.0.0"
+version: "1.0.1"
 user-invocable: false
 verification: verified-live
 tags:
@@ -43,10 +43,12 @@ one deploy is not a standing approval.
 3. Confirm that the candidate contains the running revision. A later commit can
    still revert or delete its behavior, so read the diff in step 4. If the check fails
    because releases are cut on another branch, list what is absent with
-   `git log --oneline --no-merges <candidate>..<running>`. Confirm that each migration
-   in the candidate is in the applied list from step 1. If one is not, select an
-   earlier commit, or stop: a migration is a different operation with its own
-   authority.
+   `git log --oneline --no-merges <candidate>..<running>`. If a listed commit changes
+   the component or its shared code, and the candidate has no equivalent change, stop
+   and tell the owner. If not, tell the owner which commits are absent. Confirm that
+   each migration in the candidate is in the applied list from step 1. If one is not,
+   select an earlier commit, or stop: a migration is a different operation with its
+   own authority.
 4. List what else moves (component code, shared code, lockfile) and tell the owner.
 5. Run the plan mode of the deploy tool. Record the rollback command.
 6. Record a baseline: service states, the start time of each service, free disk, and
@@ -54,12 +56,14 @@ one deploy is not a standing approval.
 7. After the deploy, verify what a user gets:
    - Ask the service API for the changed content. A file on disk does not show
      that the service loaded it.
-   - Confirm that each service that must restart has a start time later than the
-     deploy start. If it does not, it did not restart, and the checks below prove
-     nothing.
+   - Confirm that each service that must restart is `active` and has a start time
+     later than the deploy start. If not, it did not restart correctly, and the
+     checks below prove nothing.
    - For each data source, require a record **newer than the new process start**.
      A record that is only newer than the baseline can predate the restart. Use the
      write time that the database sets, not a time that the source supplies.
+   - If a check fails, report it. Use the recorded rollback command only with the
+     authority that a deploy needs.
    - Read errors from the new process start time. Errors just before it can come
      from the old process as it stops.
    - Say what you did not check, for example that no person looked at the page.
@@ -69,9 +73,11 @@ one deploy is not a standing approval.
 ### Quick Reference
 
 ```bash
-git merge-base --is-ancestor <running> <candidate>                  # must exit 0
-git ls-tree -r --name-only <candidate> -- <migrations-dir>          # each one must be applied
+git merge-base --is-ancestor <running> <candidate>                  # exit 0; if not, see step 3
+# Run at the repository root. Each file must be applied. An empty list is a wrong path.
+git ls-tree -r --name-only <candidate> -- <migrations-dir>
 git diff --stat <running> <candidate> -- <component-paths> <shared-paths> <lockfile>
+git diff <running> <candidate> -- <component-paths> <shared-paths>    # read it
 # New process start. If the value is n/a, use ActiveEnterTimestamp.
 systemctl --timestamp=utc show <service> -p ExecMainStartTimestamp --value
 ```
