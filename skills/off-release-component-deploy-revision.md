@@ -40,19 +40,26 @@ one deploy is not a standing approval.
 1. Read, without writes, the running revision and the applied migrations.
 2. Select the candidate: the merge commit of the newest change that you need. Do
    not select the branch head by default.
-3. Confirm that the candidate contains the running revision, so the deploy removes
-   nothing. Confirm that each migration that the candidate adds is already applied.
-   If one is not, select an earlier commit, or stop: a migration is a different
-   operation with its own authority.
+3. Confirm that the candidate contains the running revision. A later commit can
+   still revert or delete its behavior, so read the diff in step 4. If the check fails
+   because releases are cut on another branch, list what is absent with
+   `git log --oneline --no-merges <candidate>..<running>`. Confirm that each migration
+   in the candidate is in the applied list from step 1. If one is not, select an
+   earlier commit, or stop: a migration is a different operation with its own
+   authority.
 4. List what else moves (component code, shared code, lockfile) and tell the owner.
 5. Run the plan mode of the deploy tool. Record the rollback command.
-6. Record a baseline: service states, free disk, and the newest record time of each
-   data source.
+6. Record a baseline: service states, the start time of each service, free disk, and
+   the newest record time of each data source.
 7. After the deploy, verify what a user gets:
    - Ask the service API for the changed content. A file on disk does not show
      that the service loaded it.
+   - Confirm that each service that must restart has a start time later than the
+     deploy start. If it does not, it did not restart, and the checks below prove
+     nothing.
    - For each data source, require a record **newer than the new process start**.
-     A record that is only newer than the baseline can predate the restart.
+     A record that is only newer than the baseline can predate the restart. Use the
+     write time that the database sets, not a time that the source supplies.
    - Read errors from the new process start time. Errors just before it can come
      from the old process as it stops.
    - Say what you did not check, for example that no person looked at the page.
@@ -63,9 +70,10 @@ one deploy is not a standing approval.
 
 ```bash
 git merge-base --is-ancestor <running> <candidate>                  # must exit 0
-git diff --name-only <running> <candidate> -- <migrations-dir>      # all must be applied
-git diff --stat <running> <candidate> -- <component-paths> <lockfile>
-systemctl show <service> -p ActiveEnterTimestamp --value            # new process start
+git ls-tree -r --name-only <candidate> -- <migrations-dir>          # each one must be applied
+git diff --stat <running> <candidate> -- <component-paths> <shared-paths> <lockfile>
+# New process start. If the value is n/a, use ActiveEnterTimestamp.
+systemctl --timestamp=utc show <service> -p ExecMainStartTimestamp --value
 ```
 
 ## Failed Attempts
@@ -80,6 +88,6 @@ systemctl show <service> -p ActiveEnterTimestamp --value            # new proces
 | Parameter | Value |
 | --- | --- |
 | Candidate | Newest needed merge commit that contains the running revision and adds no unapplied migration |
-| Data pass condition | Newest record of each source is later than the new process start |
+| Data pass condition | The process start is later than the deploy start, and the newest record of each source is later than the process start |
 | Served-content pass condition | The service API returns the changed content |
 | Verification basis | `verified-live`: one production component deploy |
