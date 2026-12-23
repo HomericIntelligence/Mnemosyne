@@ -4,7 +4,7 @@ license: BSD-3-Clause
 description: "Verify live remote revision state through a forge API or an explicitly pinned SHA before a repair or write decision, because ambient refs in a shared or multi-lane Git environment can silently regress between two reads or differ across checkout lanes. Use when a fetch-by-branch-name result (such as FETCH_HEAD) is read again after any time gap, when two reads of the same ambient ref disagree, when a peer lane can fetch or merge in the same store between your reads, when one checkout lane's remote-tracking ref lags behind a lane another process refreshes, or when one fetch command names two or more refs and a later command reads FETCH_HEAD."
 category: tooling
 date: 2026-10-30
-version: "1.1.0"
+version: "1.1.1"
 user-invocable: false
 verification: verified-live
 tags:
@@ -67,12 +67,13 @@ tags:
    each tip by a SHA that the forge gave you, or give each ref its own destination:
 
    ```bash
-   git fetch origin +<base>:refs/tmp/<id>/base +<branch>:refs/tmp/<id>/head
+   git fetch origin +refs/heads/<base>:refs/tmp/<id>/base +refs/heads/<branch>:refs/tmp/<id>/head
    ```
 
    The `+` is necessary. Without it, Git refuses the update after a force-push and the
-   ref keeps the old commit. Use an `<id>` that no peer uses. Stop if the fetch exits
-   nonzero.
+   ref keeps the old commit. Give full source names. If fetch pruning is on, a repeat
+   fetch with short names deletes the destination refs and exits 0. Use an `<id>` that
+   no peer uses. Stop if the fetch exits nonzero.
 
 3. Treat an ambient-ref read as valid only within one uninterrupted command
    sequence. A resume, a response gap, or any peer activity invalidates the earlier

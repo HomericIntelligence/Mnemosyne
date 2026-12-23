@@ -4,7 +4,7 @@ license: BSD-3-Clause
 description: "Decide if a failing previous-release or cross-version test shows a real rollback break before you report one. Use when: (1) a change renames or reshapes a key in a file, record, or schema, (2) a compatibility test fails and a test helper builds the old-format input from current sources, (3) you are about to report that a rollback fails, or to propose a legacy key or a shim."
 category: debugging
 date: 2026-12-23
-version: "1.0.0"
+version: "1.0.1"
 user-invocable: false
 verification: verified-ci
 tags:
@@ -48,7 +48,9 @@ release reads.
    that it accepts. Then find what is at that path after a rollback. A file that ships
    inside a release is replaced by the old copy. A file or record that the new release
    wrote, and that stays on disk or in a database, is not replaced. If the old release
-   opens it and cannot read its version, that is a rollback break.
+   opens it and rejects its version or a key in it, that is a rollback break. If a
+   process of the older release reads the same path while both releases run, do this
+   step for that period also.
 4. Classify:
 
    | Producer of the failing input | Result |
