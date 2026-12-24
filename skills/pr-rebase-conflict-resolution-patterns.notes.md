@@ -32,6 +32,7 @@ version 1.15.0. The complete v1.15.0 retrievable content is archived once in the
 | Wholesale side copy dropped planned hunks | Anonymized hosted monorepo CI-workflow PR rebase, 2026-11 (see below) | verified-local | Diff each resolved path against the original head; every planned hunk must survive, or restore it explicitly |
 | Incomplete merge materialization staged upstream files as deletions | Anonymized hosted monorepo PR merge on shared network storage, 2026-11 (see below) | verified-local | Verify the whole merge result against the trunk before the commit; abort and redo when upstream files are missing |
 | Linear replay dropped reconcile-merge resolutions | Anonymized hosted monorepo PR rebase with reconcile merges, 2026-12 (see below) | verified-local | Compare old and new head trees after a linear rebase; restore content that existed only in dropped merge resolutions |
+| Trunk deleted the docs file the branch edited | Anonymized hosted monorepo PR, 2026-10 (see below) | verified-ci | Take the trunk deletion; do not re-create the page or re-home the delta; report the drop |
 
 ## Stale Import Found Only by Lint
 
@@ -174,6 +175,38 @@ mask a branch-only node.
   scope, and the merge. Evidence limit: the merge is a real outcome, but it
   bypassed the intended re-review at the new head, so it is not evidence that a
   re-review passed there.
+
+## Trunk Deleted the Docs File the Branch Edited
+
+An anonymized hosted monorepo pull request, 2026-10. A single-commit branch adds
+an operator flag and documents it in two long-form pages: an interface catalog
+bullet and an operations runbook paragraph. Trunk ran a documentation closeout
+that deleted both pages. The replacement catalog kept only cross-component seam
+rules and deferred that component's contracts to a future owning page. A
+whole-tree documentation test registered the only two allowed top-level pages
+and failed on any unregistered one.
+
+The rebase reported two modify/delete conflicts and auto-merged four code files.
+Resolution took the trunk deletion for both pages.
+
+Why re-homing was rejected. The successor catalog named the future owning page
+for that contract, so the reviewed sentence had no correct home. A re-created
+top-level page would fail the registry test. Choosing a successor by resemblance
+would assign a contract to a page that does not own it.
+
+Neutral evidence. The code patch was byte-identical to the reviewed patch after
+the rebase, proven with a range-diff showing only the two dropped documentation
+hunks and moved hunk offsets. The branch payload was unchanged.
+
+The pre-existing lint failure was not rebase damage. The branch's own wrapped
+signature did not match the repository formatter at its configured line length.
+The same lint hunk failed at the original head. The repair was a formatting-only
+carry commit. Report that provenance explicitly so the fix is not read as rebase
+churn.
+
+Delivery reported the old head, the new head, both resolved paths, the dropped
+delta, and the pre-existing lint provenance. It also stated that the existing
+review approval bound the old head only.
 
 ## Semantic Audit for v2.0.0
 

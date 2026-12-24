@@ -1,9 +1,9 @@
 ---
 name: pr-rebase-conflict-resolution-patterns
-description: "Use when a pull request reports DIRTY or CONFLICTING, an active task needs a main artifact to continue, a permitted stacked or same-file rebase needs serialization, conflict status is ambiguous (AA/UU/modify-delete), or a textually clean rebase may hide semantic, test, lint, policy, or inventory drift, or the resolution keeps both sides' guards for one failure mode, or a delete-side commit conflicts with trunk entries added inside the deleted block, or the conflict carries test-pinned values derived from source content that neither side can supply correctly, or the target pull request merged, closed, or lost its source ref between resolution work and the delivery mutation, or two lanes independently created the same file for one issue and the second to merge sees it as `AA` while either copy may be the narrower one, or every conflict resolves to the current target side because a sibling pull request already delivered the same intent and the reviewed head carries a delivered approval state, or an already-armed auto-merge on the same pull request can fire on the new head as soon as your rebase push turns its checks green, or a scripted resolution keeps only part of one conflict side and silently drops adjacent numbered steps, or a conflict was resolved by copying one side's whole file and the replayed commit's planned hunks are missing while its message still claims them, or a conflicted merge or rebase on a shared or slow filesystem produced a result that misses plain upstream files because the checkout had not finished when the paths were staged, or the branch being linearly rebased carries merge commits from the trunk whose conflict resolutions hold content that the replayed non-merge commits do not reproduce."
+description: "Use when a pull request reports DIRTY or CONFLICTING, an active task needs a main artifact to continue, a permitted stacked or same-file rebase needs serialization, conflict status is ambiguous (AA/UU/modify-delete), or a textually clean rebase may hide semantic, test, lint, policy, or inventory drift, or the resolution keeps both sides' guards for one failure mode, or a delete-side commit conflicts with trunk entries added inside the deleted block, or trunk deleted a file that the replayed commit modified, or the conflict carries test-pinned values derived from source content that neither side can supply correctly, or the target pull request merged, closed, or lost its source ref between resolution work and the delivery mutation, or two lanes independently created the same file for one issue and the second to merge sees it as `AA` while either copy may be the narrower one, or every conflict resolves to the current target side because a sibling pull request already delivered the same intent and the reviewed head carries a delivered approval state, or an already-armed auto-merge on the same pull request can fire on the new head as soon as your rebase push turns its checks green, or a scripted resolution keeps only part of one conflict side and silently drops adjacent numbered steps, or a conflict was resolved by copying one side's whole file and the replayed commit's planned hunks are missing while its message still claims them, or a conflicted merge or rebase on a shared or slow filesystem produced a result that misses plain upstream files because the checkout had not finished when the paths were staged, or the branch being linearly rebased carries merge commits from the trunk whose conflict resolutions hold content that the replayed non-merge commits do not reproduce."
 category: ci-cd
 date: 2026-07-12
-version: "2.10.0"
+version: "2.11.0"
 license: BSD-3-Clause
 user-invocable: false
 tags: [git, rebase, merge-conflict, pull-request, worktree, force-with-lease, semantic-conflict, stacked-pr, ci]
@@ -114,6 +114,18 @@ git show REBASE_HEAD:<path>
 both modified it. For modify/delete, inspect trunk's file and confirm it is still
 the stale artifact the commit intends to delete before running `git rm <path>`.
 
+The modify/delete branch goes two ways. When the replayed commit deletes and trunk
+modified, the deletion is usually correct. When trunk deletes and the replayed
+commit modified, trunk owns the decision. Confirm that trunk retired the artifact
+on purpose, then accept the deletion. Do not re-create the file, and do not move
+its delta into a successor path that you chose. A re-created file can fail a
+whole-tree inventory or registry test, and a re-homed delta can land in a page
+that does not own that contract. Read trunk's retirement commit for the name of
+the owning successor or the retirement reason. If trunk deleted for a restructure
+and no successor owns the delta, drop the delta and state the dropped content in
+the delivery report. Treat a dropped delta as a reviewed-behavior change that the
+new head no longer covers.
+
 Two lanes that implement one issue in parallel can each create the same new file,
 and the second to merge then conflicts as `AA`. A smaller file on either side is not
 evidence that it is the narrower one. Prove the relation before you resolve:
@@ -154,6 +166,7 @@ Resolve according to intent:
 | Test-pinned content-derived values (digests, computed IDs) | Resolve the source content first; then recompute the pins from the merged content through the repository's own derivation; never copy either side's value | The focused consumer test passes on the recomputed values |
 | Additive build/config blocks | Keep both valid blocks | Parser/configure step |
 | Table, map, or block deleted by the replayed commit, with trunk entries added inside it | Take the deletion when the commit retires the whole artifact; take the trunk delta when the commit keeps the artifact | Grep the final tree for the deleted name; any surviving reference is a resolution defect |
+| Whole file deleted by trunk (modify/delete, branch side modifies) | Take the trunk deletion; do not re-create the file or re-home its delta into a chosen successor | Trunk's retirement commit names the owner or reason; the whole-tree inventory, registry, or docs test passes; the dropped delta is reported |
 | Policy prose | Pick the chronologically current contract, then update every restatement | Whole-file search and backing test |
 | Every hunk resolves to the target side | Stop before you resolve or push. Prove the sibling delivery and the empty residual, then close the pull request | Sibling merge commit reachable from the target, plus an empty residual diff against the target |
 | `AA` on a file that two lanes created independently for the same issue, where the target copy is smaller than the replayed copy | Do not take the target side on size alone. Diff the two copies in both directions and prove which is the superset. Take the superset; if the replayed copy is the superset, re-land it as one commit on the target model | One direction of the diff shows only target additions, the other shows only replayed-only removals, and the surviving copy keeps every capability the issue names |
