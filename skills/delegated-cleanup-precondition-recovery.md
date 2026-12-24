@@ -1,9 +1,9 @@
 ---
 name: delegated-cleanup-precondition-recovery
-description: "Recover a dependency-locked delegated cleanup run that stops on a precondition: a target tree dirty with other sessions' untracked files, a dependency checkout that is locally modified or diverged, or a clean dependency checkout detached on the remote tip. Use when the delegation exits nonzero with a working-tree cleanliness error, or when the dependency cannot update in place."
+description: "Recover a dependency-locked delegated cleanup run that stops on a precondition: a target tree dirty with other sessions' untracked files, a target checkout whose local trunk diverges by a unique commit, a dependency checkout that is locally modified or diverged, or a clean dependency checkout detached on the remote tip. Use when the delegation exits nonzero with a working-tree cleanliness error, a pull failure, or an unknown cleanup state after a checkout switch."
 category: tooling
 date: 2026-11-02
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 tags:
   - delegation
@@ -14,6 +14,8 @@ tags:
   - retry
   - untracked
   - dependency
+  - diverged-trunk
+  - rescue-branch
 ---
 
 # Delegated Cleanup Precondition Recovery
@@ -24,13 +26,17 @@ tags:
 | ------- | ------- |
 | **Date** | 2026-11-02 |
 | **Objective** | Complete a delegated cleanup after a precondition refusal, without deleting or overwriting other sessions' work. |
-| **Outcome** | Successful. Reconciliation plus one retry completed the delegation and preserved every other session's work, including a dependency checkout repaired in place after a clean detached state. |
+| **Outcome** | Successful. Reconciliation plus one retry completed the delegation and preserved every other session's work, including a target trunk recovered from a unique local commit and a dependency checkout repaired in place after a clean detached state. |
 
 ## When to Use
 
 - The delegation exits nonzero with a precondition error such as a message that
   the working tree has uncommitted changes, while `git status` shows only
   untracked directories that other agent sessions created.
+- The delegation switches a shared target checkout to its trunk, then fails
+  at the pull step because the local trunk has a unique commit and diverged
+  from its remote. The target repository owns the worktrees to clean, so a
+  fresh clone cannot replace the target checkout.
 - The delegation's dependency checkout is locally modified, or its branch
   diverged from its remote, so an in-place update would discard local work.
 - The delegation's dependency checkout resolves clean but is detached on the
@@ -60,6 +66,15 @@ git checkout <default-branch>
 git merge --ff-only origin/<default-branch>
 git status --porcelain=v1 -b        # success: only the branch line prints
 # then re-verify origin identity and the contract-required revision before delegation
+
+# Case 4: target checkout trunk diverged by a unique local commit.
+# Inspect unique commits, save them on a rescue branch, then move the local
+# trunk to the remote tip only on a clean checkout.
+git log --oneline origin/<default-branch>..<default-branch>
+git branch <rescue-branch> <default-branch>
+git checkout -B <default-branch> origin/<default-branch>
+git status --porcelain=v1 -b
+# rerun delegation, then restore any original detached or branch position
 ```
 
 ### Suggested Approach
@@ -75,20 +90,31 @@ git status --porcelain=v1 -b        # success: only the branch line prints
 3. Fast-forward a trunk that is only behind. A cleanup tool classifies branches
    against the trunk; a stale trunk can misclassify merged work as unlanded.
    Use fast-forward only. Never merge or rebase the trunk to "catch up".
-4. Repair a clean detached checkout in place. When the dependency checkout is
+4. Recover a diverged target trunk without loss. A cleanup tool can switch the
+   target checkout to its trunk and fail at the pull when the local trunk has a
+   unique commit and is behind its remote. The failure can leave the checkout
+   switched and remote-tracking refs pruned even when no cleanup item ran.
+   Inspect the unique commits and the cleanup counts before a retry. Do not
+   merge or rebase the trunk and do not discard the unique commit. Save it on a
+   rescue branch, move the local trunk to the remote default branch on the
+   clean checkout, re-verify cleanliness, then retry. If the checkout started
+   detached or on another branch, restore that position after cleanup. A fresh
+   clone cannot replace the target checkout because it does not own its
+   worktrees.
+5. Repair a clean detached checkout in place. When the dependency checkout is
    clean, its HEAD is at the remote tip, and the default branch is merely stale
    or detached, do not clone fresh and do not stop. Check out the default
    branch, fast-forward it, then re-verify the origin identity, the cleanliness
    gate, and the contract-required revision before the delegation. The fresh
    clone path is for a dirty or diverged checkout; a clean checkout carries no
    work to preserve.
-5. Preserve an unusable dependency checkout. If it is locally modified or
+6. Preserve an unusable dependency checkout. If it is locally modified or
    diverged, do not pull, rebase, or reset it. Prepare a separate clean clone of
    the canonical upstream under the primary project's ignored worktrees
    directory, validate its origin, cleanliness, and any contract-required
    revision, and pass that path to the delegation helper. Remove the scaffolding
    clone afterwards only when it holds no unique work.
-6. Retry once, then stop. After reconciliation, re-run the delegation at most
+7. Retry once, then stop. After reconciliation, re-run the delegation at most
    one time and propagate its exit status as the terminal status. A nonzero
    result after a reconciled retry means cleanup is incomplete: report it with
    the delegated output, do not loop.
@@ -99,6 +125,7 @@ git status --porcelain=v1 -b        # success: only the branch line prints
 | --------- | ---------------- | --------------- | ---------------- |
 | First delegation run on an unreconciled tree | Invoked the helper directly while the target tree held foreign untracked temp directories and a stale trunk | The tool refused with a working-tree cleanliness error and ran nothing | A precondition error is a known failure. Reconcile tree and dependency state first, then retry once |
 | Fresh clone for a clean detached dependency checkout | Treated a clean, current, detached dependency checkout as unusable and cloned fresh | The checkout was clean and on the remote tip; the clone discarded the standing checkout's identity and spent a network fetch to reach the same revision | A clean detached checkout is a repairable precondition. Repair in place, then re-verify, then delegate |
+| Diverged local trunk left unchanged before retry | Ran a delegated tidy while the target checkout's local trunk held one unique commit and was behind its remote | The tool fetched and switched to the trunk, then the pull step exited 128 before cleanup; it reported an unknown cleanup state | Inspect unique commits and cleanup counts, save the unique commit on a rescue branch, move the local trunk to the remote tip, then retry and restore the original checkout position |
 
 ## Results & Parameters
 
@@ -111,6 +138,9 @@ git status --porcelain=v1 -b        # success: only the branch line prints
 - Clean-detached repair gate: the checkout is clean, HEAD equals the
   `origin/<default-branch>` tip, and the contract-required revision is an
   ancestor of the checked-out commit.
+- Diverged-target gate: clean worktree; every unique trunk commit saved on a
+  rescue branch; local trunk equals `origin/<default-branch>`; original branch
+  or detached position recorded for restoration after cleanup.
 
 ### Expected Output
 
@@ -119,6 +149,9 @@ git status --porcelain=v1 -b        # success: only the branch line prints
 - After the retry: the delegation reports the merged worktrees and branches it
   removed, keeps dirty, unlanded, or unverifiable worktrees, and completes
   without branch failures.
+- A recovered diverged target checkout is clean, its local trunk tracks the
+  remote tip, its unique commit remains on a rescue branch, and its original
+  checkout position is restored after cleanup.
 
 ## Verified On
 
@@ -126,6 +159,7 @@ git status --porcelain=v1 -b        # success: only the branch line prints
 | --------- | --------- | --------- |
 | A multi-session primary checkout of a production automation project | The delegated cleanup refused on foreign untracked temp directories and a diverged toolchain dependency; one reconciled retry removed the merged feature worktree and branch and preserved every dirty or unlanded worktree | See [notes](./delegated-cleanup-precondition-recovery.notes.md). |
 | A delegated branch-tidy run prepared against a standing automation checkout after a default-branch advance left that checkout clean with a stale default branch and detached HEAD | The clean detached checkout was repaired in place; the delegation completed without branch failures | See [notes](./delegated-cleanup-precondition-recovery.notes.md). |
+| A shared primary checkout with worktrees | A delegated tidy switched to a diverged local trunk and failed at pull; the unique commit was saved on a rescue branch, the trunk moved to the remote tip, the retry completed, and the detached checkout was restored | See [notes](./delegated-cleanup-precondition-recovery.notes.md). |
 
 ## References
 
