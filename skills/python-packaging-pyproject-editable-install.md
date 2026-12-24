@@ -1,13 +1,13 @@
 ---
 name: python-packaging-pyproject-editable-install
-description: "Maintain pyproject-based Python packaging across VCS-derived versions, editable installs, console entry points, watcher migration, trusted publishing, and runtime package data. Use when a pull adds scripts but commands are missing, distribution/import names differ, templates vanish from artifacts, metadata races workers, or source-to-wheel/sdist parity needs proof."
+description: "Maintain pyproject-based Python packaging across VCS-derived versions, editable installs, console entry points, watcher migration, trusted publishing, runtime package data, and container build inputs. Use when a pull adds scripts but commands are missing, distribution/import names differ, templates vanish from artifacts, metadata races workers, a container image build fails with 'Forced include not found', or source-to-wheel/sdist parity needs proof."
 category: tooling
 date: 2026-07-20
-version: "2.0.0"
+version: "2.1.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: mixed
-tags: [python-packaging, pyproject, hatch-vcs, editable-install, entry-points, package-data, pypi]
+tags: [python-packaging, pyproject, hatch-vcs, editable-install, entry-points, package-data, pypi, force-include, container-image, dockerfile-copy, build-context]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/python-packaging-pyproject-editable-install.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -33,6 +33,8 @@ The complete prior source is in
 - Replacing unmaintained `pytest-watch`/`docopt` with `pytest-watcher`.
 - Publishing hatchling/hatch-vcs artifacts to PyPI via trusted publishing.
 - Templates/JSON/YAML exist in source but are absent at runtime or from built artifacts.
+- A container image build fails with `Forced include not found: /app/<path>` because the backend
+  force-include list names a source path that the image build context does not copy.
 - Workers start immediately after editable rebuild and resource metadata appears stale.
 - A coordinator must fail before GitHub access or worker construction when resources are invalid.
 
@@ -111,6 +113,18 @@ catches additions and omissions.
 Run an installed-artifact smoke test outside the repository so source-tree files cannot mask missing
 package data.
 
+A container image that copies an explicit source list has another include surface. Compare every
+source key in the backend include rules (for example
+`[tool.hatch.build.targets.wheel.force-include]`) with the image Dockerfile `COPY` sources. When the
+backend adds a source directory and the Dockerfile does not copy it, the image wheel build fails
+during dependency installation with `FileNotFoundError: Forced include not found: /app/<path>`. The
+local build passes because the full checkout is present. Add a `COPY` line for every missing source
+before the install step.
+
+Extend the non-root image smoke check to resolve each required runtime data directory through the
+installed package data helper and assert that it is a directory. Inside an installed image, the
+source-checkout fallback is absent, so the check fails closed when the package data is missing.
+
 ### 7. Distinguish missing assets from editable metadata races
 
 If data is absent on disk or from artifacts, fix packaging/source checkout. If assets exist but a
@@ -136,6 +150,7 @@ external calls and valid resources proceed exactly once.
 | `def main` inventory | Grepped function declarations | `*_main` entry points were missed | Parse `[project.scripts]` |
 | Source-tree asset test | Ran loader only from checkout | Unpackaged files masked wheel omission | Test installed artifact outside repo |
 | Fixed asset count | Asserted one historical number | New valid assets broke or omissions hid | Compare exact path sets |
+| Force-include entry without image COPY | Added a directory to the wheel force-include rules and built from the full checkout | The local wheel build passed, but the container image build failed with `Forced include not found` for the uncopied directory | Compare all backend include source keys with the image COPY sources, and assert packaged data directories in the image smoke check |
 | PackageLoader after rebuild | Relied on transient metadata | Workers raced editable metadata | Use module-relative filesystem loader |
 | Late preflight | Checked templates after worker/GitHub setup | Long runs did no-op work | Render before side effects |
 | Long-lived PyPI token | Bypassed incomplete OIDC setup | Added unnecessary secret | Complete trusted-publisher contract |
@@ -150,6 +165,7 @@ watcher dependency/command and lock delta
 PyPI project, environment, trusted-publisher identity, OIDC permissions
 source asset roots and normalized wheel/sdist member sets
 installed-artifact smoke environment
+backend force-include source paths and image Dockerfile COPY source paths
 resource loader path and error classification
 coordinator preflight ordering and zero-side-effect failure proof
 ```
@@ -158,5 +174,8 @@ coordinator preflight ordering and zero-side-effect failure proof
 
 - ProjectHephaestus hatch-vcs, distribution-name, consistency, editable entry-point, and CLI inventory
   fixes; ProjectScylla build/publish flows.
+- A Python package with a container image build: hosted Docker and Podman image builds passed after
+  copying both missing force-include directories and extending the installed-data smoke check
+  (`verified-ci`).
 - Coordinator resource preflight and exact artifact-parity case was planning-only when recorded.
 - Verification is `mixed`; case-level status remains explicit in notes/history.
