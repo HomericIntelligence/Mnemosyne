@@ -57,3 +57,27 @@ cluster with cgroup v2.
 - On cgroup v1 the same reasoning applies with different file names (`memory.stat`
   `cache`, `memory.limit_in_bytes`, `memory.force_empty`). Verify the local cgroup
   version before you reuse the paths.
+
+## Targeted file-cache release under a shared cgroup limit
+
+- In a cgroup v2 job step that held two co-located serving engines, one engine was
+  OOM-killed after a long-context request. `memory.events` showed `oom_kill` in the
+  shared parent cgroup, and `memory.current` approached `memory.max`. Read-only
+  checkpoint file pages from the model load were charged to the same cgroup as the
+  engines' anonymous, shared, and mlocked pools.
+- A node-wide `drop_caches` write from an overlapped step returned `Permission denied`.
+  The job container did not have host privilege for the sysctl write.
+- A Python loop over the large readable files used `os.open(path, os.O_RDONLY)` and
+  `os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)`. The first pass released most of
+  the excess file cache, and a repeated loop kept it bounded during the reload. The
+  engine restarted with identical flags, survived prewarm, and completed both
+  measurement levels.
+- Raw `/proc/meminfo` `Cached` stayed high because it included long-lived `Shmem` and
+  mlocked shared pools. Subtracting `Shmem` showed the file-cache reduction. In cgroup
+  v2 `memory.stat`, `file` includes `shmem`; use `file - shmem` for the reclaimable
+  file-cache share.
+- `fadvise` did not change `Shmem`, `Mlocked`, anonymous memory, or dirty pages. It is
+  not a substitute for sizing non-reclaimable pools or the cgroup limit.
+- Limit: the targeted advice worked on readable files on the mounted filesystem. Recheck
+  the counters if files are actively mapped or the filesystem does not support the
+  advice.
