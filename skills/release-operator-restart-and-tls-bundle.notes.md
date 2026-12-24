@@ -31,3 +31,11 @@ showed a null remote block and a fresh heartbeat from the serving host.
 
 - Host names, paths, identifiers, and service names are withheld. The
   scheduler-step method and the option contract are general.
+
+## Cross-lane transport and policy refusal branch (2026-12)
+
+- One production lane had a refused local socket, a fresh heartbeat from the serving host, and a null remote block in its endpoint record.
+- An equivalent production lane published a TLS+MUNGE remote block. A read-only status through that route reported an accepting remote listener and an active operator slot.
+- A qualification command sent through the working route reached the operator and returned a structured refusal: qualification requires a canonical development or main context. The operation record reported `completed_failed` with no partial effect.
+- The allowed target lane had no live operator, so the proof did not run. No TLS issue, restart, or other production change ran for this observation.
+- The transport failure on the first lane and the policy refusal on the second lane have different repair paths. A route repair does not make a disallowed lane valid.
