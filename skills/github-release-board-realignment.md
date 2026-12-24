@@ -1,12 +1,12 @@
 ---
 name: github-release-board-realignment
-description: "Realign a whole GitHub repository board when a release calendar changes after issues and PRs are already milestoned. Use when: (1) a release schedule is restated and hundreds of items must move between milestones, (2) already-milestoned members must be re-classified under restated scope rules by topical ownership, not token mention, (3) milestone titles and due dates change but assignments must survive, (4) the sweep must cover pull requests, which `gh issue list` never returns, (5) the board must end with zero unassigned items and stay that way as automation adds work."
+description: "Realign a whole GitHub repository board when a release calendar changes after issues and PRs are already milestoned. Use when: (1) a release schedule is restated and hundreds of items must move between milestones, (2) already-milestoned members must be re-classified under restated scope rules by topical ownership, not token mention, (3) milestone titles and due dates change but assignments must survive, (4) the sweep must cover pull requests, which `gh issue list` never returns, (5) the board must end with zero unassigned items and stay that way as automation adds work, (6) the campaign is live and the board must be re-swept at state-change boundaries, (7) the release-vehicle PR is left unassigned by default, and (8) support lanes keep board consistency without merge, tag, or publish rights."
 category: tooling
-date: 2026-11-16
-version: "1.1.0"
+date: 2026-12-21
+version: "1.2.0"
 license: BSD-3-Clause
 user-invocable: false
-tags: [github, milestone, release-board, triage, gh-api, bulk-edit, catch-all, tracker-epic, due-date, realignment]
+tags: [github, milestone, release-board, triage, gh-api, bulk-edit, catch-all, tracker-epic, due-date, realignment, live-campaign, release-vehicle, read-only-support-lane]
 ---
 
 # GitHub Release Board Realignment
@@ -15,9 +15,9 @@ tags: [github, milestone, release-board, triage, gh-api, bulk-edit, catch-all, t
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-11-16 |
+| **Date** | 2026-12-21 |
 | **Objective** | Move an entire open-issue and open-PR board onto a restated release calendar without losing existing assignments, silently dropping items, or leaving new arrivals unswept. Re-classify already-milestoned members when the owner restates cut scope rules. |
-| **Outcome** | Operational. One realignment pass retitled and re-dated 5 milestones, created 8 more, swept ~700 issues and ~21 PRs across 13 milestones, verified zero unassigned in both sets, and absorbed a dozen automation-created arrivals on a re-sweep. A later pass re-classified a 270-member release cut under restated scope rules and moved 32 members across two destination cuts with zero failures. |
+| **Outcome** | Operational. One realignment pass retitled and re-dated 5 milestones, created 8 more, swept ~700 issues and ~21 PRs across 13 milestones, verified zero unassigned in both sets, and absorbed a dozen automation-created arrivals on a re-sweep. A later pass re-classified a 270-member release cut under restated scope rules and moved 32 members across two destination cuts with zero failures. A live campaign was then kept consistent at every state-change boundary (arrivals, verdicts, merges, cut), with the release-vehicle PR deliberately left unassigned and every milestone-linked PR assigned by linked issue. |
 
 ## When to Use
 
@@ -28,6 +28,9 @@ tags: [github, milestone, release-board, triage, gh-api, bulk-edit, catch-all, t
 - Milestone titles change while their membership must survive unchanged.
 - Automation or other actors keep opening issues and PRs during the realignment,
   so a single sweep cannot be the last check.
+- A release campaign is live and advancing: PRs arrive, verdicts flip, GO PRs
+  merge, the promotion vehicle opens or merges, and the cut begins. Re-sweep at
+  each boundary instead of trusting one start-of-campaign pass.
 - A team uses one tracker epic per milestone and needs transfer history recorded
   without rewriting prior scope.
 - The owner restates cut scope rules (a lane, engine feature, or model family
@@ -68,16 +71,34 @@ Sequence the pass as four stages; each has its own failure mode.
    unassigned and the board lies. Title prefixes matter because labeled rules
    alone miss items like a `[bug]:`-titled issue that carries no `bug` label.
 3. **Sweep PRs separately and classify by linked issue.** PRs are invisible to
-   `gh issue list`. Milestone each open PR to the milestone of the issue its
-   title or branch references; default active gate/promotion PRs to the
-   currently cutting milestone.
-4. **Verify, then re-verify after arrests.** Print per-milestone counts and
-   the two zero-unassigned queries, fix any misses, and re-run the queries.
-   Expect new issues and PRs to arrive from wave automation between passes;
-   schedule a re-sweep and classify arrivals by their linked issue.
+   `gh issue list`. Milestone an open PR only when its body or branch references
+   an issue that is itself in the milestone: the milestone is the issue backlog
+   the release closes, so a PR inherits the milestone of the issue it closes.
+   Leave the release-vehicle PR (e.g. a "Promote main into the cut" PR)
+   unassigned by default: it is the release lane's artifact, not a backlog
+   member — landing it in the milestone misrepresents the cut's scope and can
+   pin the milestone open. Verify the vehicle is elsewhere on the record
+   (release thread, release notes) before leaving it unassigned.
+4. **Verify, then re-verify at state-change boundaries.** Print per-milestone
+   counts and the two zero-unassigned queries, fix any misses, and re-run the
+   queries. A live release campaign is not one pass: issue and PR arrivals,
+   verdict labels, merges, and promotion events keep moving the board. Re-verify
+   after each boundary (GO/NO-GO verdicts firing, merges landing, the release
+   vehicle opening or merging, the cut beginning), assign arrivals by their
+   linked issue, and re-run the two queries.
 
 Record every move set (ID → milestone) in a file before applying it; apply
 with per-item failure capture instead of aborting the batch.
+
+### Keep support lanes read-only
+
+A support lane's authority is board consistency and read-only verification:
+assign PRs to milestones, verify the zero-unassigned queries, post readbacks,
+and keep the record current. It never reviews, labels, merges, tags, or
+publishes. The release owner and its review/release lanes hold every
+state-changing action. If the board drifts, fix the assignment, verify, and
+report — do not substitute for the owner, and do not close or tag anything
+from this lane.
 
 ### Classify members for a scope transfer
 
@@ -146,6 +167,9 @@ of closing either side; the linkage is the conflict-resolution record.
 | Single combined sweep | Sweep open issues once and report zero unassigned. | Unassigned PRs remained; `gh issue list` excludes PRs, so the board looked complete while wave PRs were unmilestoned. | Run both zero-unassigned queries (issues and PRs) after every pass; sweep PRs separately in the same batch. |
 | Label-only bucket rules | Bucket by labels only. | A real defect with a `[bug]:` title prefix and no label fell into the catch-all. | Order rules as pins > labels > title prefixes > keywords > catch-all; the prefix pass catches unlabeled-but-titled items. |
 | Snippet-field classification scan | Classify already-milestoned members from length-capped body snippets. | The scan missed members whose token appears past the cap; the same query with untruncated bodies found additional candidates, so the move set was silently incomplete. | Re-run the classification scan with full untruncated bodies and reconcile both result sets before applying; a keyword hit is ownership only when the member is about the deferred subject. |
+| Sweep once, then trust the board | One combined sweep at campaign start and no re-check. | New PRs and issues arrived after the sweep, and the GO milestone went to 0 without the release vehicle or the support lane being kept consistent. | Re-sweep at every state-change boundary in a live release campaign — arrivals, verdict flips, merges, promotion events — not only at the start. |
+| Assign the release-vehicle PR to the milestone | Milestone the “Promote main into the cut” PR because it names milestone issues. | The vehicle is the release lane's artifact; landing it in the milestone misrepresents scope and can pin the milestone open. | Leave promotion/release-vehicle PRs unassigned; assign only milestone-linked PRs by body reference. |
+| Support lane merges, labels, or tags to “help” | A support/coordination agent arm-merges or tags PRs to close the campaign. | A support lane has no release authority; a wrong merge starts or stops a release it must not touch. | Keep support lanes read-only: assign, verify, report. Every state-changing action belongs to the release owner and its lanes. |
 
 ## Results & Parameters
 
@@ -184,6 +208,8 @@ List the projects in which you tested this skill:
 | --------- | --------- | --------- |
 | Large internal inference-platform repository | Three-pass realignment of ~700 issues and ~21 PRs onto a restated 13-cut calendar, 2026-10-23/24 | Measured pass detail in [github-release-board-realignment.notes.md](github-release-board-realignment.notes.md) |
 | Large internal inference-platform repository | Scope-rule restatement audit of a 270-member release cut; 32 member moves to two deferred cuts, zero failures; counts verified before and after, 2026-11-16 | Measured pass detail in [github-release-board-realignment.notes.md](github-release-board-realignment.notes.md) |
+
+| Large internal inference-platform repository | Live release campaign, 2026-12-19 to 2026-12-21; board re-swept at every state-change boundary (arrivals, verdicts, merges, cut); release-vehicle PR intentionally unassigned; board drained to 0 open and the release published | Measured pass detail in [github-release-board-realignment.notes.md](github-release-board-realignment.notes.md) |
 
 ## References
 

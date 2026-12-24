@@ -123,3 +123,36 @@ minor cut. Core-model and shared-infrastructure members stay.
   hits for triage and issue-workflow keywords.
 - Open PRs at write time: 3, none touching this artifact; one open PR is a
   corpus-wide privacy generalization pass that does not list this file.
+
+## Live-release-campaign pass (2026-12-19 to 2026-12-21)
+
+Environment: a single release campaign of a large inference-platform repository
+(milestone with ~128 issues and ~45 PRs; multi-agent support lanes; owner-side
+release promotion in flight). The support lane kept the board consistent
+without release authority.
+
+Measured outcome:
+
+- Arrivals continued after every pass: newly created PRs that referenced
+  milestone issues were assigned to the milestone (e.g. one PR opened mid-
+  campaign with the milestone issue in its title and body). A PR whose body
+  referenced a non-milestone issue was left unassigned.
+- Verified zero-unassigned queries before and after each pass; the board
+  went from 50 open / 66 closed to 34 open / 84 closed and then to
+  **0 open / 126 closed** with a live release going through promotion,
+  profile fixes, and promotion-profile repair.
+- The release-vehicle PR ("Promote main into the cut") named milestone issues
+  in its body but was deliberately left unassigned; the milestone is the
+  backlog the release closes, and the vehicle is the release lane's artifact.
+- GO verdicts and the docs-gap owner ruling flipped labels in bulk; each
+  boundary (labels flipping, merges landing, the promotion vehicle opening)
+  was followed by a board read-back. The read-only support lane never
+  reviewed, labeled, merged, tagged, or published.
+
+### Provenance
+
+- Delivery base: `098cd64acff5b408a2157d57d099731725c6b639` (main).
+- No new duplicates discovered at write time: `github-release-board-
+  realignment` is the sole entry covering the PR-to-milestone assignment
+  intent; `release-outcome-verified-before-lane-close` covers lane closure
+  and release verification, a different intent.
