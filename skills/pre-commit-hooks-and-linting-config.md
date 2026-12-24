@@ -3,7 +3,7 @@ name: pre-commit-hooks-and-linting-config
 description: "Use when adding, configuring, debugging, or enforcing pre-commit and lint hooks; reconciling local/CI tool versions and environments; diagnosing formatter, staged-file, hook-stage, file-scope, or pass_filenames false greens; or deciding whether a lint finding may be suppressed."
 category: tooling
 date: 2026-07-13
-version: "3.0.0"
+version: "3.1.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: verified-precommit
@@ -52,6 +52,9 @@ Full superseded versions are in [history](https://github.com/HomericIntelligence
    a required gate with `--exit-zero`, `continue-on-error`, or a permanent skip.
 7. Match hook invocation to tool ownership: directory-scanning tools usually need
    `pass_filenames: false`; per-file tools should accept filenames.
+8. Give each hook an explicit `stages:` list. A hook without `stages:` inherits
+   every type in `default_install_hook_types`, so a linter can run again in
+   `commit-msg`.
 
 ## Verified Workflow
 
@@ -100,7 +103,19 @@ parity checker after updating either side.
 
 ```yaml
 default_install_hook_types: [pre-commit, commit-msg]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: <exact-tag>
+    hooks:
+      - id: check-toml
+        stages: [pre-commit]
 ```
+
+`default_install_hook_types` installs each listed Git hook type. A hook that
+omits `stages:` inherits every installed type. Give non-message hooks
+`stages: [pre-commit]` and message hooks `stages: [commit-msg]` to prevent
+duplicate execution.
 
 Install and exercise each stage:
 
@@ -156,6 +171,12 @@ active suppressions. Do not claim a policy is enforced before hook wiring exists
   conflict with them.
 - After scripted, generated, or delegated edits, run from merge base to `HEAD` or
   all files. A literal `--files` list is only an iterative development check.
+- Pre-commit can reject `node` or `npm` executables under the user home
+  directory and fall back to nodeenv. If nodeenv selects a prerelease default
+  such as `27.0.0-alpha.0.4.0`, installation stops with `invalid literal for
+  int() with base 10: '0-alpha'`. Expose a supported `node` and `npm` through a
+  `PATH` directory outside the home directory, or pin the hook language/runtime,
+  then rerun the exact hook.
 
 ### 6. Treat commit failure before signature failure
 
@@ -218,15 +239,21 @@ repos:
     rev: <exact-tag>
     hooks:
       - id: check-toml
+        stages: [pre-commit]
       - id: check-yaml
+        stages: [pre-commit]
       - id: end-of-file-fixer
+        stages: [pre-commit]
       - id: trailing-whitespace
+        stages: [pre-commit]
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v<exact-locked-version>
     hooks:
       - id: ruff
         args: [--fix]
+        stages: [pre-commit]
       - id: ruff-format
+        stages: [pre-commit]
 ```
 
 Before pushing:
@@ -253,16 +280,18 @@ and no uncommitted formatter changes.
 | Broad suppression | Added a wide ignore or success override | Hides actionable defects and weakens the gate | Fix or narrowly document a proven false positive |
 | Premature CI deletion | Removed a job before ruleset review | Leaves an impossible required context | Audit required contexts first |
 | Auto-fix trust | Assumed formatter mutation completed the repair | Some rules, including table layout, remain | Inspect the diff and rerun the exact hook |
+| Default stage inheritance | Installed `pre-commit` and `commit-msg` without hook `stages:` | Each hook without `stages:` ran under both hook types | Set `stages: [pre-commit]` on non-message hooks |
+| Home-directory runtime bootstrap | Let pre-commit discover `node` and `npm` under the user home directory | Pre-commit rejected them and nodeenv selected a prerelease default that failed integer parsing | Put a supported runtime on `PATH` outside the home directory or pin the hook runtime |
 
 ## Results & Parameters
 
 The result is a reproducible local gate whose command, environment, stage, and
 file scope match required CI. The principles and most patterns are `verified-ci`.
 The Pixi policy-checker,
-Bandit filename, and commit-abort diagnoses were verified locally or through
-pre-commit as identified in the notes; do not upgrade them to CI evidence without
-a supporting run. Repository-specific commands and versions are examples, not
-universal defaults.
+Bandit filename, commit-abort, stage-inheritance, and runtime-bootstrap
+diagnoses were verified locally or through pre-commit as identified in the
+notes; do not upgrade them to CI evidence without a supporting run.
+Repository-specific commands and versions are examples, not universal defaults.
 
 ## References
 

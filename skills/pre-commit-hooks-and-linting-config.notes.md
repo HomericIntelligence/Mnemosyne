@@ -95,3 +95,17 @@ Repeated hook/reference blocks, long transcripts, exact one-off paths, and
 duplicate examples moved here or remain in history. The partially verified
 ProjectHephaestus #1199 planning case remains explicitly unverified for
 implementation; no evidence was upgraded.
+
+## Amendment Evidence for v3.1.0
+
+An observed configuration installed the `pre-commit` and `commit-msg` hook types.
+Hooks without `stages:` ran under both types, so the full non-message hook suite
+ran again during commit. Adding `stages: [pre-commit]` limited those hooks to
+the `pre-commit` type.
+
+Pre-commit did not use `node` and `npm` from a directory under the user home
+directory. It fell back to nodeenv. The nodeenv default selected a prerelease
+version (`27.0.0-alpha.0.4.0`) and failed with
+`ValueError: invalid literal for int() with base 10: '0-alpha'`. A supported
+`node` and `npm` placed on `PATH` from a directory outside the home directory
+let the hook install and run.
