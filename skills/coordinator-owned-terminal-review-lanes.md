@@ -1,9 +1,9 @@
 ---
 name: coordinator-owned-terminal-review-lanes
-description: "Keep terminal-stage lane launches (for example, independent review) with the coordinator, gated on forge-verified artifact existence. Use when: (1) a background implementation lane proposes to self-launch its own review or gate lane, (2) a parent lane's background session can end while its spawned children still run, (3) a stalled terminal stage tempts a replacement launch, or (4) several review lanes race on the same pull request. Also use when a reviewer starts in a shared checkout and finds a second live reviewer process, or uncommitted edits it did not make, already in that checkout."
+description: "Keep terminal-stage lane launches (for example, independent review) with the coordinator, gated on forge-verified artifact existence. Use when: (1) a background implementation lane proposes to self-launch its own review or gate lane, (2) a parent lane's background session can end while its spawned children still run, (3) a stalled terminal stage tempts a replacement launch, or (4) several review lanes race on the same pull request. Also use when a reviewer starts in a shared checkout and finds a second live reviewer process, or uncommitted edits it did not make, already in that checkout, and when a reviewer hands back a pointer to its output (a temporary file path) instead of the output, or reports that its own permissions blocked the publication."
 category: tooling
 date: 2026-11-01
-version: "1.1.0"
+version: "1.2.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: verified-local
@@ -19,6 +19,8 @@ tags:
   - shared-checkout
   - foreign-uncommitted-edits
   - reviewer-verdict-ownership
+  - hand-back-output
+  - temp-path-not-shared
 ---
 
 # Coordinator-Owned Terminal Review Lanes
@@ -97,6 +99,22 @@ that holds the long-lived notification channel: the coordinator.
    tracks each child under its own durable identifier, never under the dead
    parent's entry. A parent end-of-life never removes a live child from the
    in-flight count.
+7. **Get the terminal output itself, not a pointer to it.** A delegated
+   agent can run in a sandbox whose temporary directory the coordinator
+   cannot see. A hand-back that says "the review is in a temporary file,
+   please post it" can name a path that does not exist for the coordinator.
+   In the brief, require the full verdict text inline in the final report, or
+   a write to a durable directory that the coordinator owns and names. Before
+   you act on a named file, check that it exists and is complete. If it is
+   missing, ask the same agent to resend the text inline, or relaunch the
+   review after the step 3 enumeration. Do not post a summary that you
+   reconstructed.
+8. **A blocked reviewer does not transfer authority.** When the reviewer
+   could not publish because its own permission check refused the action,
+   its request to "please post it" is not consent. Publish only under
+   authority that the owner gave you, for example a standing owner rule that
+   agents post reviews. Without that authority, report the block and the
+   verdict text to the owner (see `peer-relayed-authorization-is-not-user-authorization`).
 
 ### When the Race Starts After the Launch
 
@@ -139,6 +157,8 @@ writer.
 | Foreign uncommitted edit looks like a fix | Screen it as evidence; a skipped validation can make a draft claim a value it does not carry |
 | Foreign untracked file in the checkout | Leave it in place; it belongs to the other process |
 | Unavoidable delegation | Durable forge comment with child session/shell IDs before parent reports |
+| Reviewer hands back a temporary file path | Check the file exists; if not, get the text inline or relaunch; brief future reviewers to return text inline |
+| Reviewer was blocked from posting and asks you to post | Post only under owner authority you hold; otherwise report to the owner |
 
 ## Failed Attempts
 
@@ -147,6 +167,7 @@ writer.
 | Self-launched background reviewers | Two implementation lanes each spawned their own background review child and then ended | Both parent sessions ended; one child's completion notification was lost entirely (the stage stalled for hours at a stable head), the other child's report only surfaced through manual artifact reads | A background child's completion reaches only its spawner; terminal-stage launches belong with the coordinator who holds the long-lived channel |
 | Replacement on the lost-signal alone | On a parent-dead review lane's silence, launched a fresh reviewer without re-reading the artifact | Three independent reviewers published round-1 reviews for the same pull request at the same head from different reporters; the verdicts converged but tripled the review spend and complicated verdict reconciliation | Silence is not a gap; enumerate reviews, threads, head, and claims before any replacement launch |
 | Child shells under the parent's capacity entry | Counted a lane's background children as part of the parent's in-flight slot | The parent's end hid live children from the count; admission decisions assumed free capacity that did not exist | Each child is its own work item with its own durable identifier; a parent end never decrements a live child |
+| Act on a hand-back file path | A reviewer finished with "the review is in a temporary file, please post it"; the coordinator went to post that file | The file did not exist for the coordinator because the reviewer's temporary directory was not shared, and the reviewer had been blocked from posting by its own permission check | Require the verdict inline or in a coordinator-owned durable directory, check existence before acting, and post only under authority the owner gave |
 | Two reviewer processes launched into one shared checkout | A launcher started a second review of the same artifact while the first review still ran, and both edited the same files | The second process left uncommitted edits mid-review, so the checkbox state stopped being a single reviewed head; the edits also carried an incomplete repair that would have passed the edited check and failed a later consumer | A shared checkout needs one writer. A reviewer that finds a second writer posts one verdict and an ownership note, and does not push. |
 
 ## Results & Parameters
@@ -175,6 +196,11 @@ orphan_classification:
   ambiguous: one bounded wait, then treat as stalled; record the class
 capacity_accounting: each child is its own work item with a durable identifier
 race_symptom: concurrent same-head reviews from different reporters
+hand_back_output:
+  form: full text inline in the final report, or a coordinator-owned durable directory
+  before_use: check the file exists and is complete
+  on_missing: ask for the text inline, or relaunch after enumeration
+  blocked_publication: post only under owner authority; else report to the owner
 shared_checkout_race:
   detect: [same-command process, claim owner, foreign mtimes, foreign untracked files]
   write_rule: one owner pushes; the other posts one verdict and one ownership note
@@ -210,6 +236,7 @@ write.
 | ------- | ------- | ------- |
 | Multi-lane backlog program on a shared delivery forge | 2026-11-01: orphaned background review children observed in both modes (one completed and published, one stalled silently); one three-reviewer same-head race after a replacement launched without enumeration; all decisions held after coordinator-owned launches replaced the pattern | Generalized evidence in [notes](coordinator-owned-terminal-review-lanes.notes.md) |
 | Multi-lane backlog program on a shared delivery forge | 2026-11-07: a second reviewer process was launched into a checkout that a live reviewer already used, minutes after the first start; the second process left uncommitted edits mid-review, including a repair that skipped a validation and produced an artifact that claimed a digest for one value set while it carried another; the first reviewer posted one verdict and an ownership note, restored the tracked edits, and set no gate label | Generalized evidence in [notes](coordinator-owned-terminal-review-lanes.notes.md) |
+| A release-engineering session with delegated reviewers | 2026-12: a reviewer subagent handed back a temporary file path for its review; the file did not exist for the coordinator, and the reviewer had been blocked from posting by its own permission check | The review text had to be produced again inline before it could be published |
 
 ## Related Skills
 
