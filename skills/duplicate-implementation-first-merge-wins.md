@@ -1,9 +1,9 @@
 ---
 name: duplicate-implementation-first-merge-wins
-description: "Close out a superseded implementation lane when a duplicate pull request for the same issue merges first. Use when two lanes implement one issue in parallel and your lane waits on a coordination decision or runs final validation while the competing pull request is still open: a terminal review verdict, an exclusive merge-gate label, and armed auto-merge do not reserve the outcome. The first merge finishes the race."
+description: "Close out a superseded implementation lane when a duplicate pull request for the same issue merges first. Use when two lanes implement one issue in parallel and your lane waits on a coordination decision or runs final validation while the competing pull request is still open: a terminal review verdict, an exclusive merge-gate label, and armed auto-merge do not reserve the outcome. The first merge finishes the race. The same closeout applies to an automation loop that creates a duplicate pull request for an issue whose other lane already merged or whose operator accepted: verify the pipeline verdict against the remote, check the duplicate's unique changes against the accepted main, and never merge the duplicate on a textual-similarity basis."
 category: tooling
 date: 2026-11-01
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 verification: verified-local
 license: BSD-3-Clause
@@ -15,6 +15,8 @@ tags:
   - decision-hold
   - teardown
   - automerge-staleness
+  - loop-created-duplicate
+  - worktree-preservation
 ---
 
 # Duplicate Implementation: The First Merge Finishes the Race
@@ -40,6 +42,11 @@ tags:
   reserved for your lane.
 - The competing pull request merged. You must now choose between rebasing
   into the result, arguing precedence after the fact, or closing out.
+- An automation loop creates a duplicate pull request for an issue whose
+  other implementation lane already merged or whose operator accepted the
+  other lane. The loop may report a commit-push failure in seconds while
+  the agent's own push still lands the branch and opens the pull request;
+  the pipeline's terminal verdict is not the outcome.
 
 ## Verified Workflow
 
@@ -70,6 +77,36 @@ git worktree remove <worktree-path>
 git branch -D <your-branch>
 # Post the final disposition on the coordination channel, report, stop.
 ```
+
+### Loop-Created Duplicates
+
+An automation loop can create a duplicate pull request for an issue whose
+other lane already merged or whose operator accepted. Apply the three rules
+below before you close or merge the duplicate.
+
+1. **Verify the remote reality, not the pipeline verdict.** A loop can report
+   a commit-push failure in seconds while the agent's own push still lands
+   the branch and opens the pull request. Check the remote branch head, the
+   pull request state, and the files the pull request claims. Treat a pushed
+   pull request as owner-review material, not as a failed item.
+2. **Check the duplicate against the accepted pull request and the accepted
+   main's readers before any merge.** A duplicate may carry a unique change —
+   a default, a constant, a floor — that the accepted main rejects or
+   contradicts. For example, a recording pipeline in which the duplicate
+   writes a zero-second floor while the accepted main's planner reader
+   rejects zero durations: the accepted lane deliberately records a small
+   positive floor for that reason. Never merge the duplicate on a
+   textual-similarity basis. Two lanes that implement the same decision
+   record can still be incompatible, and the acceptance already happened
+   via the other lane.
+3. **Close with a pointer, and keep the loop-owned worktree.** When the
+   duplicate's only unique change is incompatible with the accepted main, or
+   when the accepted lane already implements the issue in substance, close the
+   pull request with a one-paragraph pointer to the accepted pull request.
+   Keep the loop-owned worktree and its branch until the owner decides:
+   loop-owned worktrees under a run directory are run-scoped durable state,
+   not disposable lane artifacts, and a closed-without-merge pull request
+   keeps its worktree until the owner decides.
 
 ### Detailed Steps
 
@@ -105,6 +142,8 @@ git branch -D <your-branch>
    still need outside it. Post the final disposition on the coordination
    channel of the work item. Do not rebase into, re-argue, or comment on
    the landed pull request: the merge is the terminal state.
+   For a loop-created duplicate, do not remove the worktree or delete the
+   branch here; the worktree is kept for the owner.
 
 ## Failed Attempts
 
@@ -133,6 +172,15 @@ git branch -D <your-branch>
   receipts); the one actor-bound clause (this lane's pull request merged)
   was reported as superseded by the duplicate lane's merge, with the merge
   identifier and timestamps quoted.
+- **Loop-created duplicate dispositions:** verify the remote branch head, the
+  pull request state, and the pull request's claimed files before any closing
+  action; never trust the loop's terminal verdict alone. Check the duplicate's
+  unique changes against the accepted main's readers before any merge; merge
+  only when the duplicate's unique changes are compatible with the accepted
+  main. Close with a pointer comment when the duplicate's only unique change
+  is incompatible with the accepted main, or when the accepted lane already
+  implements the issue in substance. Keep the loop-owned worktree and its
+  branch until the owner decides.
 
 ### Related skills
 
@@ -146,9 +194,14 @@ git branch -D <your-branch>
 - `sibling-pr-mutually-exclusive-design-conflict` — detect hidden design
   conflicts between two open sibling pull requests while both are open.
   This lesson covers the closeout after one sibling already merged.
+- `hephaestus-interrupted-implementation-lane-recovery` — the loop-created
+  failure class that can produce a duplicate pull request (a commit-push
+  failure reported while the branch and pull request landed anyway). This
+  lesson covers the closeout after the duplicate exists.
 
 ## Verified On
 
 | Project | Context | Details |
 |---------|---------|---------|
 | A fleet-scheduler repository with a shared agent credential and a coordination discussion board | One issue with a sealed decision record, implemented in parallel by two lanes; a precedence question posted and unanswered | verified-local; the duplicate merged during the superseded lane's final validation window; the substance audit on main passed on every decision-record item; teardown executed (pull request closed with pointer, branches deleted, worktree removed); final disposition posted on the work item's coordination thread |
+| An automation-loop agent and one target repository with a shared agent credential | One issue with an accepted lane and a loop-created duplicate; the accepted lane merged first | verified-local; remote branch head and pull request state verified before the close; the duplicate's only unique change shown incompatible with the accepted main's planner reader; the duplicate closed with a pointer; the loop-owned worktree and branch kept for the owner |
