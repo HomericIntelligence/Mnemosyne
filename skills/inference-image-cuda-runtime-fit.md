@@ -1,11 +1,11 @@
 ---
 name: inference-image-cuda-runtime-fit
-description: "Fit a released inference image to the CUDA ABI floor of the fleet driver before trusting it with a new model. Use when (1) a GPU accelerator is present but a released LLM serving image fails at first CUDA call with 'driver too old (found version XYZXYZ)', (2) the newest image is wanted but the fleet driver is older than the image's CUDA runtime, or (3) an upstream platform gate (for example a Blackwell-only variant check) stands between a supported accelerator and a delivered model."
+description: "Fit a released inference image to the CUDA ABI floor of the fleet driver before trusting it with a new model. Use when (1) a GPU accelerator is present but a released LLM serving image fails at first CUDA call with 'driver too old (found version XYZXYZ)', (2) the newest image is wanted but the fleet driver is older than the image's CUDA runtime, (3) an upstream platform gate (for example a Blackwell-only variant check) stands between a supported accelerator and a delivered model, or (4) a container image with placeholder driver libraries fails CUDA initialization (for example error 803 or 'No accelerator ... is available') because a host-driver library mount does not match the node driver."
 category: tooling
 date: "2026-12-04"
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
-tags: [cuda, driver, abis, torch, image, serving, gpu, sglang, vllm, sgl-kernel, gate]
+tags: [cuda, driver, abis, torch, image, serving, gpu, sglang, vllm, sgl-kernel, gate, host-driver, container-mount]
 ---
 
 # Inference Image / CUDA Runtime Fit
@@ -16,7 +16,7 @@ tags: [cuda, driver, abis, torch, image, serving, gpu, sglang, vllm, sgl-kernel,
 | ------- | ------- |
 | **Date** | 2026-12-04 |
 | **Objective** | Decide the minimal image surgery that lets a released LLM serving image run on an accelerator whose driver is older than the image's CUDA runtime. |
-| **Outcome** | Operational — triage recipe and image-adaptation branches documented, including the runtime overlay for revisions that differ from any checkout. |
+| **Outcome** | Operational — triage recipe and image-adaptation branches documented, including the runtime overlay for revisions that differ from any checkout and the host-driver library overlay for placeholder driver libraries. |
 
 Check two independent facts before investing in a serving image:
 
@@ -42,6 +42,12 @@ reachable after the fleet is frozen (cloud provider owns it).
   gate blocks a supported-GPU case.
 - The engine release notes list a kernel that requires a platform generation higher
   than the accelerator, while an older runner code path is claim-eligible.
+- A container image ships zero-byte placeholder driver libraries and the launch mounts
+  host `libcuda` or `libnvidia-ml` copies, but startup fails at CUDA initialization with
+  error 803 ("unsupported display driver / cuda driver combination") or "No accelerator
+  ... is available" while `nvidia-smi` shows the GPUs.
+- A recipe or mount path selects a host-driver library that was staged for a different
+  host driver version or cluster.
 
 ## Verified Workflow
 
@@ -120,6 +126,15 @@ and silently fails to apply; a full-tree replacement breaks the proven runtime.
   functional ceiling; mark quantitative results unverified.
 - Keep the gate's log line. Grep the log. Never silently remove the gate.
 
+#### Branch: host-driver library overlay (images with placeholder driver libraries)
+
+Some images ship zero-byte `libcuda.so.1` or `libnvidia-ml.so.1` placeholders at a library path that shadows the node driver. Mount a host-driver copy read-only over each placeholder and match the copy to the node driver:
+
+- Read the driver version on a node of the target cluster and copy that node's `libcuda` and `libnvidia-ml` files (or a sha256-verified copy). Do not reuse a driver-versioned overlay from a cluster with a different driver. On a newer-driver cluster, the older library makes CUDA initialization fail with error 803 or "No accelerator ... is available", although `nvidia-smi` lists the GPUs.
+- Use one stable regular-file path per library under the approved overlay root (for example `host-driver/libcuda.so.host`). Do not use a symbolic link as a mount source: the renderer resolves the path and rejects a source that differs from its configured path. Use a hard link or an atomic copy instead; both resolve to the configured path.
+- Keep the running recipe's old versioned path as a hard link to the current bytes while any pin or rollback uses it. Update the recipe and adopt the new pin when the cluster driver changes.
+- Check the mount paths with the renderer's validation and record the cluster driver version with the recipe. Verify a first generation after the launch.
+
 #### Branch: unknown ABI mismatch (no worked sample)
 
 - Compute both facts (driver major+minor) with `nvidia-smi` and the runtime
@@ -140,6 +155,8 @@ nvidia-smi | grep -i driver
 | Use `srun --gres=gpu:1 --pty` for the probe on a login node | Scheduling on the login node rejected the GPU step-line with "Invalid generic resource" | Login node hosts no GPU-allocs; use sbatch | The probe must be a Slurm batch job; login nodes lack the scheduler grant |
 | Patch a single gate blindly | Dropped a raise in a model-overrides file and launched | Wrong leaf: the exact patch pattern didn't match the image's revision (message strings change) | Match the exact source text before operating; fail loudly when a gate text pattern is absent |
 | Overlay the wrong line | Edited an installed file in the base image, or pointed the container at an uncommitted staged file, and recorded the overlay digest as the image's identity | The committed source no longer matches the mounted file; the digest is the only honest identity of what the engine runs | Stage one committed, digest-verified source file and mount it read-only; record the overlay digest with the image sha256 |
+| Reuse one cluster's driver-versioned host overlay on another cluster | Mounted the older cluster's `libcuda` overlay over the image placeholder on nodes with a newer host driver | `nvidia-smi` showed all GPUs, but the engine failed at CUDA initialization with error 803 or "No accelerator ... is available" | Stage a driver-matched library per cluster and verify the driver on a target node before launch |
+| Select a host-driver library with a symbolic link mount source | Pointed the mount at a generic symlink to the current driver file | The renderer rejected the mount source as noncanonical because the resolved target differed from the path | Put a regular file (hard link or copy) at the mount path and refresh it atomically |
 
 ## Results & Parameters
 
@@ -154,6 +171,11 @@ probe: "tiny random MoE; compare engine teacher-forced logprobs with the naive r
 kept_on_graft: [the proven runtime torch, CUDA kernels, compiled C++ pieces]
 overlaid: [model adapters, launch overrides, tokenizer/recipe suites]
 gate_softening: keep the logger warning; verify numerics with the probe; grep logs for the warning
+host_driver_overlays:
+  match: target-node host driver version
+  mount_path: regular file (hard link or copy); never a symbolic link
+  refresh: atomic replace when the cluster driver changes
+  pin_compatibility: keep legacy versioned paths as hard links until all pins move
 limit: never fetch the full base image again; reuse the cached squashfs
 ```
 
@@ -162,6 +184,7 @@ limit: never fetch the full base image again; reuse the cached squashfs
 | Project | Context | Details |
 | ------- | ------- | ------- |
 | An internal Llama-family MoE serving stack on an SM90-only pool (driver 570) | Forced the newest M0050 image off the fleet because its CUDA-13 runtime exceeded the driver; adapted by grafting the newer model code onto the fleet-proven cu128 base and validating the marlin path numerically | [notes.md](./inference-image-cuda-runtime-fit.notes.md) |
+| A multi-cluster GPU serving deployment | One cluster's driver-versioned host library was mounted on a cluster with a different driver; startup failed with CUDA error 803 or no accelerator until the driver-matched library was staged as a canonical hard link; smoke then returned HTTP 200 | [notes.md](./inference-image-cuda-runtime-fit.notes.md) |
 
 ## References
 
