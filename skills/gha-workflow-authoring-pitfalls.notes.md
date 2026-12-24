@@ -37,3 +37,18 @@ script and keeping only the script reference in the output restored the matrix.
 - Issue #3335 base: `af4676cc2c54565a41c1e196ad964cf8ccc51e5b`
 - Old/new version: `1.4.0` → `2.0.0`
 - Job-output masking case added in `2.1.0` from live CI evidence
+
+## Artifact read after deploy (2.2.0)
+
+A documentation publication workflow recorded evidence after its hosted static-site deployment. The
+evidence step read the build artifact through the API and failed in some runs with one generic error
+line. A local rerun of its checks, with the CLI as the API transport, passed every check up to the
+artifact read, which returned 404. The deploy action's source does not delete artifacts.
+
+The first explanation said that only deploying runs lost the artifact. A reviewer disproved it: some
+non-deploying runs lost theirs too. The reviewer also found that one cited run had stopped at an
+earlier guard and had never deployed.
+
+The fix moves the check and download before the deploy, keeps the capture non-blocking, and passes
+the kept file by an explicit flag. Local behavior tests passed. No live deployment has confirmed it.
+
