@@ -1,13 +1,13 @@
 ---
 name: provider-host-stale-after-tunnel-outage
 license: BSD-3-Clause
-description: "Recover tunnel-backed provider models that vanish from a long-lived agent host after an SSH or authentication outage. Use when: (1) the host model list loses a whole provider, or every run reports model-unavailable, after a tunnel flap; (2) all local forwards die together while a supervisor skips repair cycles because the login profile expired; (3) you must split a plugin or registry defect from stale in-memory host state before you edit code or restart the wrong process."
+description: "Recover tunnel-backed provider models that vanish from a long-lived agent host after an SSH or authentication outage, and confirm that local forwards can serve requests. Use when: (1) the host model list loses a whole provider, or every run reports model-unavailable, after a tunnel flap; (2) all local forwards die together while a supervisor skips repair cycles because the login profile expired; (3) you must split a plugin or registry defect from stale in-memory host state before you edit code or restart the wrong process; (4) a forward listens and its health route returns an ok status, but its readiness subfields are false and end-to-end requests fail with a published-record error; or (5) readiness subfields are true but end-to-end requests fail with an upstream-gateway error, and you must decide whether the tunnel or the upstream address is at fault."
 category: debugging
 date: 2026-12-09
-version: "1.0.0"
+version: "1.2.0"
 user-invocable: false
 verification: verified-live
-tags: [ssh-tunnel, provider-models, stale-process-state, watchdog, opencode, outage-recovery, health-probe, model-unavailable]
+tags: [ssh-tunnel, provider-models, stale-process-state, watchdog, opencode, outage-recovery, health-probe, readiness, upstream-error, model-unavailable]
 ---
 
 # Provider Host Serves Stale Model Registrations After a Tunnel Outage
@@ -17,8 +17,8 @@ tags: [ssh-tunnel, provider-models, stale-process-state, watchdog, opencode, out
 | Field | Value |
 | ------- | ------- |
 | **Date** | 2026-12-09 |
-| **Objective** | Restore a tunnel-backed provider's models in a long-lived agent host after a connectivity or login-profile outage, without editing healthy code or restarting the wrong process. |
-| **Outcome** | Successful. All local forwards were re-armed by the existing supervisor after re-login, the provider plugin resolved its full model list in isolation, and one restart of the host background service restored every provider entry and a live completion. |
+| **Objective** | Restore a tunnel-backed provider's models in a long-lived agent host after a connectivity or login-profile outage, or confirm that local forwards can serve requests, without editing healthy code or restarting the wrong process. |
+| **Outcome** | Successful. All local forwards were re-armed by the existing supervisor after re-login, the provider plugin resolved its full model list in isolation, and one restart of the host background service restored every provider entry and a live completion. A later bring-up check added the readiness branch: a listener and an ok health status do not prove serving, and a false readiness subfield points to the published record, not to the tunnel. A further check added the upstream branch: true readiness with an upstream-gateway error points to the upstream address in the record, and the same forwards serve again after that upstream recovers, with no re-arm. |
 
 ## When to Use
 
@@ -30,6 +30,12 @@ tags: [ssh-tunnel, provider-models, stale-process-state, watchdog, opencode, out
   running host process still shows the outage state.
 - You must decide which process to restart: the tunnel supervisor, the forwards, or the agent
   host service.
+- A local forward listens and the tunnel supervisor reports it healthy, but an end-to-end request
+  fails with a published-record or credential error.
+- A forward's health route returns an ok status while its readiness subfields are false, and you
+  must decide whether to repair the tunnel or the published record.
+- Readiness subfields are true, but end-to-end requests fail with an upstream-gateway error, and
+  you must decide whether the tunnel or the upstream address in the record is at fault.
 
 Do not use this entry when exactly one model fails while sibling models on the same provider
 work. That is the unserved-entry branch; see
@@ -40,21 +46,34 @@ work. That is the unserved-entry branch; see
 ### Quick Reference
 
 ```bash
-# 1. Prove transport per forward with real HTTP, not a socket-listing sweep.
+# 1. Prove transport and readiness per forward with real HTTP, not a
+#    socket-listing sweep. Require the readiness subfields, not only status.
 python3 - <<'PY'
 import json, urllib.request
 for port in [<forward-port>, ...]:
     with urllib.request.urlopen(f"http://127.0.0.1:{port}/healthz", timeout=10) as r:
-        print(port, json.loads(r.read().decode()).get("status"))
+        health = json.loads(r.read().decode())
+    print(port, health.get("status"), health.get("record_ok"), health.get("credential_ok"))
 PY
 
-# 2. Read the supervisor log: expired profile -> skipped cycles by design;
+# 2. Prove serving with one end-to-end request per forward. A listener and an
+#    ok health status are not serving proof.
+curl -sS -o /dev/null -w '%{http_code}\n' \
+  -H 'Authorization: Bearer <placeholder-token>' \
+  http://127.0.0.1:<forward-port>/v1/models
+
+# 3. Readiness true but the request failed with an upstream error: read the
+#    record's upstream address and probe it from inside the cluster.
+python3 -c "import json; print(json.load(open('<published-record>'))['base_url'])"
+curl -sS --max-time 5 -o /dev/null -w 'upstream: %{http_code}\n' <base-url>/healthz
+
+# 4. Read the supervisor log: expired profile -> skipped cycles by design;
 #    after re-login it must re-arm each dead row.
 
-# 3. Prove the publisher in isolation: run the provider plugin's setup with a
+# 5. Prove the publisher in isolation: run the provider plugin's setup with a
 #    mock host context and count the models it registers.
 
-# 4. Restart the long-lived host service, not the tunnel supervisor, then take
+# 6. Restart the long-lived host service, not the tunnel supervisor, then take
 #    two receipts: the listing shows the provider again, and one real turn works.
 opencode models | grep '^<provider>/'
 echo '<probe prompt>' | opencode run --model <provider>/<a-model-with-live-replicas>
@@ -67,27 +86,45 @@ echo '<probe prompt>' | opencode run --model <provider>/<a-model-with-live-repli
    cluster then reaps the proxy channels, and every `ssh -L` forward dies together. This is not a
    code regression. After re-login, the same supervisor re-arms each dead row; confirm that from
    its log instead of re-running full setup or killing the forward session.
-2. **Use per-port HTTP probes as ground truth.** A bare socket-listing sweep
-   (`lsof -iTCP:<range> -sTCP:LISTEN`) can print zero rows while the listeners exist. Confirm with
-   per-PID socket inspection (`lsof -a -p <pid> -iTCP`) and a real `/healthz` answer per forward.
-   A `/models` read that includes live replica counts doubles as transport proof and as the input
-   for the live-model choice in step 5.
-3. **Split host staleness from a plugin defect.** Run the provider plugin's registration path in
+2. **Use per-port HTTP probes as ground truth, and check readiness subfields.** A bare
+   socket-listing sweep (`lsof -iTCP:<range> -sTCP:LISTEN`) can print zero rows while the
+   listeners exist. Confirm with per-PID socket inspection (`lsof -a -p <pid> -iTCP`) and a real
+   `/healthz` answer per forward. A health route can return `status: ok` while a readiness
+   subfield such as `record_ok` or `credential_ok` is false. That response proves the listener
+   and edge process are alive, but it does not prove that the forward can serve requests. A
+   healthy supervisor cycle has the same limit. Require the readiness subfields to be true, and
+   take one end-to-end request per forward, such as an authenticated `/v1/models` read. A
+   `/models` read that includes live replica counts doubles as serving proof and as the input
+   for the live-model choice in step 6. If a readiness subfield is false, the fault is in the
+   published record or credential at its owner, not in the tunnel. Repair the record at its
+   owner; do not re-arm the forward. Judge each forward or deployment separately, because
+   serving and non-serving forwards can share one fleet and one supervisor cycle.
+3. **Separate a dead upstream from a tunnel fault.** When readiness subfields are true but an
+   end-to-end request fails with an upstream-gateway error, the edge resolved the record and
+   could not get a complete answer from the address in it. Read the record's `base_url` and
+   probe that address from a node inside the cluster: resolve the host name, then request its
+   health route. A refused connection means the upstream gateway is stopped or has moved, and
+   the record can be stale. A successful request on a sibling deployment's record gives a
+   comparison, because each deployment has its own address. The fault belongs to the upstream
+   gateway owner; do not re-arm the forward, restart the tunnel supervisor, or re-run setup. A
+   502 during a planned upstream restart is expected; probe again after it. The edge reads the
+   record on each request, so a republished record needs no tunnel change.
+4. **Split host staleness from a plugin defect.** Run the provider plugin's registration path in
    isolation with a mock host context: call its `setup(ctx)`, capture what it registers, and print
    the model count. If the isolated run resolves the full model list with live counts, the plugin,
    the registry, and the transport are healthy, and the stale state lives in the long-lived host
    process. If the isolated run also fails, repair the registry, plugin, or transport first; a host
    restart will not help.
-4. **Restart the host service, not the tunnel.** A host background service that loaded providers
+5. **Restart the host service, not the tunnel.** A host background service that loaded providers
    before or during the outage can hold empty or stale in-memory registrations after transport
    recovers. Restart that service (or let its desktop parent respawn it) so provider setup runs
    again against healthy forwards. Do not restart the tunnel supervisor for this symptom, and do
    not reinstall the plugin.
-5. **Require two recovery receipts.** The live listing must contain the provider's entries again,
+6. **Require two recovery receipts.** The live listing must contain the provider's entries again,
    including down-but-selectable entries when the plugin is designed to keep them, and one real
    completion through a model with live replicas must succeed. A listing alone is not a recovery
    proof; a successful run alone does not prove the picker is whole.
-6. **Verify a suspected spawn or argument defect by direct probe, not by reading.** When a
+7. **Verify a suspected spawn or argument defect by direct probe, not by reading.** When a
    supervisor-spawned forward looks wrong, reproduce the exact spawn form on a scratch port and
    observe the listener before you edit working code.
 
@@ -99,6 +136,8 @@ echo '<probe prompt>' | opencode run --model <provider>/<a-model-with-live-repli
 | Declared a forward-spawn regression from the command line | Read `ssh -N -T <host> -L <spec>` and concluded the forward could never bind | A direct probe of both argument orders on scratch ports bound listeners in both forms | Test the exact spawn form on a scratch port before editing working spawn code |
 | Restarted the tunnel supervisor for missing provider models | Restarted the supervisor while the host still listed no provider entries | Transport and supervisor were healthy; the missing entries were stale registrations in the long-lived host service | Restart the process that owns the stale state: the host service, not the supervisor |
 | Re-ran full tunnel setup to heal a flap | Considered re-running setup after all forwards died at once | The supervisor re-arms dead rows after re-login; setup rewrites registry and SSH configuration that was never broken | Let the supervisor repair; reserve setup for registry or topology changes |
+| Reported forwards usable from the listener and health status | Confirmed that the local ports listened, the supervisor cycle reported all forwards healthy, and each health route returned `status: ok` | Two of four forwards returned `status: ok` with `record_ok` and `credential_ok` false, and end-to-end requests failed with HTTP 503 because the published discovery record was missing | Require readiness subfields and one end-to-end request per forward; a false readiness subfield points to the published record, not the tunnel |
+| Concluded the tunnel was broken from an upstream error | Saw one deployment's forwards return HTTP 502 with an upstream-gateway error while a sibling deployment served, and treated it as a tunnel fault | Readiness was true on both; the record's upstream address refused connections from inside the cluster, and the sibling record used a different address. After the upstream restarted on a new address and the record was republished, the same forwards served HTTP 200 with no re-arm | With true readiness, an upstream error names the upstream address; probe the record's address from inside and route the repair to its owner |
 
 ## Results & Parameters
 
@@ -106,8 +145,12 @@ echo '<probe prompt>' | opencode run --model <provider>/<a-model-with-live-repli
 
 ```yaml
 transport_proof:
-  probe: "GET http://127.0.0.1:<forward-port>/healthz per row; require ok status"
-  models: "GET <forward>/v1/models; live_replicas >= 1 selects the verification model"
+  probe: "GET http://127.0.0.1:<forward-port>/healthz per row; require status ok and readiness subfields record_ok and credential_ok true"
+  models: "GET <forward>/v1/models; require HTTP 200; live_replicas >= 1 selects the verification model"
+  readiness_failure: "false record_ok or credential_ok with a live listener points to the published record or credential; repair it at the owner, do not re-arm the tunnel"
+  upstream_failure: "true readiness with an upstream-gateway error points to the record's base_url; probe it from inside the cluster, compare a sibling deployment's address, and route the repair to the upstream owner"
+  recovery: "the edge reads the record on each request; after the upstream answers and the record is republished, the same forward serves with no re-arm"
+  scope: "judge each forward or deployment separately; one healthy supervisor cycle can cover serving and non-serving forwards"
 supervisor:
   expired_profile: "skipped repair cycles are designed behavior; re-login is a human action"
   recovery: "after re-login the supervisor re-arms dead rows; watch its unified log"
@@ -121,8 +164,16 @@ receipts:
 
 ### Expected Output
 
-- Every forward answers its health route; the supervisor log shows re-arm lines and then healthy
-  cycles, with no setup re-run and no killed forward session.
+- Every forward answers its health route with `status: ok` and readiness subfields `record_ok` and
+  `credential_ok` true; one end-to-end request per forward succeeds. A forward that returns
+  `status: ok` with a false readiness subfield is reported as not serving, with the published
+  record named as the fault.
+- A forward with true readiness that returns an upstream-gateway error is reported as blocked on
+  the upstream address in the record, with the address and its direct probe result. It is not
+  reported as a tunnel fault and is not re-armed. After the upstream recovers and the record is
+  republished, the same forward serves a request.
+- The supervisor log shows re-arm lines and then healthy cycles, with no setup re-run and no
+  killed forward session.
 - The isolated plugin run registers the full model list with live counts, proving code and
   registry are healthy before the host restart.
 - After the host service restart, the provider appears in the model listing again, and one real
@@ -133,6 +184,7 @@ receipts:
 | Project | Context | Details |
 | --------- | --------- | --------- |
 | A laptop-mode SSH tunnel fleet (Teleport login profile, tmux forward windows, launchd supervisor) feeding an OpenCode provider plugin | Full fleet collapse during a login-profile expiry, then recovery in the same session | All 12 forwards re-armed by the supervisor after re-login; per-port health probes passed; the isolated plugin registered 25 models; one host-service restart restored 34 provider entries across two providers and a live chat completion succeeded. See [notes](provider-host-stale-after-tunnel-outage.notes.md). |
+| A laptop-mode SSH tunnel fleet (Teleport login profile, tmux forward windows, launchd supervisor) with an HTTP edge per forward | Bring-up check of four armed forwards for two gateway deployments | All four listeners and supervisor cycles were healthy. Two forwards reported readiness subfields true and returned HTTP 200 on an authenticated model listing; two reported `status: ok` with readiness subfields false and returned HTTP 503 with a record-unavailable error because the published discovery record was missing. A later check of the same fleet found one deployment's upstream restarted on a new host: its forwards returned an upstream-gateway error while readiness was true, and served HTTP 200 again after the upstream answered and the record was republished, with no re-arm. See [notes](provider-host-stale-after-tunnel-outage.notes.md). |
 
 ## References
 
