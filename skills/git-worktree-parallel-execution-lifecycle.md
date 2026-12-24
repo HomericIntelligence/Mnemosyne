@@ -1,9 +1,9 @@
 ---
 name: git-worktree-parallel-execution-lifecycle
-description: "Use when parallel agents need isolated Git state; one issue is split across disjoint owners; worktree creation races across processes; branch ownership, stale, locked, dirty, mid-merge or mid-rebase, submodule, staged-snapshot, detached, or foreign-repository worktrees must be classified; hundreds of stale worktrees need a bulk audit and removal; or cleanup is constrained by preservation and destructive-action policy; or a worktree-creation helper fails on an unsupported Git version."
+description: "Use when parallel agents need isolated Git state; one issue is split across disjoint owners; worktree creation races across processes; branch ownership, stale, locked, dirty, mid-merge or mid-rebase, submodule, staged-snapshot, detached, nested-repository, or foreign-repository worktrees must be classified; hundreds of stale worktrees need a bulk audit and removal; or cleanup is constrained by preservation and destructive-action policy; or a worktree-creation helper fails on an unsupported Git version."
 category: tooling
 date: 2026-08-06
-version: "2.7.0"
+version: "2.8.0"
 license: BSD-3-Clause
 verification: unverified
 user-invocable: false
@@ -51,6 +51,8 @@ The complete superseded source is in
   space, and the worktree root holds hundreds of worktrees.
 - Hundreds of worktrees accumulated and only a few dozen have an open pull request.
 - Old release trees or evidence directories must be retired by age.
+- A cleanup deletes a scratch tree that contains nested repositories or worktrees whose common Git
+  directory is inside it.
 - A worktree-creation helper or driver fails at preparation because the installed Git rejects
   `git worktree list --porcelain -z`.
 
@@ -292,10 +294,21 @@ request. Do an audit first. Remove nothing until a dry-run list exists.
    use your own script. An old Git can also reject `git worktree list --porcelain -z`. Sort removal
    candidates deepest path first when registered worktrees are nested, so child worktrees are
    removed before a discarded parent.
-2. Removal of a worktree does not delete its branch, so committed work stays safe. Three items are
-   at risk: uncommitted content, a detached HEAD that no remote branch contains, and in-progress
-   merge or rebase state in the per-worktree Git directory. For such a detached HEAD, write a
-   hidden ref before removal: `git update-ref refs/archive/<name> <sha>`.
+2. Removal of a linked worktree keeps its branch ref only when the shared Git directory stays
+   outside the deletion set. Resolve the common directory for each worktree, including worktrees
+   outside the deletion set whose `.git` file points into it:
+   `git -C <worktree> rev-parse --git-common-dir`. A nested repository that is deleted takes its
+   refs and objects with it, including branches of other worktrees. Preserve each commit that must
+   survive in a persistent repository before deletion:
+   `git -C <persistent-repo> fetch --no-tags <common-dir> <sha>:refs/archive/<name>`, then confirm
+   the commit exists there with `git -C <persistent-repo> cat-file -e <sha>`. Keep the common Git
+   directory when a retained dirty worktree depends on it; an independent clone has its Git
+   directory inside the removed tree. When the shared Git directory survives, removal of a
+   worktree does not delete its branch. Four items are at risk: uncommitted content, a detached
+   HEAD that no remote branch contains, in-progress merge or rebase state in the per-worktree Git
+   directory, and commits or refs stored in a deleted common Git directory. For a detached HEAD
+   whose common directory survives, write a hidden ref before removal:
+   `git update-ref refs/archive/<name> <sha>`.
 3. In-progress state needs separate preservation. A merge writes `MERGE_HEAD`; a rebase writes
    `rebase-merge/` or `rebase-apply/` with the todo, original head, and message. These files are not
    in the branch or an ordinary diff. Before an authorized removal, archive that per-worktree
@@ -382,6 +395,7 @@ create a new owned worktree and redo the work there. To recover the vanished wor
 | Treating an absent branch-name PR lookup as unique work | Classified detached and renamed-branch worktrees only by `gh pr list --head <branch>` | The branch lookup missed merged-PR commits and mislabeled many stale snapshots as local-only | Query `commits/<sha>/pulls`; use `merged_at`, not `state`, to distinguish merged from closed-unmerged snapshots; keep 404/empty results for content review |
 | Treating a staged-only revert as new work | Compared the staged tree only with `HEAD` and trunk | The index exactly matched an older commit; the diff was a stale reverted snapshot, not an edit to commit or archive | Compare index blobs or the whole index with older commits before archiving or committing |
 | Removing an approved worktree after its HEAD advanced | Reused the audit HEAD during a delayed removal batch | A new commit arrived before the loop reached the path | Re-read HEAD immediately before removal and skip the path when it changed |
+| Removing a scratch tree that contained nested repositories | Deleted the nested repositories with the scratch tree after classifying only the top-level worktrees | Worktree `.git` files pointed into the deleted repositories; branch refs and objects were lost, and retained worktrees outside the tree could no longer run Git commands | Resolve `--git-common-dir` for every worktree, fetch required commits into a persistent repository before deletion, and keep common Git directories used by retained dirty worktrees |
 
 ## Results & Parameters
 
@@ -404,11 +418,12 @@ Safety invariants:
 3. Inventory parsing preserves arbitrary paths.
 4. Destructive cleanup requires proven scope and explicit authority.
 5. A failed remote query never becomes permission to delete.
+6. A deleted tree must not hold the only common Git directory or ref for retained work.
 
 ## Verified On
 
 - Source observations through 2026-08-06; bulk in-progress state archival observation added
-  2026-12-17; bulk snapshot classification and staged-index comparison added 2026-12-23; overall
-  status remains `unverified`.
+  2026-12-17; bulk snapshot classification and staged-index comparison added 2026-12-23; nested
+  common-directory preservation added 2026-12-23; overall status remains `unverified`.
 - Compacted for issue #3335 without upgrading evidence. Detailed cases and proposed helper
   contracts are indexed in the notes companion.

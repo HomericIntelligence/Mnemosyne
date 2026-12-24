@@ -20,6 +20,7 @@ The byte-exact prior main is archived once in the history companion and is not d
 | Creation helper failed on an old Git | Observed local case, 2026-12 | verified-local | Native fallback; helper reported broken in the delivery report |
 | Bulk cleanup with in-progress Git state | Observed local cleanup, 2026-12-17 | verified-local | Archive per-worktree merge/rebase state before removal; deepest-first nested order |
 | Bulk snapshot classification and staged index reverts | Observed local cleanup, 2026-12-23 | verified-local | Commit-associated PR lookup, older-commit staged snapshot matching, and live HEAD recheck before removal |
+| Nested repositories in a bulk cleanup deletion set | Observed local cleanup, 2026-12-23 | verified-local | Resolve common Git directories before deletion; fetch needed commits to a persistent repository; keep internal common directories for retained dirty worktrees |
 
 ## Detailed Evidence
 
@@ -87,6 +88,16 @@ Staged-only trees included an index that matched an older ancestor commit and sa
 matched historical commits through `git log --all --find-object`; these were reverted snapshots,
 not new work. One approved path advanced its HEAD between verification and execution; the live
 recheck skipped it. No identifying repository or path is retained.
+
+The nested-repository cleanup case came from a bulk deletion of scratch and build trees that held
+nested repositories. Some retained worktrees had Git directory pointers into repositories inside
+the deletion set. Removing those repositories removed branch refs and objects for the linked
+worktrees, and the retained worktrees could no longer resolve their Git directory. A second pass
+resolved `git rev-parse --git-common-dir` for every worktree, kept the internal common Git
+directories that retained dirty worktrees depended on, and fetched each deleted worktree's `HEAD`
+into a persistent repository as a hidden `refs/archive/` ref before deletion. Verification confirmed
+each fetched commit existed in the persistent repository. No identifying repository or path is
+retained.
 
 ## Provenance
 
