@@ -29,6 +29,13 @@ The report used separate totals for strict-chain reproduced cases, source-availa
 
 The campaign used more than one acceptance contract over time. A clean rebuilt state under an old contract was not described as passing a newer strict final-token or numerical gate. Each lineage must retain the acceptance gate that originally qualified it, and any cross-contract result must be reported separately.
 
+## Baseline-identity evidence
+
+- A later presentation initially used a curated strict-chain baseline as the naive starting point. Primary campaign records contained an earlier integrated baseline measured on a much slower scale and a complete accepted-case inventory much larger than that strict chain.
+- The corrected trajectory used the integrated baseline as its zero point, labeled the later reproduction baseline as a separate protocol and contract state, and included every canonical accepted case. Cases without recoverable exact source remained explicitly source-unavailable instead of receiving invented measurements.
+- This is a decision rule about baseline identity and protocol comparability, not a license to merge timing series from different contracts. A headline speedup must identify both endpoints and any changed measurement protocol.
+- No project identifiers, internal paths, host names, job identifiers, or proprietary measurements are needed to apply this rule.
+
 ## Privacy boundary
 
-Project identifiers, internal paths, job identifiers, host names, and proprietary measurements are omitted. The reusable rule is the accounting, source-resolution, and validation-state separation.
+Project identifiers, internal paths, job identifiers, host names, and proprietary measurements are omitted. The reusable rule is the accounting, source-resolution, baseline-identity, and validation-state separation.
