@@ -639,3 +639,77 @@ Owner merge before terminal delivery is an external closure, not a failed
 delivery: confirm the helper refuses the not-open artifact, discard the
 payload, leave observed non-exclusive labels as found, record the withheld
 terminal delivery as the final state, and publish nothing further.
+
+## Incident: unreducible author-event carrier from a mis-bound predecessor digest (2026-10-31)
+
+### Shape
+
+A chain-verified two-round exchange had a valid round-1 reviewer state carrier
+with one required finding. The author fixed the finding at a moved head and
+published an author-response carrier. The carrier extracted and verified its
+own envelope digest, but its `prior_state_sha256` was computed by hand and did
+not equal the round-1 state envelope's `state_sha256`. The value also matched
+no canonical serialization of the round-1 record: the state record, the
+envelope, single-key removals, ASCII-escaped variants, and per-finding removals
+were all checked, and another lane checked 63 canonical variants.
+
+### Reproduction
+
+- `review_exchange.py reduce` with `previous` = the exact persisted round-1
+  state envelope and `event` = the author event's seven event-schema fields
+  exited 1: "The event is not bound to the prior review state."
+- The author-event record's own envelope digest verified, and the record
+  rendered and published as one COMMENT review. The reducer rejects it only at
+  replay.
+- GitHub refused deletion of the submitted review: HTTP 422 "Can not delete a
+  non-pending pull request review".
+- The delivery helper collects every carrier-bearing review on the artifact in
+  `_review_carriers` with no exchange filter and replays each persisted author
+  record in `_derive_author_transitions`. A record whose prior digest resolves
+  to no persisted or derived state is deferred; when no record progresses, the
+  helper raises "A persisted author review message has no reducer-derived
+  predecessor." Because the collection spans the artifact's whole review
+  history, the block applies to the current exchange and to any replacement
+  exchange on that artifact.
+
+### Actions taken
+
+- Verified the source state at the exact head: the required finding's fix was
+  present in the changed source, the commit was signed and carried the DCO
+  trailer, and the two failing checks failed only on the pre-admission label
+  gate that requires the terminal-state label.
+- Posted one blocker comment with the reducer rejection, the mismatched
+  binding, the delete refusal, and the valid source state.
+- Changed no label, no thread, and no review record. The existing NO-GO label
+  stayed because no verified terminal GO existed.
+- Later, another reviewer lane confirmed the source at the same head and
+  published a fresh exact-head verdict; a maintainer-directed completion then
+  resolved the finding thread, applied the exclusive terminal-state label, and
+  merged the artifact.
+
+### Verification record
+
+- Reducer rejection reproduced against the exact persisted state envelope
+  (exit 1, message above).
+- Canonical-variant search: no checked serialization of the round-1 record
+  produced the author event's prior digest.
+- Delete refusal reproduced (HTTP 422).
+- Helper replay path read in source: carrier collection without an exchange
+  filter; orphan author record fails the transition replay.
+- Post-merge forge read: exclusive terminal-state label present and merge
+  timestamp recorded.
+- The session did not attempt the authorized record-repair primitive (PUT
+  review-body edit) before reporting the block; the void-repair entry records
+  that primitive.
+
+### Reusable outcome
+
+Reduce every author event through the helper with `previous` equal to the exact
+persisted previous state envelope, and publish only the envelope the helper
+returns; never hand-compute `prior_state_sha256`. A persisted author record
+whose predecessor binding resolves to no state is an unreducible record, not a
+replay or inference problem: the delivery helper replays every persisted
+carrier review on the artifact, so no replacement exchange on that artifact
+unblocks delivery. Stop with one blocker comment, keep the state label, leave
+the valid source-review findings in place, and route to owner human-decision
+completion or an authorized record repair.
