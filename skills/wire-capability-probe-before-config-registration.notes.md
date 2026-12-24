@@ -64,3 +64,41 @@ product names are generalized.
   credential and for a non-2xx baseline probe. Assert it is present for a
   plain success plus a prefixed not-found. Run the focused tests on the base
   commit and confirm that they fail for the intended reason.
+
+## Follow-up: the conclusive unsupported fallback must stay quiet
+
+- A later setup-script fix found that the client installer warned each time
+  the live gateway answered 404 for the prefixed reference form and served the
+  plain form. The final summary also repeated the rejection claim, although
+  the plain-form configuration worked.
+- Fix: remove the warning for the conclusive 404 fallback and remove the
+  summary rejection text. Keep warnings for the inconclusive outcomes: a
+  missing credential, a non-404 prefixed response, or no live probe target.
+- Contract test: the prefixed-rejection case now asserts that neither the 404
+  warning nor the summary rejection text appears, and that the full model
+  inventory registers as bare ids.
+- Verification: the contract suite passed (135 tests), the focused rerun
+  passed (4 tests), and a live run with an isolated temporary client
+  configuration exited 0 with the plain mode and no warning.
+- A server-side alias change was not necessary and was reverted. The
+  client-side fallback alone now keeps the old-form path quiet.
+
+## Follow-up: prove the consumer applies the capability
+
+- A later native-configuration installer used a capability probe that only
+  checked that a discovered model ID appeared in a client listing. An
+  independent review found that this proved discovery and parsing only. It
+  did not prove that the client applied the declared default behavior.
+- The stronger probe started a minimal loopback gateway that returned one
+  advertised model and its default behavior. It ran a real completion through
+  the client, inspected the request that reached the loopback server, and
+  required the declared field. A probe that listed the model but did not emit
+  the default failed and kept the old fallback.
+- The native configuration also set one provider-wide compatibility field that
+  applied to every model. Live multi-turn requests passed with a
+  reasoning-required model family and a non-reasoning model family before the
+  working plugin fallback was removed. A single-class check was not accepted
+  as proof for the provider-wide flag.
+- Contract tests cover: a native probe that emits the default behavior;
+  a client that discovers the model but fails to apply the default, which
+  falls back; and unsupported clients that keep the old fallback unchanged.
