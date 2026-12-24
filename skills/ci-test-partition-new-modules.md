@@ -1,12 +1,12 @@
 ---
 name: ci-test-partition-new-modules
-description: "Classify each new test module in the repository CI partition inventory in the same change, choose its tier by sibling-suite locality, and prove the partition locally with the runner's own loader. Also check that the tier a module lands in actually completes on a passing run, because a correctly classified module can still be untested. Use when: (1) a change adds a test module to a repo whose test runner requires an explicit partition of every discovered module, (2) every CI shard fails fast at configuration with an unclassified-modules partition error while lint, typecheck, and docs stay green, (3) you must decide which of several inventory lists a new module belongs to, (4) modules in a suite directory that the tiers never select fail a union invariant while the suites run through a separate runner, or (5) a test fails locally with no explanation while report checks are green."
+description: "Classify each new test module in the repository CI partition inventory in the same change, choose its tier by sibling-suite locality, and prove the partition locally with the runner's own loader. Also check that the tier a module lands in actually completes on a passing run, because a correctly classified module can still be untested. Use when: (1) a change adds a test module to a repo whose test runner requires an explicit partition of every discovered module, (2) every CI shard fails fast at configuration with an unclassified-modules partition error while lint, typecheck, and docs stay green, (3) you must decide which of several inventory lists a new module belongs to, (4) modules in a suite directory that the tiers never select fail a union invariant while the suites run through a separate runner, (5) a test fails locally with no explanation while report checks are green, or (6) a larger profile (a promotion or nightly run) fails tests that the fast pull-request profile passed, and you must decide whether the failure is branch-specific, flaky, or already broken on the default branch."
 category: ci-cd
 date: 2026-10-26
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 verification: verified-ci
-tags: [test-tier, module-partition, inventory-gate, unclassified-modules, fail-closed, shard-config-failure, sibling-locality, new-test-module, nontier-family, union-invariant, tier-coverage, unexecuted-module, aborted-shard, green-signal, ci]
+tags: [test-tier, module-partition, inventory-gate, unclassified-modules, fail-closed, shard-config-failure, sibling-locality, new-test-module, nontier-family, union-invariant, tier-coverage, unexecuted-module, aborted-shard, green-signal, promotion-profile, nightly-history, flaky-triage, ci]
 ---
 
 # Classify New Test Modules in the CI Partition Inventory
@@ -49,6 +49,9 @@ runner's module discovery to enumerate the new directory as a nontier family.
 - A change adds a suite in a directory that the tiered profiles never select,
   and only one shard or one suite job fails a union invariant.
 - A local pre-push check must prove the same partition the hosted runner enforces.
+- A promotion or nightly profile fails tests while the fast profile on the
+  default branch was green, and you must classify the failure before you
+  report it as branch-specific or flaky.
 
 For the opposite gate shape, read the related entries: a changed-path gate
 classifies the diff and keeps rows for deleted paths, and a frozen-set guard
@@ -115,6 +118,18 @@ PY
    node IDs appear in the collected or reported set. A JUnit case count that is
    far below the shard's expected count is the signal that the shard stopped
    early and its remaining modules never ran.
+8. Triage a larger-profile failure from the tier configuration, not from the
+   fast profile. When a promotion or nightly run fails tests that the
+   pull-request profile passed, first read the tier configuration and record
+   which profiles select each failing test. If the fast profile does not
+   select the test, its green result is no evidence. Then read the latest
+   default-branch run of a profile that does select the test, for example the
+   scheduled nightly run. If that run fails on the same tests, the failure is
+   already on the default branch: fix it there and do not label it flaky or
+   specific to the promotion branch. Call a failure branch-specific only after
+   a default-branch run of the same profile passed the same tests at a
+   comparable commit. Do not say that a test "passes on the default branch"
+   until you have named the run and the profile that executed it.
 
 ## Failed Attempts
 
@@ -126,6 +141,7 @@ PY
 | Classify a nontier suite into a tier list | Considered adding the modules of a new suite directory to a pull-request or nightly list to close a union invariant | The list identity invariants require the lists to equal the tiered root modules, so non-root rows break the invariant they were supposed to repair; the tiers would also run suites that need a separate runner environment | Close the union at discovery: name the suite directory as a nontier family in the runner; keep tier lists root-only |
 | Attribute every red check to one known cause | Assigned an inventory-invariant failure in one shard to the same foreign typecheck breakage that reddened neighboring gates | The union error named unregistered suite modules, a lane-caused first cause that earlier full runs had masked behind the foreign failures | Attribute each failing check family on its own error text; repair the lane-caused family and report the foreign one separately |
 | Trust a green report job as proof the module ran | Treated a passing pull-request test job as evidence that every change-covering module executed | The module was correctly classified in the heavier tier, so no partition gate fired; the pull-request profile never selected it, and the heavier tier's shard aborted partway before reaching it | Confirm the module's node IDs appear in the tier's collected or reported set; a green job only proves the profile it ran, not that the module executed |
+| Call a promotion failure branch-specific | Said the failing tests passed on the default branch because its pull-request profile was green | The tier configuration placed the tests only in the nightly and promotion tiers, so the fast profile never ran them; a refactor had broken them, and the default-branch nightly run had failed on the same tests for several days | Read the tier configuration and the latest default-branch run of the profile that selects the test before you call a failure flaky or branch-specific |
 | Repair the visible failure and stop there | Fixed the reported failure in one module and closed the issue, assuming the rest of that module was covered | Other failures in the same module had already reached the default branch under green report checks, for the same reason | When a red is found in a module that report checks skip, run that module locally at once to find its other failures before you report |
 
 ## Results & Parameters
@@ -163,6 +179,7 @@ nightly_modules:
 | A Python monorepo with a tiered module inventory | Five new test modules; first hosted run failed all shards at configuration, corrected run green and merged | Measured case and classification counts in [notes](ci-test-partition-new-modules.notes.md) |
 | A Python monorepo with tiered root lists plus suite directories on separate runners | Six suite modules in a new directory; one shard and the suite job failed the union invariant; a discovery fix passed the tier tests locally, and the hosted run went green and merged | Second measured case in [notes](ci-test-partition-new-modules.notes.md) |
 | A Python monorepo with a report tier and a heavier tier | One already-classified module failed locally while the report job was green; the heavier tier's shard aborted partway below its expected count; three separate failures in that module had reached the default branch | Third measured case in [notes](ci-test-partition-new-modules.notes.md) |
+| A Python monorepo with a fast pull-request tier and heavier nightly and promotion tiers | A promotion pull request failed three tests that a refactor had broken; the fast profile never selected them, and the default-branch nightly run had failed on them for days | The fix went to the default branch; the promotion was not the cause |
 
 ## Related Entries
 
