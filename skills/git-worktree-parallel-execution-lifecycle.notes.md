@@ -19,6 +19,8 @@ The byte-exact prior main is archived once in the history companion and is not d
 | NUL-safe porcelain parser | [Immutable source snapshot](https://github.com/HomericIntelligence/Mnemosyne/blob/1ae0cb498e5250c341c2a4bf585f97e2a28060af/skills/git-worktree-parallel-execution-lifecycle.md) of the ProjectHephaestus cleanup plan, 2026-08-06 | unverified | Proposed `--porcelain -z` stateful parser |
 | Creation helper failed on an old Git | Observed local case, 2026-12 | verified-local | Native fallback; helper reported broken in the delivery report |
 | Bulk cleanup with in-progress Git state | Observed local cleanup, 2026-12-17 | verified-local | Archive per-worktree merge/rebase state before removal; deepest-first nested order |
+| Bulk snapshot classification and staged index reverts | Observed local cleanup, 2026-12-23 | verified-local | Commit-associated PR lookup, older-commit staged snapshot matching, and live HEAD recheck before removal |
+| Nested repositories in a bulk cleanup deletion set | Observed local cleanup, 2026-12-23 | verified-local | Resolve common Git directories before deletion; fetch needed commits to a persistent repository; keep internal common directories for retained dirty worktrees |
 
 ## Detailed Evidence
 
@@ -77,6 +79,25 @@ nested inside another worktree were removed deepest first. One stale rebase had 
 editor still open days later; after archiving the staged diff and rebase directory, only the exact
 processes whose commands named that worktree Git directory were terminated before the abort and
 removal. This is local procedural evidence, so the main skill remains `unverified`.
+
+The bulk snapshot classification case came from a large worktree registry with detached heads,
+renamed local branches, and staged-only trees. Branch-name PR lookup missed many snapshots. The
+commit-associated PR endpoint returned associations for 35 of 104 queried tips; merged PRs carried
+`state=closed` with a non-empty `merged_at`, while 404 and empty results stayed for content review.
+Staged-only trees included an index that matched an older ancestor commit and sample blobs that
+matched historical commits through `git log --all --find-object`; these were reverted snapshots,
+not new work. One approved path advanced its HEAD between verification and execution; the live
+recheck skipped it. No identifying repository or path is retained.
+
+The nested-repository cleanup case came from a bulk deletion of scratch and build trees that held
+nested repositories. Some retained worktrees had Git directory pointers into repositories inside
+the deletion set. Removing those repositories removed branch refs and objects for the linked
+worktrees, and the retained worktrees could no longer resolve their Git directory. A second pass
+resolved `git rev-parse --git-common-dir` for every worktree, kept the internal common Git
+directories that retained dirty worktrees depended on, and fetched each deleted worktree's `HEAD`
+into a persistent repository as a hidden `refs/archive/` ref before deletion. Verification confirmed
+each fetched commit existed in the persistent repository. No identifying repository or path is
+retained.
 
 ## Provenance
 
