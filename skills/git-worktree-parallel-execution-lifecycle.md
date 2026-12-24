@@ -1,14 +1,15 @@
 ---
 name: git-worktree-parallel-execution-lifecycle
-description: "Use when parallel agents need isolated Git state; one issue is split across disjoint owners; worktree creation races across processes; branch ownership, stale, locked, dirty, mid-merge or mid-rebase, submodule, staged-snapshot, detached, nested-repository, or foreign-repository worktrees must be classified; hundreds of stale worktrees need a bulk audit and removal; or cleanup is constrained by preservation and destructive-action policy; or a worktree-creation helper fails on an unsupported Git version."
+description: "Use when parallel agents need isolated Git state; one issue is split across disjoint owners; worktree creation races across processes; branch ownership, stale, locked, dirty, ignored-only, mid-merge or mid-rebase, submodule, staged-snapshot, detached, nested-repository, or foreign-repository worktrees must be classified; hundreds of stale worktrees need a bulk audit and removal; or cleanup is constrained by preservation and destructive-action policy; or a worktree-creation helper fails on an unsupported Git version."
 category: tooling
 date: 2026-08-06
-version: "2.8.0"
+version: "2.9.0"
 license: BSD-3-Clause
 verification: unverified
 user-invocable: false
 tags: [worktree, git, parallel-agents, wave-execution, cleanup, branch-collision, contamination,
-  locked-worktree, staged-files, rebase-merge, myrmidon, safety-net, lifecycle, submodule,
+  locked-worktree, staged-files, ignored-files, rebase-merge, myrmidon, safety-net, lifecycle,
+  submodule,
   squash-merge, hand-to-user, first-writer-wins, branch-ownership, superseded, porcelain,
   nul-delimited, path-safety, bulk-cleanup, dry-run, archive, creation-helper-fallback,
   mid-merge, mid-rebase, gitdir-state, nested-worktrees]
@@ -45,6 +46,7 @@ The complete superseded source is in
 - Worktree creation races even though an in-process `threading.Lock` exists.
 - A detached worktree or a local-only branch has no matching PR by branch name.
 - A worktree has staged-only changes that may restore an older commit rather than introduce new work.
+- A worktree has ignored files that may hold unique local artifacts, or removal would delete them.
 - Cleanup would require discarding uncommitted work, force-removing a worktree, or deleting a
   branch.
 - A write or directory create fails with "No space left on device" while `df` reports ample free
@@ -184,6 +186,7 @@ new SHA.
 
 ```bash
 git -C <worktree> status --porcelain
+git -C <worktree> status --porcelain --ignored
 gh pr list --head <branch> --state all --json number,state,url
 git cherry origin/main <branch>
 git diff --name-status origin/main...<branch>
@@ -225,6 +228,11 @@ files; do not assume a large dirty count is cache noise. If unstaged edits vanis
 branch switch, inspect `git stash list` for `WIP on <branch>` and apply the matching stash only in a
 fresh owned worktree.
 
+Plain `status --porcelain` omits ignored files, but `git worktree remove <path>` without `--force`
+deletes them. Run `git status --porcelain --ignored` before removal. If it reports ignored paths,
+decide whether each path is regenerable or unique. Preserve the worktree when any ignored path can
+hold unique artifacts.
+
 When a host auto-deletes the source branch on merge (`delete_branch_on_merge`), the PR's own
 recorded merge head (`headRefOid`) can already be unreachable in the local object store by the time
 cleanup runs, even though the merge itself is real and recent:
@@ -244,7 +252,10 @@ inventing an alternate equivalence check.
 
 ### 6. Apply the least-destructive cleanup action
 
-- Clean and unlocked: move outside the target, then `git worktree remove <path>`.
+- Clean, unlocked, and no unique ignored files: move outside the target, then
+  `git worktree remove <path>`. Plain removal deletes ignored files. Run
+  `git status --porcelain --ignored` and preserve the worktree when ignored content is not proven
+  regenerable.
 - Clean and locked: `git worktree unlock <path>`, then remove normally.
 - Dirty or uncertain: preserve and ask for a disposition; never auto-commit or auto-discard.
 - Foreign repository: leave untouched.
@@ -286,9 +297,9 @@ request. Do an audit first. Remove nothing until a dry-run list exists.
 
 1. Audit read-only with a script, not by hand. Make one `gh pr list --state all --limit <N> --json
    headRefName,state,number` call. Then, for each worktree, record the branch, the dirty-file
-   count, and the PR states. Put each worktree in one class: open PR (keep), merged, closed, no PR,
-   or detached HEAD. Also record `MERGE_HEAD`, `REBASE_HEAD`, `rebase-merge/`, and `rebase-apply/`
-   in each per-worktree Git directory. Print the dry-run list before any removal. Run long removals
+   count, the ignored-path classes, and the PR states. Put each worktree in one class: open PR
+   (keep), merged, closed, no PR, or detached HEAD. Also record `MERGE_HEAD`, `REBASE_HEAD`,
+   `rebase-merge/`, and `rebase-apply/` in each per-worktree Git directory. Print the dry-run list before any removal. Run long removals
    in the background. A bulk tidy tool can exceed a foreground time limit on hundreds of worktrees.
    A stale-worktree mode can need Git 2.36 or newer. Check `git --version` first. If it is older,
    use your own script. An old Git can also reject `git worktree list --porcelain -z`. Sort removal
@@ -318,8 +329,10 @@ request. Do an audit first. Remove nothing until a dry-run list exists.
    Git directory, archive first, terminate those PIDs, then abort or hand off the operation.
 4. Archive the diff of a dirty worktree only if its content is not on trunk. For each changed or
    untracked file, compare `git hash-object <file>` with `git rev-parse origin/main:<path>`.
-   Ignore cache and build files (`__pycache__`, `.venv`, `node_modules`, `*.pyc`, `*.log`). If every
-   file matches trunk, remove the worktree and keep no archive. If some files differ, save
+   Ignore cache and build files (`__pycache__`, `.venv`, `node_modules`, `*.pyc`, `*.log`) only when
+   they are proven regenerable. Classify `git status --porcelain --ignored` paths before removal
+   because plain removal deletes ignored files. If every file matches trunk and no unique ignored
+   file exists, remove the worktree and keep no archive. If some files differ, save
    `git diff HEAD`, `git diff --cached --binary`, the small untracked files (set size caps), and
    any state from step 3 to an archive directory. Then remove the worktree. Limit: an equality
    check misses a squash-merged change that differs a little, so some stale archives remain.
@@ -395,6 +408,7 @@ create a new owned worktree and redo the work there. To recover the vanished wor
 | Treating an absent branch-name PR lookup as unique work | Classified detached and renamed-branch worktrees only by `gh pr list --head <branch>` | The branch lookup missed merged-PR commits and mislabeled many stale snapshots as local-only | Query `commits/<sha>/pulls`; use `merged_at`, not `state`, to distinguish merged from closed-unmerged snapshots; keep 404/empty results for content review |
 | Treating a staged-only revert as new work | Compared the staged tree only with `HEAD` and trunk | The index exactly matched an older commit; the diff was a stale reverted snapshot, not an edit to commit or archive | Compare index blobs or the whole index with older commits before archiving or committing |
 | Removing an approved worktree after its HEAD advanced | Reused the audit HEAD during a delayed removal batch | A new commit arrived before the loop reached the path | Re-read HEAD immediately before removal and skip the path when it changed |
+| Treating a plain-clean worktree as having nothing to lose | Removed an approved path after plain `status --porcelain` returned no output | Ignored files are omitted from plain status, and `git worktree remove` without `--force` deleted them | Run `git status --porcelain --ignored` and classify ignored paths before removal |
 | Removing a scratch tree that contained nested repositories | Deleted the nested repositories with the scratch tree after classifying only the top-level worktrees | Worktree `.git` files pointed into the deleted repositories; branch refs and objects were lost, and retained worktrees outside the tree could no longer run Git commands | Resolve `--git-common-dir` for every worktree, fetch required commits into a persistent repository before deletion, and keep common Git directories used by retained dirty worktrees |
 
 ## Results & Parameters
@@ -424,6 +438,7 @@ Safety invariants:
 
 - Source observations through 2026-08-06; bulk in-progress state archival observation added
   2026-12-17; bulk snapshot classification and staged-index comparison added 2026-12-23; nested
-  common-directory preservation added 2026-12-23; overall status remains `unverified`.
+  common-directory preservation added 2026-12-23; ignored-file removal probe added 2026-12-23;
+  overall status remains `unverified`.
 - Compacted for issue #3335 without upgrading evidence. Detailed cases and proposed helper
   contracts are indexed in the notes companion.
