@@ -44,6 +44,28 @@ as the prompt-set hash. The report now states both hashes separately. The
 delivery merged after all required hosted checks passed, and the worktree and
 feature branch were removed by the standard cleanup procedure.
 
+## Live-reader compatibility during a rolling upgrade
+
+A later release sync could write a changed default engine into a live
+configuration while an older serving gateway still read that configuration at
+request time and used the previous selection rule. The new release added
+engine-specific request exclusion, but the older running gateway did not have
+it. A live default change before every serving gateway had the new rule could
+route or refuse live requests incorrectly.
+
+The accepted policy was warn and continue. Preparation still wrote the synced
+configuration, added a warning marker with the old and new engines to the sync
+record, and logged a warning that named the model and both engines when a
+running replica existed. It emitted no warning when the model had no running
+replica. Detection resolved cluster pins and the default variant through the
+runtime tolerant model. Review found that strict validation failed on a
+supported predecessor compatibility field and suppressed the warning. The fix
+used the tolerant validation path and added a regression test for that field.
+Malformed, invalid UTF-8, and unreadable live or release input did not stop the
+sync. The warning remains until no supported gateway release lacks the
+selection fix. The fleet rule remains to keep the live default unchanged while
+an older gateway runs.
+
 ## Validation evidence
 
 Focused checks covered default and explicit engine selection, base-specific
