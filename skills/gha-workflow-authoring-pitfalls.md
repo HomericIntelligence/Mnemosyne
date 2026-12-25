@@ -159,7 +159,8 @@ echo "components=python-package,container-image" >> "$GITHUB_OUTPUT"
 
 Do not assume that an artifact stays readable until its retention period ends. A hosted static-site
 deployment was followed, seconds later, by 404 for the artifact that the deploy step had found. The
-removal trigger is not proven: some runs that did not deploy also lost their artifacts.
+removal trigger is not proven: some runs that did not deploy also lost their artifacts, and one
+deploying run kept its artifact.
 
 - Check and keep the bytes in `RUNNER_TEMP` before the irreversible step. Pass the kept file to the
   later step with an explicit path argument.
@@ -204,6 +205,6 @@ job outputs checked for secret-masking warnings; consumer matrix job presence co
 - Workflow parse, composite metadata, injection, platform, permission, trigger, concurrency, and
   reusable-workflow cases through 2026-08-07.
 - Job-output secret masking was observed in a live GitHub Actions run on 2026-12-18: the producer job passed, the matrix output was omitted, and the dependent build job was skipped.
-- Artifact removal after a deploy was observed in live runs. The capture-before-deploy change passed
-  local tests only; no live deployment has confirmed it.
+- Artifact removal was observed in live runs. The capture-before-deploy change passed local tests and
+  then three live deployments, where the capture, deploy, and evidence steps all succeeded.
 - Verification remains `verified-local` for the existing cases; the job-output masking case has live CI evidence recorded in notes.

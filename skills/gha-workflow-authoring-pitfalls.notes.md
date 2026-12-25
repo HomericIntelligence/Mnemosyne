@@ -50,5 +50,10 @@ non-deploying runs lost theirs too. The reviewer also found that one cited run h
 earlier guard and had never deployed.
 
 The fix moves the check and download before the deploy, keeps the capture non-blocking, and passes
-the kept file by an explicit flag. Local behavior tests passed. No live deployment has confirmed it.
+the kept file by an explicit flag. Local behavior tests passed.
+
+Later, three live deployments ran the changed job. In each one, the capture, deploy, and evidence
+steps succeeded with no warning annotation. One of the three runs still listed the build artifact
+hours later. Thus a deployment does not always remove it, and these runs do not show that a removal
+happened before the evidence step. They show that the evidence step no longer depends on it.
 
