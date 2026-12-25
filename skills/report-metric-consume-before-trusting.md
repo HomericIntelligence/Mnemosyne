@@ -1,9 +1,9 @@
 ---
 name: report-metric-consume-before-trusting
-description: "Keep a reported number correct when a collector query, a prose writer, a renderer, and a figure meet. Use when a report number comes from a query, a table row is written by hand, a figure and a table disagree, a metric or rate change must reach the output, or a rate divides by allocated rather than utilized capacity."
+description: "Keep a reported number correct when a collector query, a prose writer, a renderer, and a figure meet. Use when a report number comes from a query, a table row is written by hand, a figure and a table disagree, a metric or rate change must reach the output, a rate divides by allocated rather than utilized capacity, or a new canonical rate is Unknown under a coverage gate while an older proxy is still computable."
 category: tooling
 date: 2026-10-24
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 verification: verified-runtime
 tags:
@@ -21,6 +21,10 @@ tags:
   - capacity-universe
   - utilized-capacity
   - grouped-average
+  - coverage-gate
+  - retired-proxy
+  - controlled-benchmark
+  - unknown-metric
 ---
 
 # Report Metric: Consume the Number Before Trusting It
@@ -31,7 +35,7 @@ tags:
 | ------- | ------- |
 | **Date** | 2026-10-24 |
 | **Objective** | Make a reported number come from one source, check that the source answers the reader's question, and divide every rate by the same window duration. |
-| **Outcome** | Operational. A wrong count in a generated report was corrected at the query, but the row still showed the old value until the renderer read the new metric. A later figure disagreed with its table because it divided by a date count instead of the collection window. A third rate fell while the engine was unchanged, because its denominator counted allocated capacity and its analyst read a per-row mean as a pool total. |
+| **Outcome** | Operational. A wrong count in a generated report was corrected at the query, but the row still showed the old value until the renderer read the new metric. A later figure disagreed with its table because it divided by a date count instead of the collection window. A third rate fell while the engine was unchanged, because its denominator counted allocated capacity and its analyst read a per-row mean as a pool total. A later report kept a new efficiency rate Unknown under its coverage gate instead of reviving a retired proxy whose denominator had changed. |
 
 ## When to Use
 
@@ -45,6 +49,7 @@ tags:
 - A window starts or ends at a partial day.
 - A rate divides by a count of capacity, such as GPUs, replicas, lanes, or workers, and the label calls it efficiency or utilization.
 - A grouped telemetry query returns `avg(...)` per model and interval, and you use it as a pool total.
+- A new canonical rate is `Unknown` because its source rollup has partial coverage or stale data, and an older proxy rate is still computable.
 
 ## Verified Workflow
 
@@ -66,9 +71,12 @@ grep -rn '<metric_name>' <tests>
 
 # 5. Does the denominator count capacity that did work?
 grep -rn 'allocated\|ready\|utilized\|reporting\|avg(' <collector> <renderer>
+
+# 6. Does an Unknown canonical rate have a proxy fallback?
+grep -rn 'coverage\|fresh\|Unknown\|retired\|proxy' <collector> <renderer> <report_source>
 ```
 
-Run all five checks before you accept a report number:
+Run all six checks before you accept a report number:
 
 1. **The query answers the reader's question.** Select the table that holds the
    event that the label names. A label "requests" must sum a request count. It
@@ -100,6 +108,15 @@ Run all five checks before you accept a report number:
    artifact. If the numerator counts only completed output, capacity that
    spent the interval on other work is still charged to that output. Name the
    rate as output per unit-second, not as engine speed.
+6. **An Unknown canonical rate stays Unknown.** Apply the metric contract's
+   coverage and freshness gate before you report a value. Below the gate, the
+   value is `Unknown` or absent, not zero. Do not fall back to an older proxy
+   rate to fill a comparison table, even when the proxy still computes across
+   the same window. A retired proxy can lose denominator rows when telemetry
+   coverage changes, so a large week-over-week rate increase can be an
+   instrumentation artifact. If the report needs performance evidence, use
+   controlled measurements with matched test conditions, label them as
+   measurements, and keep candidate rows separate from promoted defaults.
 
 ### Suggested Approach
 
@@ -142,6 +159,22 @@ unit answers "what did the budget return?". A rate per utilized unit answers
 "how fast did the unit serve when it worked?". Do not publish one under the
 label of the other.
 
+### Keep an Unknown canonical rate unknown
+
+A metric contract can define a coverage and freshness gate as part of the
+metric. When a group fails the gate, keep the canonical rate `Unknown` or
+absent. Do not reconstruct the retired proxy from earlier tables. Check the
+proxy denominator before comparing weeks: missing rows in a new source can
+shrink the denominator and produce a false rate increase while the engine is
+unchanged.
+
+If you show an alternative denominator, give it a distinct label and state its
+method next to the value. A rate per reporting GPU is not a rate per utilized
+GPU-second. Controlled benchmark rows can supply per-model performance
+evidence when telemetry is incomplete; keep their input shape, output shape,
+concurrency, seed count, and candidate status with the numbers. Do not present
+a candidate row as a promoted default or mix it with telemetry rates.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -152,6 +185,7 @@ label of the other.
 | Used a date count as the divisor | A figure divided a weekly total by the number of distinct calendar dates in the data. | The window ended at a partial day, so the calendar count was larger than the collection window. The figure disagreed with the table and the prose. | Divide by the window duration from the collection metadata. Compare the denominator across every artifact that states the same rate. |
 | Divided by allocated capacity | An efficiency rate counted every allocated unit in the denominator. A pool held many replicas with no running request. | The rate fell by more than half while the engine was unchanged. The number measured the budget, not the engine. | Select the capacity universe that the label means. For a utilization rate, count only the units that did work, weighted by their busy share. |
 | Read a grouped mean as a pool total | A queue query returned `avg(running_requests)` per model and hour. The analyst compared that value with the replica count and called the pool idle. | The value was the mean per replica. The pool total was the mean times the replica count, about an order of magnitude larger. | Multiply a grouped mean by its row count, or sum per scrape. Cross-check with device activity before you call a pool idle. |
+| Rebuilt a retired proxy when the new rate had partial coverage | Recomputed the old proxy rate from available rows to fill the weekly comparison after the new canonical rate was Unknown. | The proxy denominator lost rows as telemetry coverage changed, so the fleet rate appeared to rise sharply while the engine did not change. | Keep the canonical rate Unknown under its coverage rule. Do not resurrect a retired proxy. Use controlled same-shape measurements, clearly labelled, for performance evidence. |
 
 ## Results & Parameters
 
@@ -165,6 +199,10 @@ test: the existing metrics test, extended with the new field
 denominator: window.days from the collection metadata, or the window start and end timestamps
 capacity_universe: allocated (every unit) or utilized (units that did work, weighted by busy share); state which
 grouped_mean: a per-row mean; multiply by the row count, or sum per scrape, before you call it a total
+coverage_gate: apply the contract's coverage and freshness threshold; below it report Unknown or omit, never zero
+retired_proxy: do not use it to fill a missing canonical value; check its denominator for lost rows
+performance_evidence: controlled measurements with matched shape, concurrency, and seed count; label candidate rows separately
+alternative_denominator: give it a distinct label and method; never publish it under the canonical rate name
 ```
 
 ### Expected Output
@@ -174,6 +212,8 @@ grouped_mean: a per-row mean; multiply by the row count, or sum per scrape, befo
 - The test fails when the reader is absent and passes when it is present.
 - Every artifact that states a rate divides by the same window duration and the
   same capacity universe.
+- A metric that fails its coverage or freshness gate shows Unknown or is
+  omitted; no older proxy fills the gap.
 
 ## Verified On
 
@@ -182,6 +222,7 @@ grouped_mean: a per-row mean; multiply by the row count, or sum per scrape, befo
 | Comet | Weekly report pipeline; collector query, renderer metrics, and an author-written table | The query change did not change the report until the renderer read the metric. A test with the reader removed failed and passed with the reader in place. [notes.md](./report-metric-consume-before-trusting.notes.md) |
 | Comet | Weekly report pipeline; per-day figure compared with a rendered table and prose | A figure divided by 7 calendar dates while the table and prose divided by 6.858 days. The figure was about 2% high with correct numerators. [notes.md](./report-metric-consume-before-trusting.notes.md) |
 | Serving fleet report | A per-model efficiency rate and a grouped queue mean | The rate counted allocated units, so idle replicas lowered it. A grouped mean read as a pool total made an over-scaled pool look idle. The repaired rate counts utilized unit-seconds. [notes.md](./report-metric-consume-before-trusting.notes.md) |
+| Comet | Weekly report pipeline; new capacity efficiency rate with partial coverage and a retired utilized-GPU proxy | The new capacity rollup failed the coverage gate, so the report kept both efficiency rates Unknown and did not publish the retired proxy's apparent gain. Controlled benchmark measurements supplied the per-model performance table. [notes.md](./report-metric-consume-before-trusting.notes.md) |
 
 ## References
 
