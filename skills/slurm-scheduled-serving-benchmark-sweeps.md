@@ -1,9 +1,9 @@
 ---
 name: slurm-scheduled-serving-benchmark-sweeps
-description: "Submit and run resumable LLM serving benchmark sweeps on shared preemptible Slurm queues. Use when: (1) a benchmark job fails before its payload because the submission environment never arrived, (2) the container payload does not inherit the batch shell's variables, (3) an engine refuses to start when a reasoning parser is configured and engine warmup stays enabled, (4) a low-priority preemptible queue can interrupt a multi-concurrency sweep, or (5) automation must describe the state of a scheduled job."
+description: "Submit and run resumable LLM serving benchmark sweeps on shared preemptible Slurm queues. Use when: (1) a benchmark job fails before its payload because the submission environment never arrived, (2) the container payload does not inherit the batch shell's variables, (3) an engine refuses to start when a reasoning parser is configured and engine warmup stays enabled, (4) a low-priority preemptible queue can interrupt a multi-concurrency sweep, (5) automation must describe the state of a scheduled job, or (6) a benchmark report must state queue and preemption conditions from scheduler evidence."
 category: tooling
-date: 2026-11-01
-version: "1.1.0"
+date: 2026-12-25
+version: "1.2.0"
 user-invocable: false
 tags:
   - slurm
@@ -16,6 +16,7 @@ tags:
   - warmup
   - result-artifacts
   - scheduler-evidence
+  - report-publication
 ---
 
 # Slurm-Scheduled Serving Benchmark Sweeps
@@ -29,7 +30,7 @@ columns below so that the entry stays compatible with corpus retrieval. -->
 | ------- | ------- |
 | **Date** | 2026-10-27 |
 | **Objective** | Make every job in a serving-benchmark sweep start with its full environment, keep results resumable per concurrency level, and let state claims come only from scheduler and artifact evidence. |
-| **Outcome** | Operational. Two complete job batches were lost to the export syntax failure below; each remaining constraint was recorded at the failure it prevents. Sweeps that used these constraints completed across queue preemptions with every completed level retained. Re-verified on a second cluster: inline `--export` propagated nothing there, `--export-file` set only the first file line, and only inlined assignments plus positional arguments across the container boundary gave the payload its full contract. |
+| **Outcome** | Operational. Two complete job batches were lost to the export syntax failure below; each remaining constraint was recorded at the failure it prevents. Sweeps that used these constraints completed across queue preemptions with every completed level retained. Re-verified on a second cluster: inline `--export` propagated nothing there, `--export-file` set only the first file line, and only inlined assignments plus positional arguments across the container boundary gave the payload its full contract. A later benchmark report review found that partition and Quality-of-Service (QoS) settings do not state preemption conditions; the report also needs scheduler terminal-state evidence. |
 
 ## When to Use
 
@@ -42,6 +43,7 @@ columns below so that the entry stays compatible with corpus retrieval. -->
 - A sweep is scheduled on a low-priority preemptible partition that runs behind production work.
 - A lost measurement would force a full variant to run again because several levels write one file.
 - You are about to say that a job is queued, running, or complete without reading scheduler state or a result file.
+- A benchmark report contract requires queue and preemption conditions, and the draft lists partition or QoS settings without the requeue policy or scheduler outcome.
 
 ## The Submission Contract
 
@@ -125,6 +127,28 @@ production replicas, with a minutes-class model load on each launch.
 Preemption mid-sweep then costs exactly one level, not the whole variant.
 Do not buffer the whole sweep in one file.
 
+## Report Queue And Preemption Conditions
+
+Some benchmark report contracts require queue and preemption conditions as
+separate items. Partition and QoS settings state queue placement only. They do
+not state the requeue policy or whether a preemption occurred.
+
+For a benchmark report, record all of these items:
+
+- the requeue policy, including when the batch wrapper does not pass
+  `--no-requeue`;
+- terminal state counts from `sacct` for the job name and campaign window,
+  including `COMPLETED`, `FAILED`, and `CANCELLED`, and whether any
+  `PREEMPTED` or `REQUEUED` state occurred;
+- that each retained run completed; and
+- that no job for the campaign remains pending.
+
+A statement that a `PENDING` job is not a result does not replace preemption
+conditions. If a generator writes the report page, confirm that the generator
+emits these items and that a clean regeneration keeps them. Use
+[generated-artifacts-stale-after-input-change-pinned-regeneration](generated-artifacts-stale-after-input-change-pinned-regeneration.md)
+for generator reproducibility.
+
 ## State Claims Only From Evidence
 
 Before you describe a job's state, run `sacct` and read one output file. An
@@ -146,6 +170,8 @@ srun --container-image=... bash payload.sh "$VARIANT_ID" "$GPUS"  # container bo
 grep -m1 "== contract ==" logs/<id>.out                    # in-container contract echoed
 grep -c "Serving Benchmark Result" results/<lvl>.out       # one trailing block per level file
 sacct -j <id> --format=JobID,State,ExitCode                # before any state claim
+sacct --name=<job-name> --starttime=<start> --endtime=<end> \
+  --format=JobID,State,ExitCode -P                         # terminal states for report preemption evidence
 ```
 
 ### Suggested Approach
@@ -168,7 +194,12 @@ sacct -j <id> --format=JobID,State,ExitCode                # before any state cl
    time, and resumes that re-run only the levels with no artifact.
 7. State each job's position only from `sacct` and artifact reads. Apply the
    payload-verification rule after completion.
-8. Before publication, pass the retained artifacts through the triage rules in
+8. For a benchmark report, state the queue and preemption conditions
+   separately. Record the requeue policy, scheduler terminal-state counts for
+   the campaign window, whether any `PREEMPTED` or `REQUEUED` state occurred,
+   retained run completion, and no pending jobs. A queue-placement row alone
+   does not satisfy the preemption condition.
+9. Before publication, pass the retained artifacts through the triage rules in
    [benchmark-artifact-triage-pr-splitting](benchmark-artifact-triage-pr-splitting.md).
 
 ## Failed Attempts
@@ -184,6 +215,7 @@ sacct -j <id> --format=JobID,State,ExitCode                # before any state cl
 | One seed for every concurrency level | Reused the level-1 seed and cache state for levels 2, 4, and 8 | The later levels were served from the first level's prefix cache, so their TTFT values measured cache hits, not cold prefill | Distinct seed plus cache flush per level; the rule and its measurement cases live in the warmup-regime entry |
 | One result file per variant | Wrote all levels of a variant to one file | A preemption discarded every level completed in that run, not one level | One file per level; a preemption costs one level and resumes skip completed levels |
 | State claims from memory | Described jobs as queued or complete without reading them | The claim disagreed with the scheduler and the artifacts | Read `sacct` and one output file before any state claim |
+| Queue settings only in a published report | Listed partition and QoS and stated that pending jobs are not results, but omitted the requeue policy and scheduler preemption outcome | A repository benchmark report rule required queue and preemption conditions as separate items, so review rejected the report | Record requeue policy, scheduler terminal-state counts, absence of `PREEMPTED` or `REQUEUED` state, completed retained runs, and no pending jobs |
 
 ## Results & Parameters
 
@@ -205,6 +237,13 @@ preemption_budget:
   model_load: minutes class
   loss_per_preemption: one level
 state_evidence: [sacct, one_output_file_per_claim]
+report_preemption_evidence:
+  policy: requeue flag or absence of --no-requeue
+  terminal_states: [COMPLETED, FAILED, CANCELLED, PREEMPTED, REQUEUED]
+  window: job name and campaign date range
+  retained_runs_completed: true
+  pending_jobs: none
+  queue_fields_alone_sufficient: false
 ```
 
 ### Expected Output
@@ -213,6 +252,8 @@ state_evidence: [sacct, one_output_file_per_claim]
   block and the level in its identity.
 - A sweep resume that re-runs only levels without an artifact.
 - A state record where every claim cites a `sacct` line or a named artifact.
+- A benchmark report that states queue and preemption conditions with scheduler
+  terminal-state counts, not only partition and QoS.
 
 ## Verified On
 
@@ -220,9 +261,11 @@ state_evidence: [sacct, one_output_file_per_claim]
 | --------- | --------- | --------- |
 | Internal inference-serving benchmark campaign on a shared preemptible Slurm cluster | Multi-concurrency serving sweep behind production replicas | Two job batches were lost to the comma-form export; the warmup/parser conflict blocked engine startup until the skip flag; per-level files retained every completed level across a preemption. |
 | Second internal serving sweep on a different shared Slurm cluster, 2026-10-31..11-01 | 14-variant sweep launched through container steps | Inline `--export` propagated nothing (`/proc/self/environ` empty); `--export-file` set only the first line and leaked the rest to stdout; a container step dropped the batch shell's variables; a stale user-site package under `$HOME` shadowed the image's package. The pilot variant then ran to completion under the derived-script, positional-argument, and python-env constraints above. Project, model, host, queue, job, and issue identifiers are withheld under the privacy rules. See [notes.md](../skills/slurm-scheduled-serving-benchmark-sweeps.notes.md). |
+| Internal serving benchmark report publication | Shared low-priority Slurm sweep with a report-contract review | The first report stated partition, QoS, serialization, and a pending-job caveat but omitted the requeue policy and scheduler preemption outcome. A repository benchmark page rule required queue and preemption conditions separately. The corrected report added the requeue policy, scheduler terminal-state counts, absence of `PREEMPTED` or `REQUEUED` state, completed retained runs, and no pending jobs. |
 
 ## References
 
 - [Inference Benchmark Warmup Regime](inference-benchmark-warmup-regime.md)
 - [Slurm Batch Job Result Verification](slurm-batch-job-result-verification.md)
 - [Benchmark Artifact Triage and PR Splitting](benchmark-artifact-triage-pr-splitting.md)
+- [Checked-in generated artifact regeneration](generated-artifacts-stale-after-input-change-pinned-regeneration.md)

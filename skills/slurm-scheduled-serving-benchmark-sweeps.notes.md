@@ -95,6 +95,27 @@ Per-level files from common serving harnesses end with a summary block and
 carry no in-file concurrency marker. Take the level from the filename or the
 submission record, never from file position.
 
+## Report preemption evidence (2026-12)
+
+- A serving benchmark report on a shared preemptible scheduler first listed
+  the partition, QoS, job serialization, and a rule that a pending job is not
+  a result. It did not state the requeue policy or whether a retained run was
+  preempted.
+- The repository benchmark report rule required queue and preemption
+  conditions as separate items. Review rejected the report for the missing
+  preemption evidence.
+- Scheduler accounting for the job name over the campaign window recorded
+  completed, failed, and cancelled terminal states, with no preempted or
+  requeued state. A queue query showed no pending jobs. All retained runs
+  completed.
+- The corrected report added an explicit preemption and requeue row and an
+  exclusion bullet. A fresh review returned GO.
+- The report generator did not yet emit the newly added required elements.
+  The review treated this as a reproducibility finding: a checked-in
+  generator must emit every required report element added to the published
+  page. The general rule is in
+  [generated-artifacts-stale-after-input-change-pinned-regeneration](generated-artifacts-stale-after-input-change-pinned-regeneration.md).
+
 ## Boundary against existing entries
 
 - Measurement hygiene (cache state, warmup samples, variance, baseline
