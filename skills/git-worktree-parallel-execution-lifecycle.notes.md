@@ -21,6 +21,7 @@ The byte-exact prior main is archived once in the history companion and is not d
 | Bulk cleanup with in-progress Git state | Observed local cleanup, 2026-12-17 | verified-local | Archive per-worktree merge/rebase state before removal; deepest-first nested order |
 | Bulk snapshot classification and staged index reverts | Observed local cleanup, 2026-12-23 | verified-local | Commit-associated PR lookup, older-commit staged snapshot matching, and live HEAD recheck before removal |
 | Nested repositories in a bulk cleanup deletion set | Observed local cleanup, 2026-12-23 | verified-local | Resolve common Git directories before deletion; fetch needed commits to a persistent repository; keep internal common directories for retained dirty worktrees |
+| Ignored-file removal behavior of `git worktree remove` | Probe, 2026-12-23 | verified-local | Plain status omitted ignored files, and removal without `--force` deleted them; classify ignored paths before cleanup |
 
 ## Detailed Evidence
 
@@ -98,6 +99,11 @@ directories that retained dirty worktrees depended on, and fetched each deleted 
 into a persistent repository as a hidden `refs/archive/` ref before deletion. Verification confirmed
 each fetched commit existed in the persistent repository. No identifying repository or path is
 retained.
+
+A throwaway repository probe recorded no output from `git status --porcelain` while
+`git status --porcelain --ignored` reported one ignored file. `git worktree remove` without
+`--force` removed the worktree and deleted that file. The cleanup guidance now requires ignored-path
+classification before removal. No identifying repository or path is retained.
 
 ## Provenance
 
