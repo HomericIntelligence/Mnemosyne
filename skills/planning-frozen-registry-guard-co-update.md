@@ -1,10 +1,10 @@
 ---
 name: planning-frozen-registry-guard-co-update
 license: BSD-3-Clause
-description: "Co-update every home of a pinned enumeration when a change edits it, and register a new consumer in a scan-inventory guard's routed or exclusion table with a recorded rationale when a change adds one."
+description: "Co-update every home of a pinned enumeration when a change edits it, register a new consumer in a scan-inventory guard's routed or exclusion table with a recorded rationale, and diagnose a wrapped seam call that a line-based guard reports as a bypass."
 category: testing
 date: 2026-07-04
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 verification: verified-local
 tags:
@@ -27,6 +27,8 @@ tags:
   - scan-inventory
   - new-consumer
   - route-or-exclude
+  - multiline-guard
+  - negative-lookahead
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/planning-frozen-registry-guard-co-update.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -39,8 +41,8 @@ history-cleanup-date: "2026-09-20"
 |-------|-------|
 | **Date** | 2026-07-04 |
 | **Objective** | Plan a change that removes/edits an entry in a list/registry/manifest WITHOUT silently breaking a separate frozen "exact-set" guard test that pins that list's contents — and find EVERY co-update home of the invariant, including second-order prose/docstring counts |
-| **Outcome** | Two instances: (#1362) re-plan converged after a NOGO by DROPPING the de-listing step and proving it unnecessary via sibling precedent; (#1811) a stale omit entry whose underlying file was packaged away is safely REMOVED, requiring THREE synchronized co-edits (list + frozen set + a prose count). Both plans unverified. |
-| **Verification** | unverified |
+| **Outcome** | Two planning instances (one dropped edit, one unverified removal) plus two verified implementation instances: a new scan-inventory consumer registration and a wrapped seam-call false positive. |
+| **Verification** | `verified-local` for the scan-inventory branches; the original planning workflows remain unverified. |
 
 A first implementation plan for ProjectHephaestus issue #1362 (add unit tests for two
 untested methods of `PostMergeProcessor`) proposed conditionally REMOVING
@@ -125,6 +127,32 @@ Verified: the guard suite passed locally (19 tests), the project's full CI passe
 head, and the change merged the same day. This instance moved the entry-level verification to
 `verified-local`; the two planning workflows above remain unverified.
 
+### Wrapped calls and fixed windows in scan-inventory guards
+
+A guarded call can already use the seam and still match the tree-wide scan pattern when the
+caller wraps it across lines. In a regex of the form `callee\(\s*(?!seam\()`, the `\s*` can
+match zero characters before the newline. The negative lookahead then runs at the newline
+position, sees a character that is not the seam, and succeeds. The scan reports a bypass even
+though the seam is the first argument.
+
+Use this decision rule:
+
+1. **Read the call before you classify it.** If the first argument is the seam call on a later
+   line, the scan is a false positive. Do not add a fake assignment or comment to satisfy the
+   regex.
+2. **Repair a pattern you own, or confirm the consumer contract.** Put optional whitespace
+   inside the negative lookahead: `callee\(\s*(?!\s*seam\()`. Add one test for the inline seam,
+   one for the wrapped seam, and one for a true bypass. Use an AST or token check when the
+   pattern is not line-oriented. If the module is a deployment-facing consumer under an
+   inventory table, register it as described above and record the reason.
+3. **Confirm the flagged call is live before you register it.** If conflict resolution restored
+   a dead seam probe that the target branch already removed, delete the dead probe. Do not add
+   a table row for it.
+4. **Keep the seam assignment inside a routed module's fixed line window.** If a `None` check or
+   a fallback call pushes `path = seam(...)` out of the window, put the assignment next to the
+   check and narrow the optional path with an explicit error before the guarded call. Do not
+   move the assignment to a place that changes resolution behavior.
+
 ## When to Use
 
 The generalizable rule: when a planned change edits a list/registry/manifest enforced by a
@@ -145,6 +173,8 @@ Use this skill when:
 - The list is mirrored by a human-readable COUNT ("N modules", "N items") in a docstring/comment/README that no assertion pins — that count is a silent co-update site
 - A structural scan guard (it walks the source tree and fails on any module outside its named tables that touches guarded call patterns) fails because the change ADDED a new consumer module
 - Deciding whether to register a new consumer as routed (its call sites show the resolution seam inside the guard's textual window) or excluded (a generic reader of caller-resolved or arbitrary paths)
+- A line-based scan guard reports a seam bypass on a call that already uses the seam but wraps the seam argument onto the next line
+- A routed-module seam-window check fails after a new optional-path check shifts the seam assignment above the fixed line window
 
 ## Verified Workflow
 
@@ -179,6 +209,7 @@ ls hephaestus/automation/github_api.py   # must fail (path packaged/renamed away
    - Path (b) drop: check whether siblings already in the target state satisfy the goal without the edit. If they do, drop the edit entirely (zero source changes).
 5. **Prefer path (b) when the edit is not load-bearing.** The safest change is the one you do not make; dropping an unnecessary edit removes the failure path instead of adding a fragile multi-file invariant. (When the entry is stale — its file gone — the removal IS load-bearing; take path (a) and co-update every home.)
 6. **Add an explicit verification step that runs the frozen guard** before calling the plan verified. Reading the test source is not the same as running it. Re-grep by CONTENT (`github_api.py`, `17 automation`, `expected_modules`) at implementation time — the cited line numbers are point-in-time and DRIFT.
+7. **Diagnose a wrapped call before you change a scan-inventory guard.** A guard regex of the form `callee\(\s*(?!seam\()` can match a wrapped call that already passes the seam. Test inline and wrapped inputs. Put optional whitespace inside the lookahead, or use an AST check. Remove dead probes and register live consumers only.
 
 ## Failed Attempts
 
@@ -192,6 +223,7 @@ ls hephaestus/automation/github_api.py   # must fail (path packaged/renamed away
 | (#1811) Trust that the omit entry still points at a real file | The entry `hephaestus/automation/github_api.py` had sat in the omit list since the module was flat | The flat module was converted to a `github_api/` PACKAGE; the `.py` path no longer exists on disk, so the omit entry was DEAD — pointing at a nonexistent path | Re-derive the ground state: `ls` the path before removing a stale entry. A frozen-list entry rots when its underlying file is renamed/packaged; removal is safe ONLY after the filesystem confirms the path is gone (this is the "prove the edit is safe" branch, grounded in `ls`, not sibling precedent) |
 | (#1811) Anchor the plan's edits to cited line numbers | The plan cited `pyproject.toml:299-300`, `test_omit_allowlist.py:57`, `test_orchestration_smoke.py:3/8/11-16` from a point-in-time read | Line numbers drift with any concurrent edit to those files; an implementer following stale coordinates edits the wrong lines | Re-grep by CONTENT at implementation time (`github_api.py`, `17 automation`, `expected_modules`, `modules lack main`) rather than trusting line numbers; treat cited lines as hints only |
 | (2026-10-31) Default to restructuring an approved design to satisfy a scan guard's textual window | When a scan guard failed on a new consumer, the first instinct was to move the load so the resolution seam appeared inside the guard's textual window | The window is a regex heuristic that cannot see across function boundaries; forcing the seam next to the load would re-resolve a caller-resolved path and break the injected-path test that pins the approved design | Classify against the guard's contract first: a generic reader of caller-resolved paths belongs in the exclusion table with a recorded rationale. Register the consumer; do not reshape working code for a textual pattern |
+| (2026-12-24) Treat a line-based scan message as proof of a seam bypass | A feature split guarded calls over multiple lines while each call still passed the seam call as its first argument; the tree scan flagged one module and a routed module's fixed-window check failed on the shifted assignment | The regex `callee\(\s*(?!seam\()` matches a wrapped seam call because `\s*` can match zero characters before the newline; one flagged probe was also dead code restored by conflict resolution | Test negative lookaheads on wrapped calls; put optional whitespace inside the lookahead or use an AST check; remove dead probes and register only live consumers with the seam assignment inside the window |
 
 ## Results & Parameters
 
@@ -246,6 +278,23 @@ three homes above.
 - (#1811) The smoke test's runtime-derived module list vs. the docstring's hardcoded count is an assumption verified by reading the file, but the exact wording ("10 modules lack main()" → "9", dropping `github_api` from that enumeration) must be re-verified against the file at implementation time.
 - (#1811) Whether the resulting "16" count is correct end-to-end depends on no other concurrent omit-list edits landing first.
 
+**Line-based guard regex example.** The old pattern treats a wrapped seam call as a bypass.
+The corrected pattern consumes optional whitespace inside the negative lookahead and still
+detects a true bypass:
+
+```python
+import re
+
+call = re.compile(r"load\(\s*(?!seam\()")
+fixed = re.compile(r"load\(\s*(?!\s*seam\()")
+wrapped = "load(\n    seam('path'),\n    tolerant=True,\n)"
+true_bypass = "load(raw_path, tolerant=True)"
+
+assert call.search(wrapped)       # false positive
+assert not fixed.search(wrapped)
+assert fixed.search(true_bypass)
+```
+
 ### Related skills
 
 - `doc-comment-count-drift-verify-frozen-test` — verifying frozen counts/sets after a change drifts the pinned value
@@ -259,3 +308,4 @@ three homes above.
 | ProjectHephaestus | Issue #1362 re-plan after NOGO | unverified — plan from source reading, guard not run |
 | ProjectHephaestus | Issue #1811 remove stale `github_api.py` omit entry (three-home co-update incl. prose count) | unverified — plan from source reading + `ls` ground-state check; no pytest/CI run |
 | (source project, 2026-10-31) | Register a new consumer of a guarded resource in a structural scan guard's exclusion table (route-vs-exclude classification) | verified — guard suite green locally, full CI green at the fixed head, change merged |
+| (source project, 2026-12-24) | Diagnose a wrapped seam call and a shifted fixed-window assignment in a scan-inventory guard; remove a dead probe and register live consumers | verified — guard and consumer suites green locally, full CI green at the fixed head, change merged |
