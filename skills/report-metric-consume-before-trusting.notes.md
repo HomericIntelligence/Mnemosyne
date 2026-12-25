@@ -85,6 +85,37 @@ The check that would have caught both defects compares the denominator's
 capacity universe with the label, and multiplies a grouped mean by its row
 count before comparing it with a capacity.
 
+## Fifth failure in the same session: unknown canonical rate and a retired proxy
+
+A later report moved to a new capacity-based efficiency rate with a coverage
+and freshness gate. The new capacity source first populated near the end of
+the reporting window and missed a block of hours, so every model-cluster group
+failed the coverage gate. The canonical allocated-capacity and served-token
+rates were `Unknown`.
+
+The retired utilized-GPU proxy could still be computed from older queue and GPU
+tables. Its GPU-hour denominator lost many rows when telemetry coverage
+changed, while token volume also moved with workload shape. The proxy showed a
+large apparent fleet performance gain that was an instrumentation and workload
+artifact. Publishing it would have hidden the missing coverage and contradicted
+the new metric contract.
+
+The successful action was:
+
+1. Keep the canonical rates `Unknown` and keep the coverage counts in the
+   report table.
+2. Do not reconstruct the retired proxy rate for the week comparison.
+3. Put per-model prefill, decode, and total tokens/s per GPU evidence in a
+   separate controlled-measurement table with the test shape, GPU count, seed
+   count, and candidate status.
+4. If a reporting-GPU rate is useful, label its denominator as reporting GPUs
+   and state that it is not the utilized-GPU-second rate.
+
+The transaction count, workload mix, and coverage changes mean that a
+telemetry token rate is not engine speed. A controlled measurement at one
+shape and seed count also does not prove production behavior without its
+stated conditions.
+
 ## Limits of this evidence
 
 - The entry is general. Project names, paths, table names, and account names
@@ -97,3 +128,6 @@ count before comparing it with a capacity.
 - The capacity-universe change was validated on one fleet report. The
   grouped-mean rule was checked against two independent load signals in that
   report, not against a load generator.
+- The partial-coverage case was validated on one fleet report. The report did
+  not add a regression test that prevents a retired proxy from returning as a
+  fallback.
