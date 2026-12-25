@@ -54,6 +54,29 @@ called with fewer arguments than its signature reads failed on the bare `$2`.
 Read optional positionals as `"${2:-}"` in every payload that uses strict
 mode.
 
+## Generated payload path (2026-12-25)
+
+A 12-job benchmark batch was generated from per-variant scripts. The scripts
+invoked `/scripts/run_chain.py` with `--root ""` and a bare wrapper path.
+Every job failed within about one second of leaving the queue with the same
+error text (`python3: can't open file '/scripts/run_chain.py'`). No result
+artifact was produced and no real run started. The fix resolved the helper
+path and the campaign root from the same shell variable in the batch script,
+and the corrected jobs started immediately. Diagnosis required reading the
+ladder-log error text, not the scheduler state: every job appeared live in
+`squeue` for one second before the step died.
+
+## Watcher active-state false completion (2026-12-25)
+
+A background shell watcher polled `sacct -j <id> --format=State` for each
+job in a 15-job batch, trimmed the output into one string, and matched it
+against the active-state pattern. Because `sacct` prints one line per step,
+the parsed string never matched, so the loop exited with a single all-done
+marker while all 15 jobs were in `RUNNING`. A new watcher filter on
+`squeue -u "$USER" -h -o "%i %j"` matched the active-state condition for the
+correct jobs. Lesson: per-step `sacct` output is not a job state, and a
+false all-done marker outranks no real evidence.
+
 ## User-site shadow inside a container (second cluster)
 
 The home directory was mounted into the container. A three-release-old
