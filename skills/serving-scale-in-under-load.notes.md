@@ -26,3 +26,25 @@ non-streaming request were in flight, and their only replica was removed from th
 router. Both completed in full. The engine showed both as running until they
 ended, then zero. This did not cover a full deployment, priority classes,
 multi-node replicas or a second engine type.
+
+## Moving-average revision
+
+A later revision added a configurable moving-average load window, a 70% target
+utilization ceiling, waiting requests in the window peak, and the projected KV
+use of waiting requests. The idle window remains separate: a waiting request
+that fits on one fewer replica does not restart it, while a planner `up` signal
+or a peak that does not fit restarts a window that has load.
+
+Unknown samples exposed two failure modes. Resetting the release window on each
+unknown sample lets a noisy telemetry path prevent scale-in forever: scale-up
+still reacts to waits, but the release window never reaches its full length. In
+the opposite direction, a lower-bound sample does not prove low load and must
+block new parks for a full utilization window and releases for the idle window.
+
+## Production telemetry note
+
+A saturating proxy made almost every capacity sample unknown because the request
+path reloaded the runtime configuration and logged a warning per request. The
+symptom looked like "autoscale never scales down": the planner received too few
+known samples to finish its release window while scale-up still worked. Check
+sample coverage and worker CPU before changing the scale-in thresholds.

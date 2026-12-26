@@ -1,15 +1,16 @@
 ---
 name: serving-scale-in-under-load
-description: "Release replicas of a serving pool while it still has load, without going below its peak, flapping, or cutting requests. Use when: (1) an autoscaler removes a replica only at zero running and waiting requests, so light load keeps every replica, (2) you design or review a load-based scale-in rule, (3) you derive how many requests one replica can carry."
+description: "Release replicas of a serving pool while it still has load, without going below its peak, flapping, or cutting requests. Use when: (1) an autoscaler removes a replica only at zero running and waiting requests, so light load keeps every replica, (2) you design or review a load-based scale-in rule, (3) you derive how many requests one replica can carry, or (4) you size an autoscaled pool from a moving average and a target utilization band."
 category: architecture
 date: 2026-12-24
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 tags:
   - autoscaling
   - scale-in
   - serving
   - capacity
+  - moving-average
   - drain
 ---
 
@@ -21,7 +22,7 @@ tags:
 | ------- | ------- |
 | **Date** | 2026-12-24 |
 | **Objective** | Keep only the replicas that the load needs, down to the floor, and fill each replica before you keep another one. |
-| **Outcome** | The rule passed unit tests, simulation and code review. It did not run in production. |
+| **Outcome** | The moving-average and waiting-aware rule passed unit tests, simulation and code review. It did not run in production. |
 
 ## When to Use
 
@@ -34,42 +35,61 @@ tags:
 ### Quick Reference
 
 ```text
+load(t)   = running(t) + waiting(t)
+average   = time-weighted average of `load` over utilization_window_s (default 300 s)
+need      = ceil(average * 100 / (target_percent * limit))   # target_percent = 70
 remaining = min(desired - 1, ready)
-fits      = waiting == 0
-            and window_peak_running <= limit * remaining
-            and window_peak_cache_use projected on `remaining` stays within the target
+phase     = max(load, window_peak_load)
+fits      = phase == 0
+            or (phase * 100 <= target_percent * limit * remaining
+                and projected KV availability on `remaining` >= target)
+projected_kv = window_peak_kv + waiting * current_kv / running
 limit     = min(router slots per replica, engine limit per replica)
-release   = one replica, only after `fits` held for the full window
+release   = one replica, only after `fits` held for the full idle window
 ```
 
 ### Suggested Approach
 
 1. **Count only ready replicas as capacity.** A queued or starting replica carries
    no request.
-2. **Keep the peak of the window, not the current sample.** After each release,
-   test the same peak against the smaller pool. If it does not fit, start a new
-   window.
+2. **Size from a moving average of running plus waiting load.** Use a configurable
+   window (default 300 s, bounded to 60–3600 s) and target at most 70% of the
+   per-replica request limit. This keeps replicas in a 50–70% capacity band
+   instead of keeping the peak load or flapping on one sample. Count waiting
+   requests in the window and keep the window peak as well.
 3. **Keep the peak of each resource that can bind.** A request count can fit while
-   KV cache use does not. If a cache target is set and the telemetry is unknown,
-   release only at zero load.
-4. **Restart the window on every demand signal.** Include a signal that a ceiling
-   or a pending limit turns into "hold", and a signal that is still building. Such
-   a path can skip the decision function, so reset the window where the signal is
-   read. If weak evidence would hold an idle pool above its floor, apply the
-   restart only to windows that had load.
-5. **Read the engine limit from what the launch gives the engine.** Include
+   KV cache use does not. Project current waiting requests with the current
+   average KV use per running request. If a cache target is set and the telemetry
+   is unknown, release only at zero load.
+4. **Keep the idle window separate from the load window.** A waiting request that
+   still fits on one fewer replica does not restart the idle window. A planner
+   `up` signal or a non-fitting peak restarts an idle window that has load. A
+   30 s wait adds a replica only when the current or averaged load needs more
+   than the serving replicas. If weak evidence would hold an idle pool above its
+   floor, apply the restart only to windows that had load.
+5. **Do not erase timers on one unknown sample.** An unknown sample changes no
+   timer and no count. Skip intervals longer than 60 s in the moving average; if
+   less than 50% of the window is covered, hold the last need and release
+   nothing. Restart the utilization and release windows only after a longer gap
+   (for example 300 s) or a new load signal. If almost every sample is unknown,
+   fix the telemetry producer instead of waiting for a clean window.
+6. **Read the engine limit from what the launch gives the engine.** Include
    cluster and profile overrides. A later command-line flag replaces an earlier
    value. Multiply a per-rank limit by the data-parallel rank count. Use one
    reader for every consumer. If the limit or its configuration cannot be read,
    release only at zero load.
-6. **Drain before stop.** Remove the route, wait until the engine shows no running
+7. **Drain before stop.** Remove the route, wait until the engine shows no running
    and no queued request (with a time limit), then stop. Check every stop path and
    every replica kind. Until each path drains, do not release the load-based rule.
-7. **Check the drain on a real engine.** Send a long streaming request and a long
+8. **Check the drain on a real engine.** Send a long streaming request and a long
    non-streaming request, remove their only replica from the router, and confirm
    both complete and the engine's running count reaches zero only after they end.
    Also test priority preemption: a router that lowers its admission capacity at
    once can preempt a request that still runs.
+9. **Preserve rollback behavior in state keys.** Reusing an old key for a wider
+   definition (for example `window_peak_running` now holds running plus waiting)
+   lets an older reader reset an idle window on its first pass. Before a rollback,
+   set `pool scale` on each pool that must keep its count.
 
 ## Failed Attempts
 
@@ -80,15 +100,20 @@ release   = one replica, only after `fits` held for the full window
 | 3 | Reset the window in the decision function only. | A demand signal held by a cap returned before that function, and releases continued. | Reset where the signal is read, and test at the ceiling. |
 | 4 | Keep the request peak and check the current cache use. | An earlier cache peak that needed almost all replicas was forgotten. | Keep a peak for each binding resource. |
 | 5 | Read the engine limit from the recipe field. | The limit was set as an engine flag in a cluster override, so one replica counted as twice its size. | Read the resolved launch arguments. |
+| 6 | Require `waiting == 0` and test only the peak running count. | Light waiting load under the target band kept every replica. A missed wait then had no effect on release. | Include waiting in the load and in the projected KV fit; a wait under the target adds nothing and does not restart the idle window. |
+| 7 | Reset the release window whenever a telemetry sample is unknown. | With a saturated or noisy telemetry path, every sample was unknown, so the 3600 s release window never completed while scale-up still ran. | Unknown changes no timer; only a long gap restarts the window. Repair the telemetry producer if samples stay unknown. |
 
 ## Results & Parameters
 
 | Parameter | Guidance |
 | --------- | -------- |
-| Window length | Use the existing idle window. |
+| Load window | Configurable moving-average window, default 300 s, bounded to 60–3600 s. |
+| Target band | Keep replicas at or below 70% of the per-replica request limit; a 50–70% band is the steady goal. |
+| Idle window | Default 3600 s; keep it separate from the moving-average window. |
+| Load definition | Running plus waiting requests; project waiting KV use with the current average KV use per running request. |
 | Step size | One replica for each decision. |
-| Unknown load, limit or required telemetry | Release only at zero load. |
-| Persisted window state | Keep the peaks beside the window start time. Check that an older reader ignores or accepts the new keys. |
+| Unknown load, limit or required telemetry | Release only at zero load. Unknown samples change no timer; skip intervals over 60 s and hold the last need below 50% coverage. |
+| Persisted window state | Keep the peaks beside the window start time. Check that an older reader ignores or accepts the new keys. Before rollback, set `pool scale` on pools that must keep their count. |
 
 ## Verified On
 
