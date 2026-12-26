@@ -314,3 +314,48 @@ relaunched and a real completion proved the fix.
   percentages, and scheduler fields are described generically. No secret,
   credential, regulated record, or erasure-requested material appears in
   the selected content inspected at the delivery base.
+
+## Floor-holder preemption branch (model_start_unavailable)
+
+- Delivery base: `ccb2bfc6ded893eff19775e4ff24952bdac9cded` of the knowledge
+  repository.
+- Client symptom: one model returned HTTP 503 with body code
+  `model_start_unavailable` and a message that the gateway has no worker for
+  the model and no fresh start decision from the supervisor. The gateway
+  answered model-list requests and two sibling pools returned normal
+  completions in the same minute. The failure was per pool, not the gateway.
+- Pool status: each affected pool's `holders` block reported `degraded: true`,
+  `floor_shortfall` of 1 or 2, `serving: 0`, and `serving_donated_replicas`
+  of 0. Healthy sibling pools reported `serving: 1`, `degraded: false`, and
+  `floor_shortfall: 0` in the same status pass. A separate consumer of the
+  classic replica counters read zero live replicas for every pool, including
+  the serving ones, which is the zero-counter false-outage case.
+- Supervisor log lines: "The control job of the floor holder <pool>--floor is
+  gone; its serving rows are stale." and "Pool <model> is degraded: its
+  donation holder does not serve yet (floor shortfall N). The pool submits no
+  replica job." The lines appeared for several pools within minutes.
+- Scheduler evidence: the prior floor-holder control jobs ended `PREEMPTED`
+  within a two-minute window at a busy hour. The supervisor submitted
+  replacement holder control jobs seconds later. Those replacements stayed
+  `PENDING` with reason `Priority` and normal QoS; scheduler start estimates
+  moved from hours to days as the queue filled. Nodes that listed as idle
+  were in fact drained, so no free capacity existed.
+- Admin lever that did not help: a manual bring-up replica submission
+  (`replica submit --now` path) uses the same preemptible tier and queues
+  behind the same priority order. The supervisor deliberately submits no
+  replica job while a floor shortfall lasts. Recovery for one pool came
+  when its replacement holder control job was scheduled and the worker
+  registered; the other pools stayed degraded until capacity freed. The
+  durable fix is protected-tier placement for the floor holder.
+- Timeout context: model-list requests through a laptop tunnel edge took
+  about five seconds on the first request after an idle period and under
+  one second when warm. A client with a five-second model-query timeout can
+  report the provider down on a cold probe, separately from this outage.
+- Duplicate search at the delivery base: the corpus has no other entry for
+  this intent; the nearest entries cover the zero-counter false outage, the
+  gateway-level serving-set error, and controller allocation versus serving
+  capacity. No open pull request changed this canonical entry.
+- Privacy review: no project, model, user, node, host, or job names and no
+  internal paths or issue numbers are recorded. No secret, credential,
+  regulated record, or erasure-requested material appears in the selected
+  content inspected at the delivery base.
