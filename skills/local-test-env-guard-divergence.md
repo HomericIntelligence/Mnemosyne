@@ -1,9 +1,9 @@
 ---
 name: local-test-env-guard-divergence
-description: "Attribute environment-sensitive validation failures to the shell before you search for a code regression. Use when an ownership-, mode-, or ancestor-permission-sensitive check is red in a developer shell but green in CI (or the inverse): a divergent umask, a shared or group-writable TMPDIR, an unsynchronized virtual environment, or an ambient environment variable is a first-class suspect. Also use it when a local test run is red for a host reason: a fixed runner uid, a host-only path, an ignored temporary root, a linked-worktree layout, or load flakes can each explain a red test without a code defect."
+description: "Attribute environment-sensitive validation failures to the shell before you search for a code regression. Use when an ownership-, mode-, or ancestor-permission-sensitive check is red in a developer shell but green in CI (or the inverse): a divergent umask, a shared or group-writable TMPDIR, an unsynchronized virtual environment, or an ambient environment variable is a first-class suspect. Also use it when a local test run is red for a host reason: a fixed runner uid, a host-only path, an ignored temporary root, a linked-worktree layout, or load flakes can each explain a red test without a code defect. Include a failing classification assertion — for example a user-vs-service-principal check — when the test runner account equals the identity the assertion speaks about."
 category: debugging
 date: 2026-10-29
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 tags: [ci-parity, umask, tmpdir, permissions, test-environment, attribution, venv, user-namespace]
 ---
@@ -30,6 +30,8 @@ Use this skill when a test or a guard fails in a developer shell and:
   controlled;
 - the run relied on an implicitly selected interpreter, a tool runner, or an
   inherited temporary directory; or
+- an assertion classifies the fixture account — user versus service principal —
+  and the test runner account equals the identity it speaks about; or
 - the failure appears after a runner or sync change, and imports report
   `ModuleNotFoundError` for code that is present in the tree.
 
@@ -114,7 +116,19 @@ unshare -Urm bash -c 'mount -t tmpfs none <host-only-path> && \
 5. A test with a deadline or a staging build can fail at 8 parallel shards on one
    small node and pass at 4. Lower the parallelism and rerun the failing shard
    alone once before you count a failure.
-6. Test the exact tree that you promote. A merge commit whose tree equals the
+6. An assertion that classifies the fixture account — a user-vs-service-principal
+   label, a service-owned filename, or an owner-of-record check — fails when the
+   test runner account bears the same identity. That failure is environmental.
+   Do not weaken the assertion to make the shell green. Run the failing tests
+   under a namespace that changes the identity (for example
+   `unshare --user --map-user=<non-service uid>`) or under a CI-equivalent runner
+   account. Passing with the same account is not evidence for the code; the same
+   assertion passing under the CI-equivalent identity is.
+7. Do not map only the primary uid and keep the process privileged when a
+   group-sensitive test must pass in the namespace. `unshare --user --map-user=<uid> --map-group=<gid> --keep-caps` preserves the primary uid/gid but drops the supplementary groups, so a group-owned-assertion then fails in a new way; and `unshare -Ur` (root) collapses everything to root and falsifies identity checks. Neither is a faithful CI. Run either the failing tests only, or all of them under the CI-equivalent identity.
+8. `unshare -Urm bash -c 'mount -t tmpfs none <host-only-path> && \
+  exec unshare --user --map-user=<uid> --map-group=<gid> -- <test command>'` hides a host-only path (a shared mount the test expects absent) but does not preserve supplementary groups. For a suite whose facts come from host-only deployment records (for example a cluster-facts record that a test fixture depends on), bind or tmpfs-mount only the file or service directory that CI lacks; do not hide the entire admin root, and do not write group files under the bind. Verify the failing file passes with the fact file hidden and the rest of the root left intact.
+9. Test the exact tree that you promote. A merge commit whose tree equals the
    promoted head is enough. Record the command, the source revision, the
    per-shard counts, and every host-only failure with its passing rerun on the
    review record.
@@ -134,6 +148,8 @@ itself documents such a wrapper.
 | Attempt 4 | Ran the whole profile in a user namespace with a replaced account database. | About 15 new mode and group failures appeared in every shard; the namespace was not a faithful CI. | Run the plain profile first. Use a namespace only for the failing files, and never replace the account files for a whole run. |
 | Attempt 5 | Tested a candidate from a linked worktree under a scratch directory. | A command that searches parents for a repository directory found none; four tests failed with a non-JSON message. | Test from a real clone, then rerun the failing tests. |
 | Attempt 6 | Ran 8 database shards at once on a small allocation. | Six staging tests failed on deadlines and passed alone; 4 shards at once had no failure. | Lower the parallelism before you investigate the code. |
+| Attempt 7 | Mapped the local account into a namespace with its same uid and kept privileges, expecting group-sensitive tests to pass. | Supplementary groups were dropped; group-owned tests failed with `EPERM` and new mode/group errors. | Map a different identity, or do not map at all. Run group-sensitive tests under a faithful identity; do not expect a uid-preserving namespace to preserve the group set. |
+| Attempt 8 | Hidden the whole deployment root to remove a host-only facts file, expecting the failing file to pass. | Group-owned checks then failed in a new way and identity checks falsified. | Hide only the host-only file or directory that CI lacks. Verify the failing file passes with the rest of the root intact. |
 
 ## Results & Parameters
 
@@ -146,6 +162,7 @@ itself documents such a wrapper.
 | environment | `env -i` with explicit `PATH`, `HOME`, `TMPDIR` | Prevents inherited variables and runner state from producing a second, hidden divergence. |
 | `unshare --user --map-user=U --map-group=G` | `U`/`G` = the uid/gid that the test asserts | Unprivileged. Makes a test that asserts a fixed runner account pass without a host change. Use per failing file. |
 | `unshare -Urm` plus an empty `tmpfs` | over a path that only this host has | Hides host-only state that CI lacks. Needs a nested `--map-user` to return to the runner uid. |
+| `unshare --user --map-user=<non-service uid>` | for classification tests | Makes a fixture identity that is not the runner identity. Preserve supplementary groups when the tests need them; root or map-only-primary is not faithful. |
 | parallel shards per small node | 4 (8 caused deadline failures) | Lower parallelism first; rerun a failing shard alone once before you count it. |
 
 ### Verification
@@ -172,3 +189,13 @@ plain run, the 43 root failures and 74 database failures all traced to the host
 (runner uid, a host-only mount, an ignored temporary root, a linked-worktree
 layout). Each passed in the matching emulation or after the setting was
 corrected; six load flakes passed alone. No product change was needed.
+
+An amendment came from a full promotion profile on a shared cluster host. After
+a local run and a CI-like rerun of the failures, the remaining two failures
+shared one cause: the runner account was the production service principal,
+which made every assertion that classifies the fixture account — user-vs-service-principal
+labels, owner-of-record checks — classify the fixture as the service principal.
+The failing files all passed in a namespace with a different identity. Hide the
+host-only deployment-facts file behind a bind or tmpfs mount (not the whole admin
+root), run the failing file, and do not weaken the assertion. No product change
+was needed.
