@@ -59,6 +59,33 @@ with that pid while the parent session was idle.
 - 09:51 onward: the session became active again and produced new messages on
   the new model; it later reported merged work and opened a new pull request.
 
+## Transient-failure recovery and live-model stall observations
+
+A later recovery sweep on the same host ran around a gateway generation
+switch during active session work.
+
+- Four top-level sessions failed in a 20-minute window around the switch.
+  Their terminal assistant records ended with `finish: error` and no error
+  detail, or with an empty unfinished message. One continuation prompt each
+  returned all four to the active set. Two reached `outcome: succeeded` when a
+  new turn completed; the other two streamed new assistant tool calls while
+  their stored outcome still read `failed`.
+- After the prompts at 20:20 UTC, new assistant tool-call messages appeared
+  from 20:23 onward. One session's stored outcome stayed `failed` during the
+  new turn and changed to `succeeded` at 20:28; a second reached `succeeded`
+  at 20:34. The two remaining sessions streamed new tool calls every 30-60
+  seconds while their stored outcome still read `failed` at the last check.
+- One active session had an empty reasoning block as its newest assistant
+  message with no part update for 12.6 minutes. Its model served other active
+  sessions in the same window. `POST /api/session/<id>/interrupt?resume=false`
+  returned `{"interrupted": true}` and set its outcome to `interrupted`. The
+  next continuation prompt immediately produced a completed assistant
+  tool-call message. No model switch was used.
+- The agent server OpenAPI description for the interrupt query parameter:
+  `resume=true` resumes pending steering input and next-in-line control items
+  after interrupting; `resume=false` does not. The observed call used
+  `resume=false`; `resume=true` was not exercised.
+
 ## Evidence limits
 
 - One host and one coordinator session; no repeated controlled trials.
@@ -66,3 +93,7 @@ with that pid while the parent session was idle.
   set, so callers must re-read it at send time.
 - The stalled-turn recovery used a model on a different live provider; the
   observation does not show that a model switch to the same down provider works.
+- The gateway generation switch correlation is temporal; no controlled test
+  rules out other transient causes. The live-model stall has one observed case.
+  The `resume=true` interrupt behavior comes from the API schema description,
+  not an observed call.
