@@ -46,6 +46,29 @@ from a network filesystem; no host, path, or record identifiers.
   deadline with events, not sleeps, and assert the health route still answers
   from cache while the storage operations time out.
 
+## What was measured when the move was applied to a request-path metadata builder
+
+Supporting local evidence for the executor/trade-off decisions added in v1.4.0.
+Generalized: a scheduler-managed gateway that builds per-request model metadata on the shared
+filesystem, on a small windowed benchmark harness. No host names, paths, or identifiers.
+
+- The function under test was a ~40-model metadata builder that reads the config tree, a cookbook
+  per model, and a pin file per model (about 60-80 synchronous reads per call).
+- Pre-change, the call ran synchronously on the event loop. Under sustained bursts the loop
+  stayed occupied (~100% of the measurement window) and a background probe recorded no wake
+  samples (it could not run while the loop was blocked).
+- Post-change, the same calls ran via `asyncio.to_thread`. The loop stayed responsive
+  (a 10 ms probe recorded ~1.1 ms typical overshoot, max ~6 ms) but the per-call latency rose
+  steeply (roughly 6-7 ms per call to roughly 65-70 ms) and the number of calls completing in a
+  2 s window fell (about 288 to about 176).
+- The two honest numbers are loop overshoot and call count per window, not per-call latency.
+  The fix buys loop responsiveness; it does not buy speed.
+- The plain policy cache that the metadata path reads on a 2 s TTL was unsynchronized and became
+  a stale-cache race once the reads ran in executor threads. Locking the read-check-insert with
+  a threading lock closed both the stale read and the double-eviction race.
+- A synthetic harness was used rather than a production front: the harness is not the production
+  path, and the numbers are for the shape of the fix, not a production benchmark.
+
 ## Provenance
 
 - Amendment evidence: one production diagnosis plus the delivered fix and its
