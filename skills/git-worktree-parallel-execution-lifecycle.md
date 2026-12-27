@@ -48,6 +48,7 @@ The complete superseded source is in
 - A worktree has staged-only changes that may restore an older commit rather than introduce new work.
 - A worktree has ignored files that may hold unique local artifacts, or removal would delete them.
 - A merged-PR worktree tip differs from the recorded PR head or stays ahead of the default branch.
+- A worktree removal fails or stops after Git removes the registration.
 - Cleanup would require discarding uncommitted work, force-removing a worktree, or deleting a
   branch.
 - A write or directory create fails with "No space left on device" while `df` reports ample free
@@ -96,29 +97,23 @@ cannot create ownership.
 
 ### 1A. Creation helper failure on an old Git version
 
-A creation helper (or a driver that wraps one) can fail at preparation before it creates anything.
-The signature is a hard preflight error, not a race: the helper calls
-`git worktree list --porcelain -z` to resolve the primary project root, and the installed Git
-rejects the switch:
+A creation helper (or driver) can fail at preparation before it creates anything. The helper
+calls `git worktree list --porcelain -z`, and the installed Git rejects the switch:
 
 ```text
 error: unknown switch `z'
 ```
 
-`git worktree list --porcelain -z` needs a Git with `-z` support for the list command (Git 2.36 or
-newer). An older build, such as Git 2.34.x, aborts the helper with exit 128 before the worktree is
-created. The failure happens at the start of preparation, not during the `git worktree add` call.
-
-Use a native fallback. Do not hand-edit the helper to drop or fake the `-z` call: the helper is a
-trusted tool, and the fallback must be a presentation of the same checks, not a workaround of the
-guard. Record the evidence in the delivery report:
+The switch needs Git 2.36 or newer; an older build aborts with exit 128 before `git worktree add`.
+Use a native fallback. Do not hand-edit the helper to drop or fake `-z`: it is a trusted tool,
+and the fallback must present the same checks, not bypass the guard. Record the failing command:
 
 ```bash
 git --version                                     # e.g. git version 2.34.1
 <helper> --dry-run ...                             # capture the exact failed command
 ```
 
-Then rerun the preparation as plain commands with the checks the helper performs:
+Then run the same checks as plain commands:
 
 ```bash
 git fetch origin                                   # exact base SHA (e.g. origin/main)
@@ -129,11 +124,11 @@ git worktree add -b <unique-branch> <absolute-path> <exact-base-SHA>
 git -C <absolute-path> rev-parse HEAD              # must equal the recorded base SHA
 ```
 
-Confirm the destination is inside the same primary project and that the `.worktrees/` ignore rule
-is present, and verify the worktree HEAD equals the exact base SHA before every commit. Use
-`git -C <path>` (or a `cd` chained with `&&`) instead of bare `cd`, and report the broken helper
-honestly: the delivery report states that the helper was not used and why (the exact failure
-signature, the Git version, and the fallback commands run), instead of claiming helper success.
+Confirm the destination is inside the same primary project, the `.worktrees/` ignore rule exists,
+and the worktree `HEAD` equals the exact base SHA before every commit. Use `git -C <path>` (or
+`cd` chained with `&&`) instead of bare `cd`. Report the broken helper honestly: state that the
+helper was not used and give the failure signature, Git version, and fallback commands, instead
+of claiming success.
 
 ### 2. Split work by dependencies and hot files
 
@@ -254,14 +249,12 @@ cleanup runs, even though the merge itself is real and recent:
 git cat-file -e <headRefOid>   # MISSING is possible for a genuinely merged, deleted branch
 ```
 
-Do not substitute the squash/rebase merge commit as a content proxy by diffing it directly against
-the worktree's `HEAD` (`git diff <mergeCommit> <HEAD>`). That diff also carries every unrelated
-change `main` picked up between the PR's merge-base and the merge commit, so it reports differences
-for files the candidate branch never touched and gives no reliable verdict either way. When the
-recorded merge head cannot be fetched or resolved locally, treat the mismatch as unverifiable
-content equivalence, not as proof of divergence: preserve the worktree and report the exact
-mismatch (candidate path, branch, PR number, the missing `headRefOid`) instead of deleting it or
-inventing an alternate equivalence check.
+Do not diff the worktree `HEAD` against the squash/rebase merge commit
+(`git diff <mergeCommit> <HEAD>`): it also includes unrelated changes on `main` since the
+merge-base and gives no reliable verdict. If the recorded merge head cannot be fetched or resolved
+locally, treat the mismatch as unverifiable, not as proof of divergence: preserve the worktree and
+report the exact mismatch (path, branch, PR number, missing `headRefOid`) instead of deleting it or
+inventing another equivalence check.
 
 ### 6. Apply the least-destructive cleanup action
 
@@ -276,14 +269,18 @@ inventing an alternate equivalence check.
   force removal is required.
 - After successful removals: `git worktree prune`.
 
-Never let a failed `gh` query default to deletion. Capture it explicitly and stop cleanup on error.
-Never remove the current working directory; `cd` to the main repository first and use `git -C` for
-checks. `git worktree remove` can delete the directory while the calling shell still points into it.
-The shell then fails every command with "Working directory does not exist" until you move the
-session to an existing directory. An agent host keeps its own working directory separate from the
-shell, so moving the session invalidates no committed work. Staged additions survive
-`git checkout -- .`; this is one reason discard must be treated as an explicit destructive
-operation rather than a casual cleanup step.
+A failed or interrupted `git worktree remove` can delete the registration and `.git` file before
+the directory is gone; `git worktree list` then omits the path. Compare remaining paths with the
+audited `HEAD` tree (`git ls-tree -r --name-only <head>`) and approved regenerable ignored paths.
+Preserve other paths. If all match, remove the leftover directory and run `git worktree prune`.
+
+Never let a failed `gh` query default to deletion. Capture it and stop cleanup on error. Never
+remove the current working directory; move to the main repository first and use `git -C`.
+`git worktree remove` can delete the directory while the calling shell still points into it, and
+then every command fails with "Working directory does not exist" until the session moves to an
+existing directory. An agent host keeps its own working directory, so moving the session does not
+invalidate committed work. Staged additions survive `git checkout -- .`; discard remains an
+explicit destructive operation.
 
 If policy blocks `reset --hard`, `clean -fd`, `worktree remove --force`, `rm -rf`, or `branch -D`,
 do not work around the guard. Present exact, fully resolved commands and evidence to the user.
@@ -359,9 +356,10 @@ request. Do an audit first. Remove nothing until a dry-run list exists.
 
    Check that each directory still exists when the loop reaches it, because another tool can remove
    it during the run. Also re-read HEAD and skip a candidate when it differs from the audited
-   value; a new commit means new work entered the tree after approval. Do not run
-   `pkill -f <script>` from a shell whose own command line contains the pattern. The command kills
-   its own shell.
+   value; a new commit means new work entered the tree after approval. Keep candidates bound to
+   the dry-run paths; a new registration belongs to another session. Do not run
+   `pkill -f <script>` from a shell whose own command line contains the pattern. The command
+   kills its own shell.
 6. Retire old release trees and evidence by version or date against a cutoff. Keep the current
    release and the previous release, and keep anything unclear near the cutoff. List the candidates
    with their sizes and get approval before you delete. Delete in a background script that logs each
@@ -423,7 +421,8 @@ create a new owned worktree and redo the work there. To recover the vanished wor
 | Treating a staged-only revert as new work | Compared the staged tree only with `HEAD` and trunk | The index exactly matched an older commit; the diff was a stale reverted snapshot, not an edit to commit or archive | Compare index blobs or the whole index with older commits before archiving or committing |
 | Removing an approved worktree after its HEAD advanced | Reused the audit HEAD during a delayed removal batch | A new commit arrived before the loop reached the path | Re-read HEAD immediately before removal and skip the path when it changed |
 | Treating a plain-clean worktree as having nothing to lose | Removed an approved path after plain `status --porcelain` returned no output | Ignored files are omitted from plain status, and `git worktree remove` without `--force` deleted them | Run `git status --porcelain --ignored` and classify ignored paths before removal |
-| Removing a scratch tree that contained nested repositories | Deleted the nested repositories with the scratch tree after classifying only the top-level worktrees | Worktree `.git` files pointed into the deleted repositories; branch refs and objects were lost, and retained worktrees outside the tree could no longer run Git commands | Resolve `--git-common-dir` for every worktree, fetch required commits into a persistent repository before deletion, and keep common Git directories used by retained dirty worktrees |
+| Treating absent registration as proof of removal | Path vanished from `git worktree list` after a failed or interrupted removal | Removal can delete the registration and `.git` file, then fail with `Directory not empty` while the directory remains | Verify remaining paths against the audited `HEAD` tree and approved ignored paths; remove the directory and prune |
+| Removing a scratch tree with nested repositories | Deleted nested repositories after classifying only top-level worktrees | Branch refs and objects were lost, and retained worktrees could no longer run Git commands | Resolve `--git-common-dir`; fetch needed commits to a persistent repository and keep common directories used by retained dirty worktrees |
 
 ## Results & Parameters
 
@@ -453,6 +452,7 @@ Safety invariants:
 - Source observations through 2026-08-06; bulk in-progress state archival observation added
   2026-12-17; bulk snapshot classification and staged-index comparison added 2026-12-23; nested
   common-directory preservation added 2026-12-23; ignored-file removal probe added 2026-12-23;
-  merged-tip patch-equivalence cleanup added 2026-12-26; overall status remains `unverified`.
+  merged-tip patch-equivalence cleanup and partial-removal recovery added 2026-12-26; overall
+  status remains `unverified`.
 - Compacted for issue #3335 without upgrading evidence. Detailed cases and proposed helper
   contracts are indexed in the notes companion.

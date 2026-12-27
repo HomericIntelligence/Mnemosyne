@@ -23,6 +23,7 @@ The byte-exact prior main is archived once in the history companion and is not d
 | Nested repositories in a bulk cleanup deletion set | Observed local cleanup, 2026-12-23 | verified-local | Resolve common Git directories before deletion; fetch needed commits to a persistent repository; keep internal common directories for retained dirty worktrees |
 | Ignored-file removal behavior of `git worktree remove` | Probe, 2026-12-23 | verified-local | Plain status omitted ignored files, and removal without `--force` deleted them; classify ignored paths before cleanup |
 | Merged PR with patch-equivalent follow-up tip | Observed local cleanup, 2026-12-26 | verified-local | Match each local-only commit to an upstream commit by stable patch-id; archive the tip before removal |
+| Partial worktree removal left an unregistered directory | Observed local cleanup, 2026-12-26 | verified-local | Verify remaining paths against the audited `HEAD` tree and approved ignored paths; remove the directory and prune |
 
 ## Detailed Evidence
 
@@ -114,6 +115,16 @@ worktree and local branch, and pruned the worktree registry. Another set of merg
 whose tips were in the merged PR commit list waited for owner selection before removal; unmerged,
 closed-unmerged, no-PR, dirty, active, and recent worktrees stayed. No identifying repository, path,
 or PR number is retained.
+
+A bulk cleanup had two partial worktree removals. In one, the process stopped after Git removed the
+registration and `.git` file but before it deleted the directory. In the other, `git worktree
+remove` exited with `Directory not empty` after it removed the registration. In both cases the
+directory remained with tracked files and ignored cache paths, and `git worktree list` omitted the
+path. Comparing remaining files with `git ls-tree -r --name-only` for the audited `HEAD` commit plus
+approved regenerable paths found no extra files. Direct removal of the verified directory and
+`git worktree prune` completed cleanup. Other worktrees appeared during the same cleanup from
+active sessions; they were outside the audited candidate list and were not removed. No identifying
+repository or path is retained.
 
 ## Provenance
 
