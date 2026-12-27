@@ -33,6 +33,8 @@ Use this skill when one of these conditions applies:
 - Higher-priority jobs preempt those control-plane jobs, and they return to `PENDING` under the same job IDs.
 - You are about to change the cluster profile to a partition or QOS that the scheduler rejects.
 
+Do not use this branch when the gateway and operator-host jobs run and only worker replicas or floor holders are preempted. Use [Serving-pool replica outage diagnosis](serving-pool-replica-outage-diagnosis.md) for that pool-local branch. A stale public status record with a stalled supervisor is a symptom of control-plane preemption, not proof of a per-model pool fault.
+
 ## Verified Workflow
 
 ### Quick Reference
@@ -177,3 +179,4 @@ Rules:
 - [Slurm account and partition discovery](slurm-account-partition-discovery.md) — commands that answer account and partition questions
 - [Slurm multi-account capacity evaluation](slurm-multi-account-capacity-evaluation.md) — one account and one QOS per job
 - [Slurm requeue loop escape](slurm-requeue-loop-escape.md) — detect repeated preemption and requeue and escalate when no admissible protected placement exists
+- [Serving-pool replica outage diagnosis](serving-pool-replica-outage-diagnosis.md) — pool-local replica or floor-holder preemption while the control plane serves

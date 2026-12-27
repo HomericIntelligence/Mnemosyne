@@ -38,6 +38,10 @@
   recovery.
 - Verification limit: the cluster-admin grant and the protected-placement launch were not
   available in the source session.
+- Boundary: when the gateway and operator jobs serve and only worker replicas or floor holders
+  are preempted, the serving-pool outage branch applies and this protected-placement branch does
+  not. A stale public status record with a stalled supervisor is a symptom of control-plane
+  preemption, not a per-model pool fault.
 
 ## Privacy
 
