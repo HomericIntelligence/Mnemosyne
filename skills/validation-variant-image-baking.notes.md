@@ -51,6 +51,16 @@ a separate verifier rehashed the image file, checked the digest in the name,
 extracted only the baked paths, and compared every destination size and hash
 plus the markers. All four images passed.
 
+## Storage boundary
+
+An initial pass staged images and records under a privileged shared
+administrative root. When the boundary was made explicit, the staged files,
+sidecars, build logs, scripts, and validation evidence were relocated to
+node-local staging storage on the executing node, and the final results moved
+to the user workspace and the forge. No build intermediary or result record
+remained under the shared administrative root, and no repository checkout was
+treated as a result store.
+
 ## Selection and claim boundaries
 
 - The default recipe views resolved to their original production image

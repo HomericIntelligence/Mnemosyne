@@ -1,10 +1,10 @@
 ---
 name: validation-variant-image-baking
-description: "Build a separate validation-only image variant when a reviewed serving-image route or a read-only production image store blocks a production build. Use when: (1) a proof overlay must be baked onto existing production image bytes, (2) the overlay targets a missing derived base image, (3) normal production image pins must stay intact for rollback, (4) baked helper and tool files need hash read-back, or (5) deployment or timing claims are blocked by credentials or missing runtime wiring."
+description: "Build a separate validation-only image variant when a reviewed serving-image route or a read-only production image store blocks a production build. Use when: (1) a proof overlay must be baked onto existing production image bytes, (2) the overlay targets a missing derived base image, (3) normal production image pins must stay intact for rollback, (4) baked helper and tool files need hash read-back, (5) deployment or timing claims are blocked by credentials or missing runtime wiring, or (6) build intermediates and final reports must stay inside a permitted storage boundary."
 license: BSD-3-Clause
 category: architecture
-date: 2026-12-26
-version: "1.0.0"
+date: 2026-12-27
+version: "1.1.0"
 user-invocable: false
 verification: verified-local
 tags: [serving-image, validation-variant, provenance, rollback, read-only-store, base-image-reconstruction, baked-artifacts, hash-verification, fast-start, deployment-blocker]
@@ -16,9 +16,9 @@ tags: [serving-image, validation-variant, provenance, rollback, read-only-store,
 
 | Field | Value |
 | ------- | ----- |
-| **Date** | 2026-12-26 |
+| **Date** | 2026-12-27 |
 | **Objective** | Produce a separate validation-only serving image variant without replacing production image bytes or bypassing the reviewed production build path. |
-| **Outcome** | Operational. Variant images were baked from exact production image bytes or a reconstructed proof base, verified by per-file read-back, kept outside the read-only production store, and recorded with the exact owner blockers. No production or deployment claim was made. |
+| **Outcome** | Operational. Variant images were baked from exact production image bytes or a reconstructed proof base, verified by per-file read-back, kept outside the read-only production store, and recorded with the exact owner blockers. Build and verification intermediates stay node-local; final reports stay in the user workspace or the forge. No production or deployment claim was made. |
 
 A validation variant is not a reviewed production serving image. Keep the two
 artifacts separate: preserve normal production pins for rollback, bake only
@@ -33,6 +33,7 @@ reviewed route and deployment lane still need.
 - A proof overlay refers to a missing staged base image and must be reconstructed from a pre-patch base plus a recorded patch stack.
 - Baked files, markers, or tool paths need content verification after image export.
 - A deployment test, capture, restore, or speedup claim cannot run because lane authority or runtime wiring is incomplete.
+- Build intermediates and final reports must stay within a permitted storage boundary and must not be invented in a privileged shared root or a repository checkout.
 
 ## Verified Workflow
 
@@ -42,15 +43,15 @@ reviewed route and deployment lane still need.
 | -------- | ---- |
 | What is the artifact class? | Validation-only variant, not a reviewed production serving image. |
 | Which base bytes? | Exact current production image when every existing overlay target matches its pristine manifest; else reconstruct pre-patch base plus exact patch stack and verify all pristine hashes. |
-| Where does it live? | Outside the production store until the store owner publishes it. |
+| Where does it live? | Build intermediates on node-local staging storage; final report and results in the user workspace or the forge; never in a privileged shared administrative root or a repository checkout. |
 | What is baked? | Only proven overlay files and reviewed helper/tool/library/cache files, with a sidecar record of destinations, sizes, hashes, and modes. |
 | How is it checked? | Verify inside the build job, then read back files and markers from the exported image. |
 | How is it rolled back? | Keep the default recipe and image pin unchanged; remove the staging variant selection. |
 | What may be claimed? | Only observed checks. No deployment or speedup claim when owner permission or matched timings are absent. |
 
 ```text
-classify -> bind lineage -> bake outside production store -> verify inside and after export
--> keep default production pin unchanged -> record owner blockers -> limit claim
+classify -> bind lineage -> bake in node-local staging -> verify inside and after export
+-> keep default production pin unchanged -> record owner blockers -> record report in user workspace or forge -> limit claim
 ```
 
 ### Suggested Approach
@@ -74,8 +75,7 @@ classify -> bind lineage -> bake outside production store -> verify inside and a
    - Do not assume a pre-patch base equals the proof base. One mismatch means
      the patch stack or base is wrong.
 3. **Bake proven files and tools into a separate image.**
-   - Use an isolated build job and node-local workspace. Copy the base image
-     with the container export tool.
+   - Use an isolated build job and node-local workspace. Keep images, sidecars, logs, scripts, staging records, and validation evidence in node-local staging storage on the executing node. Do not place them under a privileged shared administrative root or in an ignored or untracked repository checkout. Copy the base image with the container export tool.
    - Install each proof overlay destination and each proven helper: native
      helper and receipt, checkpoint/restore binary, GPU checkpoint helper,
      interposer frontend/core/coordinator, restore plugin, shared libraries,
@@ -108,6 +108,9 @@ classify -> bind lineage -> bake outside production store -> verify inside and a
      engine that the baked image supports.
    - Give the store owner the exact load command and digest. Rollback is the
      unchanged default recipe or removal of the variant selection.
+   - Keep the final report and results in the user workspace and, where
+     useful, the forge. Ensure the final record has no stale shared-root
+     references after intermediates are relocated or moved.
 6. **Bound the validation claim.**
    - If production store publication, lane credentials, or capture/restore
      wiring is unavailable, record exact commands and errors and continue the
@@ -129,6 +132,9 @@ classify -> bind lineage -> bake outside production store -> verify inside and a
   validation-only.
 - If a named variant cannot remove an inherited rejected environment key,
   record the merge limitation and the required base recipe change.
+- If a storage policy forbids shared-root staging, stop and record the
+  permitted intermediate and final-report locations; do not widen permissions
+  or write intermediates into a privileged root.
 
 ## Failed Attempts
 
@@ -139,6 +145,7 @@ classify -> bind lineage -> bake outside production store -> verify inside and a
 | Assume a named variant clears inherited environment keys | Planned to remove a rejected environment key with an empty variant map | Map-valued variant overrides merge with base values and cannot delete the key | Record the base-recipe blocker or move the inherited setting out of the base map |
 | Treat proof-time host binds as production inputs | Planned to keep operator-staged helper, tool, and library paths in the runtime recipe | Production would still depend on non-durable operator paths and fail the artifact contract | Bake the proven files into the variant image and declare in-image paths |
 | Edit the live lane config directly to run a test | The lane administrator credential was pending and the config tree was writable by group | Direct edits bypass the typed authority and race the running service | Record the exact credential and claim errors; keep the lane unchanged |
+| Stage images and results under a privileged shared administrative root | Staging bytes and result records were placed where intermediates were not allowed | The intermediates crossed the storage boundary and stale references outlived the move | Node-local storage holds intermediates; user workspace and the forge hold final reports; update records to match |
 | Claim a deployment or speedup after build verification | Build and per-file read-back passed, but lane access and matched timing were missing | Image verification does not prove deployment, restore, or timing | Limit the claim to observed checks; gate speedup on matched warm-restore and cold-to-serving evidence |
 
 ## Results & Parameters
@@ -170,23 +177,28 @@ selection:
 claim_gate:
   deployment: requires_live_lane_authority
   timing: warm_restore_to_serving_strictly_faster_than_cold_to_serving
+storage_place:
+  intermediates: node_local_ephemeral_staging
+  final_reports: user_workspace_or_forge
 blocked_action:
   record: [exact_command, exact_error, owner_action]
   no_direct_live_config_edit: true
+  no_privileged_shared_root: true
 ```
 
 ### Expected Output
 
-- Separate variant image files outside the production store, with base digest, proof artifact digest, source revision, per-file destination/size/hash/mode, and output digest recorded.
+- Separate variant image files on node-local staging storage, with base digest, proof artifact digest, source revision, per-file destination/size/hash/mode, and output digest recorded.
 - Every baked destination and marker verified from the exported image.
 - Unchanged production image pins and a one-step rollback to the default recipe.
-- A concise staging record with exact owner publish, credential, artifact, and reviewed-route blockers.
+- A concise final report in the user workspace or the forge with exact owner publish, credential, artifact, and reviewed-route blockers.
+- No build intermediary or result record under the privileged shared administrative root or the repository checkout.
 
 ## Verified On
 
 | Project | Context | Details |
 | -------- | ------- | ------- |
-| Internal serving fleet | Four validation-only variants built from pinned serving bases, including one reconstructed from a pre-patch base plus a 32-patch stack matching all 23 proof pristine hashes | Build jobs completed; all 35 or 36 baked files per image passed read-back; default production pins stayed unchanged. Deployment stayed blocked by a pending lane credential and read-only image store. See [notes](validation-variant-image-baking.notes.md). |
+| Internal serving fleet | Four validation-only variants built from pinned serving bases, including one reconstructed from a pre-patch base plus a 32-patch stack matching all 23 proof pristine hashes | Build jobs completed; all 35 or 36 baked files per image passed read-back; default production pins stayed unchanged. Deployment stayed blocked by a pending lane credential and read-only image store. A storage correction kept intermediates node-local and reports in the user workspace and the forge. See [notes](validation-variant-image-baking.notes.md). |
 
 ## References
 
