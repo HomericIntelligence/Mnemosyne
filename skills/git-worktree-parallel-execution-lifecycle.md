@@ -1,16 +1,16 @@
 ---
 name: git-worktree-parallel-execution-lifecycle
-description: "Use when parallel agents need isolated Git state; one issue is split across disjoint owners; worktree creation races across processes; branch ownership, stale, locked, dirty, ignored-only, mid-merge or mid-rebase, submodule, staged-snapshot, detached, nested-repository, or foreign-repository worktrees must be classified; hundreds of stale worktrees need a bulk audit and removal; or cleanup is constrained by preservation and destructive-action policy; or a worktree-creation helper fails on an unsupported Git version."
+description: "Use when parallel agents need isolated Git state; one issue is split across disjoint owners; worktree creation races across processes; branch ownership, stale, locked, dirty, ignored-only, merged-tip mismatch, mid-merge or mid-rebase, submodule, staged-snapshot, detached, nested-repository, or foreign-repository worktrees must be classified; hundreds of stale worktrees need a bulk audit and removal; or cleanup is constrained by preservation and destructive-action policy; or a worktree-creation helper fails on an unsupported Git version."
 category: tooling
 date: 2026-08-06
-version: "2.9.0"
+version: "2.10.0"
 license: BSD-3-Clause
 verification: unverified
 user-invocable: false
 tags: [worktree, git, parallel-agents, wave-execution, cleanup, branch-collision, contamination,
   locked-worktree, staged-files, ignored-files, rebase-merge, myrmidon, safety-net, lifecycle,
   submodule,
-  squash-merge, hand-to-user, first-writer-wins, branch-ownership, superseded, porcelain,
+  squash-merge, patch-id, hand-to-user, first-writer-wins, branch-ownership, superseded, porcelain,
   nul-delimited, path-safety, bulk-cleanup, dry-run, archive, creation-helper-fallback,
   mid-merge, mid-rebase, gitdir-state, nested-worktrees]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/git-worktree-parallel-execution-lifecycle.history"
@@ -47,6 +47,7 @@ The complete superseded source is in
 - A detached worktree or a local-only branch has no matching PR by branch name.
 - A worktree has staged-only changes that may restore an older commit rather than introduce new work.
 - A worktree has ignored files that may hold unique local artifacts, or removal would delete them.
+- A merged-PR worktree tip differs from the recorded PR head or stays ahead of the default branch.
 - Cleanup would require discarding uncommitted work, force-removing a worktree, or deleting a
   branch.
 - A write or directory create fails with "No space left on device" while `df` reports ample free
@@ -210,6 +211,18 @@ Use `merged_at` to separate a merged-PR snapshot from a closed-unmerged PR: the 
 `state=closed` for both. An empty result or 404 does not prove unique work; inspect the content and
 keep the worktree. A commit that belongs to a merged PR is evidence of a stale snapshot, not proof
 that removal is safe.
+
+A local tip can differ from a merged PR head and hold only landed work when a follow-up PR merged
+the extra commits under different SHAs. Compare each commit ahead of the default branch by stable
+patch identifier with upstream commits on the same paths:
+
+```bash
+for c in $(git rev-list origin/main..HEAD); do git show "$c" | git patch-id --stable; done
+```
+
+If every local commit matches an upstream commit, record the matches, archive the tip
+(`git update-ref refs/archive/<name> HEAD`), and remove the clean worktree. If one has no match,
+preserve the worktree; ahead count or `git cherry` `+` alone does not prove unique work.
 
 For staged-only changes, compare the index with history before treating the diff as new work. An
 index that matches an older commit, or blobs that occur in older commits, is a reverted snapshot:
@@ -406,6 +419,7 @@ create a new owned worktree and redo the work there. To recover the vanished wor
 | Removing mid-merge or mid-rebase worktrees with only a diff archive | Saved the worktree diff and untracked files, then force-removed dirty worktrees that had an operation in progress | Staged conflict resolutions, sequencer todo, original head, and marker files exist only in the per-worktree Git directory | Archive the Git-directory state and staged, unstaged, and untracked content before removal; keep another actor's operation for handoff |
 | Removing nested worktrees in inventory order | Iterated over registered paths in listing order | A parent path removal came before registered child worktrees under it | Sort removal candidates deepest path first and remove child worktrees before a discarded parent |
 | Treating an absent branch-name PR lookup as unique work | Classified detached and renamed-branch worktrees only by `gh pr list --head <branch>` | The branch lookup missed merged-PR commits and mislabeled many stale snapshots as local-only | Query `commits/<sha>/pulls`; use `merged_at`, not `state`, to distinguish merged from closed-unmerged snapshots; keep 404/empty results for content review |
+| Treating a merged-PR tip mismatch as unverifiable | Kept a clean merged worktree because its tip was ahead of the PR head | A follow-up PR landed the extra commits under different SHAs; all local commits matched upstream patch-ids | Match each local-only commit by patch-id; when all match, archive the tip and remove the clean worktree |
 | Treating a staged-only revert as new work | Compared the staged tree only with `HEAD` and trunk | The index exactly matched an older commit; the diff was a stale reverted snapshot, not an edit to commit or archive | Compare index blobs or the whole index with older commits before archiving or committing |
 | Removing an approved worktree after its HEAD advanced | Reused the audit HEAD during a delayed removal batch | A new commit arrived before the loop reached the path | Re-read HEAD immediately before removal and skip the path when it changed |
 | Treating a plain-clean worktree as having nothing to lose | Removed an approved path after plain `status --porcelain` returned no output | Ignored files are omitted from plain status, and `git worktree remove` without `--force` deleted them | Run `git status --porcelain --ignored` and classify ignored paths before removal |
@@ -439,6 +453,6 @@ Safety invariants:
 - Source observations through 2026-08-06; bulk in-progress state archival observation added
   2026-12-17; bulk snapshot classification and staged-index comparison added 2026-12-23; nested
   common-directory preservation added 2026-12-23; ignored-file removal probe added 2026-12-23;
-  overall status remains `unverified`.
+  merged-tip patch-equivalence cleanup added 2026-12-26; overall status remains `unverified`.
 - Compacted for issue #3335 without upgrading evidence. Detailed cases and proposed helper
   contracts are indexed in the notes companion.

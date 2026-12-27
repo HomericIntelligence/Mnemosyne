@@ -22,6 +22,7 @@ The byte-exact prior main is archived once in the history companion and is not d
 | Bulk snapshot classification and staged index reverts | Observed local cleanup, 2026-12-23 | verified-local | Commit-associated PR lookup, older-commit staged snapshot matching, and live HEAD recheck before removal |
 | Nested repositories in a bulk cleanup deletion set | Observed local cleanup, 2026-12-23 | verified-local | Resolve common Git directories before deletion; fetch needed commits to a persistent repository; keep internal common directories for retained dirty worktrees |
 | Ignored-file removal behavior of `git worktree remove` | Probe, 2026-12-23 | verified-local | Plain status omitted ignored files, and removal without `--force` deleted them; classify ignored paths before cleanup |
+| Merged PR with patch-equivalent follow-up tip | Observed local cleanup, 2026-12-26 | verified-local | Match each local-only commit to an upstream commit by stable patch-id; archive the tip before removal |
 
 ## Detailed Evidence
 
@@ -104,6 +105,15 @@ A throwaway repository probe recorded no output from `git status --porcelain` wh
 `git status --porcelain --ignored` reported one ignored file. `git worktree remove` without
 `--force` removed the worktree and deleted that file. The cleanup guidance now requires ignored-path
 classification before removal. No identifying repository or path is retained.
+
+The merged-tip cleanup case came from clean worktrees whose local tip differed from the recorded
+merged PR head. One branch held the merged PR head plus a later review commit. Both patch
+identifiers matched commits already on the default branch from two merged PRs with different SHAs.
+The cleanup recorded the matches, archived each worktree tip under a hidden ref, removed the clean
+worktree and local branch, and pruned the worktree registry. Another set of merged-PR worktrees
+whose tips were in the merged PR commit list waited for owner selection before removal; unmerged,
+closed-unmerged, no-PR, dirty, active, and recent worktrees stayed. No identifying repository, path,
+or PR number is retained.
 
 ## Provenance
 
