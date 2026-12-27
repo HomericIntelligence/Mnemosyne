@@ -156,3 +156,37 @@ Measured outcome:
   realignment` is the sole entry covering the PR-to-milestone assignment
   intent; `release-outcome-verified-before-lane-close` covers lane closure
   and release verification, a different intent.
+
+## Milestone-bounded epic roster pass (2026-12-27)
+
+Environment: one release-tracker epic with 74 checklist roster entries in a
+large inference-platform repository. The epic was assigned to a follow-up
+milestone after the prior release cut. Owner direction: move every issue that
+is not part of the target milestone off the epic.
+
+Measured outcome:
+
+- The sub-issues API returned zero nodes; the body markdown checklist was the
+  only membership record.
+- Milestone assignment was the inclusion rule: 13 checklist entries matched
+  the target milestone and stayed; 61 entries in earlier and later milestones
+  were removed. One additional target-milestone issue remained in the deferral
+  section, for 14 issue references total.
+- The body also held non-roster `#N` references in a release-train header, a
+  completed-work status paragraph, and a deferral note. Those references were
+  removed from the body to satisfy the "off the epic" direction; the complete
+  removed set, grouped by destination milestone, was posted as a comment.
+- Two issues changed state during the operation. A second live-state read
+  after the body write found one stale checkbox and corrected it. Final
+  verification: all 14 body references resolved to the target milestone and
+  all 13 checkboxes matched live state.
+
+### Provenance
+
+- Delivery base: `ccb2bfc6ded893eff19775e4ff24952bdac9cded` (main, refresh
+  verified at write time).
+- Duplicate and open-PR checks at write time: `github-release-board-realignment`
+  remained the sole entry for milestone/PR board alignment and tracker-epic
+  records; `planning-epic-verify-live-child-state` covers live child-state
+  verification during planning but not epic-roster pruning; no open pull
+  request touched the selected artifact.
