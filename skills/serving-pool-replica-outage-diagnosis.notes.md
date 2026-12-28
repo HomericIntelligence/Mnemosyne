@@ -359,3 +359,33 @@ relaunched and a real completion proved the fix.
   internal paths or issue numbers are recorded. No secret, credential,
   regulated record, or erasure-requested material appears in the selected
   content inspected at the delivery base.
+
+## Pending replacement with idle nodes (1.11.0)
+
+- Disposition `amend`, version 1.10.0 to 1.11.0, through the one existing open
+  pull request that changed this canonical entry. Amendment base:
+  `927101f085ed98eead8bca35b48c7acc8eac3db9` of the knowledge repository.
+- New decision value: one idle-node snapshot does not prove that a pending
+  low-priority replacement can start. Repeat the snapshot, inspect current
+  occupants, and compare partition priority, node sets, and preemption policy
+  before diagnosing a gateway or engine defect. Higher-tier jobs on previously
+  idle nodes support a capacity diagnosis but do not identify a unique
+  preemptor. A completion from a sibling pool proves its own request path, not
+  capacity for the waiting replacement. Do not submit duplicate replacement
+  work.
+- Supporting evidence (generalized): a pool had no ready workers and its
+  replacement stayed pending in a low-priority partition. An initial scheduler
+  snapshot showed idle nodes. A later snapshot showed higher-tier jobs
+  allocated on those nodes. The partition configuration showed different
+  priority tiers and a preemptible lower tier. An independent pool returned a
+  real completion during the same period, which excluded a general gateway
+  outage but did not supply capacity to the waiting replacement.
+- Duplicate search: merged entries covered partition-priority accounting,
+  preemption attribution, and pending-job classification, but not this dynamic
+  idle-to-higher-tier-allocation branch. Other open candidates covered
+  control-plane placement and benchmark reporting. Only the selected pull
+  request changed this canonical entry.
+- Privacy review: project names, model names, node names, job identifiers,
+  internal paths, exact priority values, and issue numbers are omitted. No
+  secret, credential, regulated record, or erasure-requested material appears
+  in the selected content inspected at the amendment base.
