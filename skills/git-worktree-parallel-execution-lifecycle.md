@@ -3,7 +3,7 @@ name: git-worktree-parallel-execution-lifecycle
 description: "Use when parallel agents need isolated Git state; one issue is split across disjoint owners; worktree creation races across processes; branch ownership, stale, locked, dirty, ignored-only, merged-tip mismatch, mid-merge or mid-rebase, submodule, staged-snapshot, detached, nested-repository, or foreign-repository worktrees must be classified; hundreds of stale worktrees need a bulk audit and removal; or cleanup is constrained by preservation and destructive-action policy; or a worktree-creation helper fails on an unsupported Git version."
 category: tooling
 date: 2026-08-06
-version: "2.10.0"
+version: "2.11.0"
 license: BSD-3-Clause
 verification: unverified
 user-invocable: false
@@ -239,19 +239,14 @@ fresh owned worktree.
 Plain `status --porcelain` omits ignored files, but `git worktree remove <path>` without `--force`
 deletes them. Run `git status --porcelain --ignored` before removal. If it reports ignored paths,
 decide whether each path is regenerable or unique. Preserve the worktree when any ignored path can
-hold unique artifacts.
+hold unique artifacts. A removal can also refuse transiently ("contains modified or untracked
+files") when status shows only ignored paths; verify tracked cleanliness (`status --porcelain -uno`)
+and retry once before preserving.
 
-When a host auto-deletes the source branch on merge (`delete_branch_on_merge`), the PR's own
-recorded merge head (`headRefOid`) can already be unreachable in the local object store by the time
-cleanup runs, even though the merge itself is real and recent:
-
-```bash
-git cat-file -e <headRefOid>   # MISSING is possible for a genuinely merged, deleted branch
-```
-
-Do not diff the worktree `HEAD` against the squash/rebase merge commit
-(`git diff <mergeCommit> <HEAD>`): it also includes unrelated changes on `main` since the
-merge-base and gives no reliable verdict. If the recorded merge head cannot be fetched or resolved
+When a host auto-deletes the source branch on merge, the PR's recorded merge head
+(`headRefOid`) can be unreachable locally by cleanup time, even though the merge
+is real and recent. Do not diff the worktree `HEAD` against the squash/rebase merge commit: it also
+includes unrelated changes on `main` since the merge-base and gives no reliable verdict. If the recorded merge head cannot be fetched or resolved
 locally, treat the mismatch as unverifiable, not as proof of divergence: preserve the worktree and
 report the exact mismatch (path, branch, PR number, missing `headRefOid`) instead of deleting it or
 inventing another equivalence check.
@@ -309,10 +304,11 @@ request. Do an audit first. Remove nothing until a dry-run list exists.
    headRefName,state,number` call. Then, for each worktree, record the branch, the dirty-file
    count, the ignored-path classes, and the PR states. Put each worktree in one class: open PR
    (keep), merged, closed, no PR, or detached HEAD. Also record `MERGE_HEAD`, `REBASE_HEAD`,
-   `rebase-merge/`, and `rebase-apply/` in each per-worktree Git directory. Print the dry-run list before any removal. Run long removals
-   in the background. A bulk tidy tool can exceed a foreground time limit on hundreds of worktrees.
-   A stale-worktree mode can need Git 2.36 or newer. Check `git --version` first. If it is older,
-   use your own script. An old Git can also reject `git worktree list --porcelain -z`. Sort removal
+   `rebase-merge/`, and `rebase-apply/` in each per-worktree Git directory. Print the dry-run list
+   before any removal; run long removals in the background. A bulk tidy tool can exceed a foreground
+   time limit on hundreds of worktrees, and its stale-worktree mode can need Git 2.36 or newer; old
+   Git can also reject `git worktree list --porcelain -z`. Check `git --version` first; if older,
+   use your own script. Sort removal
    candidates deepest path first when registered worktrees are nested, so child worktrees are
    removed before a discarded parent.
 2. Removal of a linked worktree keeps its branch ref only when the shared Git directory stays

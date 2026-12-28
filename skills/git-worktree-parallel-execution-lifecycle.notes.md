@@ -22,6 +22,7 @@ The byte-exact prior main is archived once in the history companion and is not d
 | Bulk snapshot classification and staged index reverts | Observed local cleanup, 2026-12-23 | verified-local | Commit-associated PR lookup, older-commit staged snapshot matching, and live HEAD recheck before removal |
 | Nested repositories in a bulk cleanup deletion set | Observed local cleanup, 2026-12-23 | verified-local | Resolve common Git directories before deletion; fetch needed commits to a persistent repository; keep internal common directories for retained dirty worktrees |
 | Ignored-file removal behavior of `git worktree remove` | Probe, 2026-12-23 | verified-local | Plain status omitted ignored files, and removal without `--force` deleted them; classify ignored paths before cleanup |
+| Transient plain-removal refusal with ignored-only status | Probe, 2026-12-28 | verified-local (anomaly; mechanism unconfirmed) | Two verbatim refusals while `status --porcelain --ignored` showed only ignored paths; later verbatim reruns succeeded; verify tracked cleanliness and retry the plain removal once before preserving |
 | Merged PR with patch-equivalent follow-up tip | Observed local cleanup, 2026-12-26 | verified-local | Match each local-only commit to an upstream commit by stable patch-id; archive the tip before removal |
 | Partial worktree removal left an unregistered directory | Observed local cleanup, 2026-12-26 | verified-local | Verify remaining paths against the audited `HEAD` tree and approved ignored paths; remove the directory and prune |
 
@@ -125,6 +126,31 @@ approved regenerable paths found no extra files. Direct removal of the verified 
 `git worktree prune` completed cleanup. Other worktrees appeared during the same cleanup from
 active sessions; they were outside the audited candidate list and were not removed. No identifying
 repository or path is retained.
+
+A shared-storage bulk cleanup confirmed the ignored-file removal behavior on Git 2.56.0 across a
+controlled matrix: flat and nested ignored files, invoked from inside and outside the target, were
+all removed by plain `git worktree remove` together with their ignored contents. The same probe
+sequence nevertheless refused twice with "contains modified or untracked files" while
+`git status --porcelain --ignored` showed only ignored entries; four later verbatim reruns and an
+eight-case matrix all succeeded. The mechanism is unconfirmed; shared-filesystem metadata timing
+during rapid create-then-remove is a candidate. The operational rule: on refusal, verify tracked
+cleanliness separately, retry the plain removal once, and preserve only if the refusal persists.
+
+The same cleanup established four supporting rules. First, worktree registration is repo-scoped,
+not path-scoped: a worktree physically under one repository's tree can belong to another
+repository, and two candidate sets were silently missed when enumeration was driven by path
+patterns instead of each owning repository's `git worktree list`. Second, a nested worktree inside
+a parent's ignored build directory was destroyed by the parent's removal before a guard existed;
+deepest-first ordering plus a registered-path guard under each removal target prevented recurrence.
+Third, detached heads held by no ref were preserved as campaign-scoped archive branches before the
+directories became removable; sole-copy repositories were bundled with explicit worktree HEADs and
+verified. Fourth, stale remote-tracking refs produced false local-only positives; per-commit
+existence queries against the forge resolved part of the candidate set and confirmed the remainder
+as sole copies. A dependency-locked cleanup CLI in the same campaign prompted per candidate over
+stdin with no non-interactive interface, so headless runs aborted at EOF; plan a guarded native
+fallback or attach a terminal, and note that the delegated tool also deletes merged branches,
+which must be scoped out when only directories are approved. No identifying repository, path, or
+PR number is retained.
 
 ## Provenance
 
