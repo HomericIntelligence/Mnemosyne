@@ -1,13 +1,13 @@
 ---
 name: ci-required-checks-gate-superseded-run-false-failure
 license: BSD-3-Clause
-description: "Use when: (1) a PR's `gh pr view --json statusCheckRollup` shows the SAME check name (e.g. `required-checks-gate`) as BOTH FAILURE and SUCCESS and you're about to conclude CI failed, (2) a docs-only / path-filtered PR shows heavy jobs (lint, unit-tests, build, pixi-check, schema-validation, shellcheck, license-scan) as SKIPPED or CANCELLED and you worry they're 'missing', (3) you see CANCELLED jobs paired with SKIPPED ones in the rollup and can't tell if the PR is red, (4) a path-filtering `changes-gate` feeds a `required-checks-gate` aggregator and you need to know the healthy shape, (5) you're tempted to 'fix' a non-existent CI failure on an otherwise-mergeable PR. The trap: the FAILURE/CANCELLED rollup entries belong to an EARLIER workflow run superseded and cancelled by concurrency; a cancelled run's gate reports FAILURE. Authoritative signal = the LATEST run for the head SHA, not the aggregated rollup."
+description: "Use when: (1) a PR's `gh pr view --json statusCheckRollup` shows the SAME check name (e.g. `required-checks-gate`) as BOTH FAILURE and SUCCESS and you're about to conclude CI failed, (2) a docs-only / path-filtered PR shows heavy jobs (lint, unit-tests, build, pixi-check, schema-validation, shellcheck, license-scan) as SKIPPED or CANCELLED and you worry they're 'missing', (3) you see CANCELLED jobs paired with SKIPPED ones in the rollup and can't tell if the PR is red, (4) a path-filtering `changes-gate` feeds a `required-checks-gate` aggregator and you need to know the healthy shape, (5) you're tempted to 'fix' a non-existent CI failure on an otherwise-mergeable PR, or (6) a PR shows `mergeStateStatus: BLOCKED` while `gh pr checks --required` is green and the head SHA shows the same required check as both FAILURE and SUCCESS. The trap: the FAILURE/CANCELLED rollup entries belong to an EARLIER workflow run superseded and cancelled by concurrency; a cancelled run's gate reports FAILURE. Authoritative signal for a mergeable PR = the LATEST run for the head SHA, not the aggregated rollup. But if `mergeStateStatus` is `BLOCKED` while `gh pr checks --required` is green, the stale failed check-run is really blocking the merge: rebase onto the current base for a fresh head SHA instead of ignoring it or bypassing protection."
 category: ci-cd
 date: 2026-07-01
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 verification: verified-ci
-tags: [github-actions, required-checks-gate, changes-gate, path-filter, docs-only, concurrency, cancel-in-progress, superseded-run, status-check-rollup, false-failure, gh-run-list, branch-protection, verified-ci]
+tags: [github-actions, required-checks-gate, changes-gate, path-filter, docs-only, concurrency, cancel-in-progress, superseded-run, status-check-rollup, false-failure, gh-run-list, branch-protection, verified-ci, mergeStateStatus, blocked-merge, rebase-to-refresh]
 ---
 
 # CI `required-checks-gate` Superseded-Run False Failure (docs-only PRs)
@@ -29,6 +29,7 @@ tags: [github-actions, required-checks-gate, changes-gate, path-filter, docs-onl
 - You see **CANCELLED** jobs paired with **SKIPPED** jobs in the rollup and can't tell if the PR is red.
 - The repo uses a path-filtering **`changes-gate`** job feeding a **`required-checks-gate`** aggregator, and you need the healthy shape to compare against.
 - You're tempted to "fix" a CI failure on a PR that is actually green and mergeable.
+- A PR shows `mergeStateStatus: BLOCKED` (the merge is refused by base-branch policy) while `gh pr checks --required` reports every required check as `pass`, and the head SHA's rollup shows that required check as both `FAILURE` and `SUCCESS`. This is not a false failure to ignore: the stale failed check-run is really blocking the merge. See Step 5.
 
 ## The Core Insight: mixed FAILURE/SUCCESS = an old run was superseded
 
@@ -112,6 +113,35 @@ To settle whether the PR is actually clean, query `gh pr view <n> --json mergeSt
 mergedAt`. A `CLEAN`/`mergedAt`-set answer is decisive; the rollup's mixed colors are noise from the
 superseded run.
 
+#### 5. When the superseded run actually BLOCKS the merge (not just misreads the rollup)
+
+Steps 1-4 resolve a *false* failure: the rollup looks red, the newest run is green, and the PR is mergeable. A superseded run can also cause a *real* block. When a cancelled or superseded workflow leaves a **failed** check-run with the **same name** as a passing run on the head SHA, branch protection can keep `mergeStateStatus: BLOCKED` (the merge is refused by base-branch policy) even though `gh pr checks --required` reports that required check as `pass`. The protection evaluation is not satisfied by the passing run alone while a same-named failed run from a cancelled workflow is present on the head SHA.
+
+Do not apply the "ignore the stale rollup; it is mergeable" resolution here. The PR is genuinely unmergeable, and waiting does not clear the stale failure on the old head SHA.
+
+Confirm the signature, then give the PR a fresh head SHA:
+
+```bash
+# 1. BLOCKED while the required checks are green?
+gh pr view <n> --json mergeStateStatus
+gh pr checks <n> --required
+# 2. Does the head SHA carry a failing (cancelled/superseded) run AND a passing run
+#    with the same required-check name?
+gh api "repos/<owner>/<repo>/commits/<head-sha>/check-runs?check_name=<required-check-name>&per_page=100" \
+  --jq '.check_runs[] | "\(.name): \(.status)/\(.conclusion)"'
+# 3. Rebase onto the current base so the new head SHA gets a clean single evaluation.
+git fetch origin
+git rebase "origin/<base>"
+git push --force-with-lease origin <branch>
+# 4. Wait for the new head's required/aggregate gate to finish green, then merge
+#    or let auto-merge fire.
+gh pr view <n> --json mergeStateStatus,autoMergeRequest,state
+```
+
+Do **not** bypass branch protection with an admin override, and do **not** wait indefinitely: the stale failed check-run on the old head SHA does not clear on its own. A new head commit is the clean, non-bypassing resolution.
+
+For `BLOCKED` causes that are *not* stale check-runs, such as unresolved review threads, in-flight CI, a missing approval, or a signed-commit policy, see `automation-ci-driver-blocked-poll-early-exit`.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -120,6 +150,7 @@ superseded run.
 | Assumed a docs-only PR must run lint/unit-tests | Saw those jobs SKIPPED and worried they were "missing" / the gate was misconfigured | `changes-gate` path-filters them out by design; a gate-SKIPPED heavy job satisfies `required-checks-gate` | SKIPPED heavy jobs on a docs-only PR are the correct, green state — not a gap; do not force them to run |
 | Interpreted CANCELLED jobs as real failures | Treated CANCELLED (paired with SKIPPED) rollup entries as evidence CI broke | CANCELLED came from a concurrency-superseded run cancelling in-flight jobs when a newer push started; a cancelled run's gate reports FAILURE | Ignore CANCELLED/FAILURE entries from superseded runs; inspect the NEWEST run's jobs via `gh run view <id> --json jobs` |
 | Judged mergeability by rollup colors | Eyeballed the mixed red/green rollup to decide if the PR was blocked | The rollup mixes stale and current statuses; colors alone can't distinguish superseded from live | Query `gh pr view <n> --json mergeStateStatus,state,mergedAt` for the authoritative mergeability answer |
+| Applied the "trust the newest run; it is mergeable; ignore the stale rollup" resolution to a PR that was actually `BLOCKED` | `gh pr checks --required` was all green, so the PR was assumed mergeable and the mixed rollup was ignored | `mergeStateStatus` was `BLOCKED`: the head SHA also carried a failing check-run from a cancelled or superseded workflow with the same name as the passing one, and branch protection stayed blocked on it | Check `mergeStateStatus`, not only the rollup or `--required`. When it is `BLOCKED` with green required checks and a same-named failing plus passing check-run on the head SHA, rebase onto the current base for a fresh head SHA; do not bypass protection with an admin override and do not wait for the stale failure to clear |
 
 ## Results & Parameters
 
