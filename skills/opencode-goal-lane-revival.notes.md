@@ -89,3 +89,21 @@ A later probe in the same sweep answered `authentication is temporarily unavaila
 location that had just resolved the model. That is a transient provider-auth flap, not a
 model or location verdict. Gate on a cheap probe, wait, and retry; do not change the model
 parameter for it.
+
+## Closure refusal from a stale plan
+
+An operator relay told a parked lane that its objective was already delivered by later
+lanes. The lane audited the live forge and production state, confirmed the delivered
+outcome, and called goal completion. Completion returned:
+
+```text
+cannot complete the overall goal while planned phases still require work or verification
+```
+
+The recorded plan still named its original unfinished phases. Plan edits that used short
+display prefixes returned `unknown task ID` and `unknown phase ID`. Full task and phase
+identifiers from the goal read were accepted. Marking each remaining task and phase
+completed with live-audit evidence, and recording in that evidence that later lanes
+delivered the outcome, removed the blocker. The next completion call succeeded and
+recorded the closure timestamp. Plan reconciliation is not a claim that the original lane
+ran those steps; the evidence names who delivered them.
