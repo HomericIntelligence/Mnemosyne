@@ -381,3 +381,114 @@ recovery path.
   layer row 7. A re-run that makes new per-run branch names and opens a second
   pull request is the failed attempt that lists open pull requests before a
   launch.
+
+## Provider discovery behind literal tilde PATH and native opencode2 (row 4, v1.9.0 evidence)
+
+### Discovery failure forensics (2026-10-08)
+
+Host PATH, dumped byte-exact (`printf '%s' "$PATH" | tr ':' '\n' | cat -A`), held the
+entry twice among its elements:
+
+```text
+28:~/.opencode/bin$
+31:~/.opencode/bin$
+```
+
+The tilde characters are literal in PATH: a startup file quoted them, so login-time
+tilde expansion never ran. Lookup divergence on the same shell:
+
+| Probe | Result |
+| ----- | ------ |
+| `command -v opencode` | printed the expanded binary path |
+| `which opencode` | exit 1 (not found) |
+| `timeout 5 opencode --version` | exit 127, "No such file or directory" |
+| `/absolute/path/to/opencode --version` | `opencode v2.0.24`, exit 0 |
+| `shutil.which("opencode")` inside `uv run`, launcher PATH unmodified | `None` |
+
+Consequence in the runtime: auto-detect found `claude` and `codex`, never considered
+`opencode`/`opencode2`, and raised "Supported agent backends are installed but none are
+authenticated". Explicit `--agent opencode2` failed the same `shutil.which` gate first
+("not installed on PATH"). The in-repo repair expands a leading tilde per PATH entry at
+the approved parent environment boundary and routes provider CLI discovery through the
+same normalized value that provider subprocesses receive (Hephaestus issue #3375,
+PR #3376; in review when this note was written). Host-side equivalent that works on
+unpatched revisions: export an expanded PATH in the launcher.
+
+### Native opencode2 lane (verified against v2.0.24)
+
+With only the expanded PATH (no argv shim anywhere on PATH):
+
+- Preflight resolved `--agent opencode2` through the `opencode --version` probe and accepted
+  `--model <provider>/<model>` (a self-hosted gateway provider and model).
+- `run_opencode2_text` (read-only plan-agent sandbox, cwd `$HOME`, 120 s timeout) returned
+  the fenced short reply on the first try; command shape `opencode run --format json
+  --model <provider>/<model> --agent plan`.
+- The same preflight then passed a worktree-cleanup CLI (`--cleanup-stale-worktrees`) with
+  a user-space git 2.56 early on PATH; system git was 2.34 on that host class (row 7 fix,
+  same package-manager env pattern).
+
+### Hook trust-check classes (wide mode floor family, local commit hooks)
+
+A commit hook's shared fast-test selection (~12 min) failed on files the change never
+touched. The same failure set reproduced on a pristine `git archive` copy of the base
+revision (technique in `address-review-preexisting-unrelated-precommit-failure`):
+
+```text
+38 failed, 3876 passed, 6 skipped, 26 errors
+  41x runtime_attachment_program_untrusted   <- interpreter presents mode 0775
+  22x invalid_worker_journal_lock            <- lock/state files present mode 0664 (umask 0002)
+   1x readiness assertion bound to [::1]     <- host has no IPv6 loopback
+```
+
+Diagnostics: `stat -c '%a' "$(readlink -f "$(command -v python3)")"`, `stat -c '%a'` on the
+lock/state files named by the failures, `ip -6 addr show lo`, `umask`. All three classes
+are host-environment debt; none overlap a scoped product diff. The changed files' focused
+suites, lint, format, and type check were green on the same head.
+
+## Run evidence (overlapping loop run, intake lease contention, row 26)
+
+- One pass stopped in the repository stage before any agent job. Each of its
+  two clone attempts logged:
+  `checkout preparation failed: repository_intake_in_use: another automation
+  run holds the repository-intake lease; wait for the active automation run
+  to finish and retry`, then `clone failed (attempt 1/2); retrying`.
+  The summary recorded
+  `FAIL:clone exhausted after 2 attempts: repository_intake_in_use: ...`,
+  `clone=2`, `agent jobs: 0`, wall 18.6 s.
+- The lease belongs to another loop run on the same intake checkout, not to a
+  repository defect. The message itself names the wait-and-retry action.
+- Source inspection of the installed release (0.12.0): `RepoIntakeManager`
+  uses a non-blocking exclusive `flock` sentinel at
+  `<git-common-dir>/hephaestus-repository-intake.run.lock`. The worker pool
+  acquires one lease per Git common directory and keeps it for the full run;
+  it releases the lease when the coordinator exits. The refusal raises
+  `RepoIntakeInUseError`, which `_git_prepare_intake` returns as a failed job.
+  The repository stage maps that result to its clone-failure budget (2), not
+  to the contention-retry path used for `lock_timeout`.
+- Recovery: find the live loop process for that checkout and wait for it to
+  finish, then rerun. Stop an unwanted duplicate loop process rather than
+  deleting the lock file: the sentinel is an in-use `flock` inode, and
+  unlinking it breaks mutual exclusion. A different clone has a different Git
+  common directory and its own lease; the clone-scoped launch guard in
+  `hephaestus-random-model-draw-launch-safety` applies that boundary.
+
+## Advise binding evidence (dirty shared knowledge checkout, row 27)
+
+- An explicit 8-issue selection was launched on the Hephaestus automation
+  loop with pinned role models, default advise enabled, and a fresh intake
+  clone. Every admitted item finished in about 100 to 120 seconds with
+  `FAIL:athena_advise_failed:mnemosyne_binding`; the warning read
+  `advise failed: mnemosyne_binding: dirty Mnemosyne checkout`; `agent jobs: 0`.
+  Items already at `state:needs-plan` kept it; entries without a state label
+  gained `state:needs-plan`. The implementation-routed item kept a preserved
+  lane worktree.
+- `git status --porcelain` in the shared knowledge checkout listed two
+  modified tracked files (one main skill and its notes companion) from another
+  session's unfinished amend. The checkout was clean earlier the same day.
+  The binding fails closed on a dirty checkout, and an advise failure is
+  item-fatal instead of a skip.
+- Recovery used: keep the foreign edits (no reset, stash, or discard); remove
+  the preserved lane worktree whose branch had zero unpublished commits and
+  zero dirty paths; relaunch with `--no-advise` and the same issue list.
+  A later run the same day with `--no-advise` reached planning and
+  implementation agent jobs. Re-enable advise after the checkout is clean.
