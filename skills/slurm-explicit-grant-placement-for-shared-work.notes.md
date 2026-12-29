@@ -20,6 +20,29 @@
 - Behavior tests cover production with the principal, production with another owner,
   development, main, and an absent non-production record.
 
+## Admissible protected placement amendment (2026-12-27)
+
+- Source: a production control-plane service ran its gateway and operator-host jobs on a
+  preemptible partition.
+- Higher-priority jobs in another partition that shared the node set preempted them. The
+  scheduler returned the jobs to `PENDING` under the same job IDs. The operator host briefly
+  started on a free node, then was preempted again. The gateway remained `PENDING` with a
+  multi-day start estimate.
+- `sbatch --test-only --account <account> --partition <protected-partition> --qos <qos>`
+  failed with `Invalid qos specification`. `scontrol show partition` showed that `AllowQos`
+  did not include the principal's QOS, and `sacctmgr show assoc` showed only the principal's
+  preemptible QOS.
+- No repository or profile change could make the protected partition admissible. The safe
+  action was to keep queued control-plane jobs intact and report the administrator grant or
+  partition-policy decision needed. A brief `RUNNING` window of one control-plane job was not
+  recovery.
+- Verification limit: the cluster-admin grant and the protected-placement launch were not
+  available in the source session.
+- Boundary: when the gateway and operator jobs serve and only worker replicas or floor holders
+  are preempted, the serving-pool outage branch applies and this protected-placement branch does
+  not. A stale public status record with a stalled supervisor is a symptom of control-plane
+  preemption, not a per-model pool fault.
+
 ## Privacy
 
 Account names, cluster names, job identifiers, and paths are withheld. The values are generalized
