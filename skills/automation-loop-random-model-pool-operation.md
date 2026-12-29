@@ -1,10 +1,10 @@
 ---
 name: automation-loop-random-model-pool-operation
 license: BSD-3-Clause
-description: "Operate an issue-automation loop whose planner, reviewer, implementer, and fallback models are drawn at random for each run from a pool of served deployments. Use when: (1) role models come from a provider catalog where a listed deployment can be down or cold, (2) the agent CLI can exit 0 even when the provider request fails, so an exit code cannot prove liveness, (3) a resumed item has an in-flight plan-review session whose bound reviewer model must stay stable, or (4) a run admitted zero items after a BLOCKED disposition swapped the issue's seeding label, or (5) a batch of agent spawns starts failing with a 'not in the current serving set' (or equivalent unserved-model) error while the catalog still lists the model as active, or (6) the catalog reports a status value for each entry, such as active or deprecated, and a spawn fails on an entry the catalog calls active while a sibling entry with a deprecated status works."
+description: "Operate an issue-automation loop whose planner, reviewer, implementer, and fallback models are drawn at random for each run from a pool of served deployments. Use when: (1) role models come from a provider catalog where a listed deployment can be down or cold, (2) the agent CLI can exit 0 even when the provider request fails, so an exit code cannot prove liveness, (3) a resumed item has an in-flight plan-review session whose bound reviewer model must stay stable, or (4) a run admitted zero items after a BLOCKED disposition swapped the issue's seeding label, or (5) a batch of agent spawns starts failing with a 'not in the current serving set' (or equivalent unserved-model) error while the catalog still lists the model as active, or (6) the catalog reports a status value for each entry, such as active or deprecated, and a spawn fails on an entry the catalog calls active while a sibling entry with a deprecated status works, or (7) a shared-gateway load slows a minimal probe beyond a fixed short timeout, so the model must get a load-sized timeout and bounded retries before it is excluded."
 category: tooling
-date: 2026-10-24
-version: "1.2.0"
+date: 2026-12-29
+version: "1.3.0"
 user-invocable: false
 verification: verified-live
 tags:
@@ -20,6 +20,8 @@ tags:
   - seeding-labels
   - hephaestus-automation
   - opencode
+  - probe-timeout
+  - shared-gateway-load
 ---
 
 # Random Model Pools for Automation Loops: Probe, Pin, Restore
@@ -48,10 +50,13 @@ tags:
 
 ```bash
 # Liveness = expected token in the output. Never the exit code.
-probe() { timeout 75 <agent-cli> run --model "<provider>/$1" \
+# Size the timeout to the current load and retry a timeout before exclusion.
+PROBE_TIMEOUT=600   # shared-gateway load; 75 is enough when lightly loaded
+probe() { timeout "$PROBE_TIMEOUT" <agent-cli> run --model "<provider>/$1" \
   "Reply with exactly: OK" 2>&1 | grep -q OK; }
+probe_retry() { local i; for i in 1 2 3; do probe "$1" && return 0; done; return 1; }
 POOL=(); for m in model-a model-b model-c; do
-  probe "$m" && POOL+=("$m") || echo "EXCLUDED: $m"; done
+  probe_retry "$m" && POOL+=("$m") || echo "EXCLUDED: $m"; done
 # Draw every role (planner, implementer, reviewer, fallback) from POOL only.
 # If POOL has fewer entries than roles, allow repeats.
 
@@ -66,6 +71,7 @@ gh issue edit <n> --remove-label state:plan-blocked --add-label state:needs-plan
 ### Suggested Approach
 
 1. Probe each candidate by output content before the draw. A catalog listing is not liveness: one observed deployment answered every request with `No worker available` while the agent CLI still exited 0. Launch a minimal reply probe with a timeout and require the expected token in the output. Apply the same rule to every health check around the loop: judge by output, never by exit status.
+   Size the probe timeout to the current response latency, and retry a timeout a small number of times. Under shared-gateway load, a minimal reply probe took 3–5 minutes; a fixed 75 s timeout expires first and excludes a live model. A timeout is a budget miss, not proof that the model is unserved. Use a longer per-attempt timeout, for example 600 s, with up to three attempts before you exclude the candidate.
 2. Keep a review session's reviewer model stable across runs. The review journal fail-closes on a reviewer tool or model change (`review-session-lost`), so a random re-draw almost always breaks a resumed plan-review item. Either constrain that item's reviewer slot to the model recorded in its review record, or pass `--reset-plan-review-session` to start a fresh cycle. Prefer reset at round 0, or when the bound model has left the allowed pool; prefer pinning when the item has review rounds whose NOGO citations the amend cycle must keep.
 3. Restore seeding labels after a `BLOCKED:review-session-lost`. The fail-closed path replaces the item's `state:needs-plan` label with `state:plan-blocked`, and the loop seeds candidates from the needs-plan label — the next run then admits zero items and exits cleanly with no jobs, a silent no-op that reads as success in the summary. Remove the blocked label and re-add the needs-plan label together with the reset or pin.
 4. Probe the fallback role too. An unprobed fallback fails at the same stage as an unprobed primary, only later in the run, after more agent time is spent.
@@ -82,6 +88,7 @@ gh issue edit <n> --remove-label state:plan-blocked --add-label state:needs-plan
 | Re-spawn after the first good probe | Ran a batch of independent agent spawns on one model that had just probed live; three of four later spawns failed with a not-in-the-serving-set error | The serving set changed inside the batch; the catalog still reported the model as active, and the harness has no automatic fallback, so the failures surfaced only as per-spawn errors | Re-probe on that error class and re-spawn the failed items on a policy-allowed live model; never treat a catalog listing as current serving |
 | Draw from the catalog by status value | Ranked candidates by the catalog status field and dispatched a four-lane batch to entries marked active | All four spawns failed at admission with an unserved-model error and ran zero work, while an entry marked deprecated answered a probe and completed the work | Probe for liveness before the draw; a status value orders future availability, not current serving, and can invert the real order |
 | Relaunch without label restore | Reran the loop after the BLOCKED disposition | The block had swapped `state:needs-plan` for `state:plan-blocked`; seeding selects on the needs-plan label, so the run admitted zero items and exited in seconds with no error | Restore the seeding label as part of the reset, before the next run |
+| Use a fixed short probe timeout under load | Kept a 75 s probe timeout during shared-gateway load | A minimal reply probe took 3–5 minutes under that load, so the timeout expires before a live model can answer | Size the timeout to the current latency and retry a timeout; a timeout is a budget miss, not proof that the model is unserved |
 
 ## Results & Parameters
 
@@ -91,7 +98,9 @@ gh issue edit <n> --remove-label state:plan-blocked --add-label state:needs-plan
 pool_probe:
   prompt: "Reply with exactly: OK"
   success: expected token in combined output
-  timeout_seconds: 75          # 45–90 observed range
+  timeout_seconds: 75          # 45–90 observed range when lightly loaded
+  timeout_seconds_loaded: 600  # 3–5 min observed under shared-gateway load
+  attempts_before_exclude: 3   # retry a timeout before exclusion
   draw: every role from the probed pool; allow repeats when pool < roles
   catalog_status: evidence of future availability only; never a draw filter
   rank_by: probed output, then policy
@@ -116,6 +125,7 @@ labels:
 | Project | Context | Details |
 | --- | --- | --- |
 | Issue-automation loop with a self-hosted model gateway | Seven supervised relaunches of one planning item behind a randomly drawn two-model pool: four mechanical failures (session mismatch, lost seeding label, dead deployment, operator interrupt), then GO after three review rounds | [notes.md](automation-loop-random-model-pool-operation.notes.md) |
+| Issue-automation launch preflight on a shared gateway | Shared-gateway load; minimal reply probe latency 3–5 minutes; preflight uses 600 s per attempt and three attempts | [notes.md](automation-loop-random-model-pool-operation.notes.md) |
 
 ## References
 
