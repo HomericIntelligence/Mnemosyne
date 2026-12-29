@@ -410,8 +410,8 @@ Consequence in the runtime: auto-detect found `claude` and `codex`, never consid
 authenticated". Explicit `--agent opencode2` failed the same `shutil.which` gate first
 ("not installed on PATH"). The in-repo repair expands a leading tilde per PATH entry at
 the approved parent environment boundary and routes provider CLI discovery through the
-same normalized value that provider subprocesses receive (Hephaestus issue #3375, PR
-#3376; in review when this note was written). Host-side equivalent that works on
+same normalized value that provider subprocesses receive (Hephaestus issue #3375,
+PR #3376; in review when this note was written). Host-side equivalent that works on
 unpatched revisions: export an expanded PATH in the launcher.
 
 ### Native opencode2 lane (verified against v2.0.24)
@@ -444,3 +444,30 @@ Diagnostics: `stat -c '%a' "$(readlink -f "$(command -v python3)")"`, `stat -c '
 lock/state files named by the failures, `ip -6 addr show lo`, `umask`. All three classes
 are host-environment debt; none overlap a scoped product diff. The changed files' focused
 suites, lint, format, and type check were green on the same head.
+
+## Run evidence (overlapping loop run, intake lease contention, row 26)
+
+- One pass stopped in the repository stage before any agent job. Each of its
+  two clone attempts logged:
+  `checkout preparation failed: repository_intake_in_use: another automation
+  run holds the repository-intake lease; wait for the active automation run
+  to finish and retry`, then `clone failed (attempt 1/2); retrying`.
+  The summary recorded
+  `FAIL:clone exhausted after 2 attempts: repository_intake_in_use: ...`,
+  `clone=2`, `agent jobs: 0`, wall 18.6 s.
+- The lease belongs to another loop run on the same intake checkout, not to a
+  repository defect. The message itself names the wait-and-retry action.
+- Source inspection of the installed release (0.12.0): `RepoIntakeManager`
+  uses a non-blocking exclusive `flock` sentinel at
+  `<git-common-dir>/hephaestus-repository-intake.run.lock`. The worker pool
+  acquires one lease per Git common directory and keeps it for the full run;
+  it releases the lease when the coordinator exits. The refusal raises
+  `RepoIntakeInUseError`, which `_git_prepare_intake` returns as a failed job.
+  The repository stage maps that result to its clone-failure budget (2), not
+  to the contention-retry path used for `lock_timeout`.
+- Recovery: find the live loop process for that checkout and wait for it to
+  finish, then rerun. Stop an unwanted duplicate loop process rather than
+  deleting the lock file: the sentinel is an in-use `flock` inode, and
+  unlinking it breaks mutual exclusion. A different clone has a different Git
+  common directory and its own lease; the clone-scoped launch guard in
+  `hephaestus-random-model-draw-launch-safety` applies that boundary.
