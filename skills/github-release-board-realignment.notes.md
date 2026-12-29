@@ -234,3 +234,32 @@ Measured outcome:
   remained the sole entry for milestone/PR board alignment and tracker-epic
   records. The only open pull request that modified this artifact was amended
   in place instead of opening another pull request.
+
+## Frozen keep set during an unassigned sweep (2026-11-30)
+
+A release train had one cut reduced by an earlier triage from 210 open members
+to a 71-item keep set: the tracker, 35 plan-listed items, and 35 same-theme
+hygiene items. 139 members moved to eight later milestones.
+
+The later sweep found 153 open issues with no milestone:
+
+- 90 were children of 16 epics. They inherited the parent epic milestone.
+- 62 were standalone and took the milestone that matched their theme.
+- One issue arrived between the plan and the write loop and joined the same
+  pass under the same rules.
+
+Of the 153, 24 matched the frozen cut's CI/test/qualification theme. The
+theme-only assignment would have raised the cut from 71 to 95 on its due date.
+The owner chose to keep the 71-item set and send the 24 to the pre-GA
+catch-all milestone. The decision used the current count and the count after
+the addition as the evidence.
+
+After the sweep, the frozen cut read 72, not 71. A set difference against the
+recorded keep set found one new issue created after the pass that already
+carried the cut. The pass did not assign it. Verification compared the
+milestone of every open issue with the recorded plan: zero wrong or missing
+assignments, and zero unassigned issues.
+
+The triage record was appended as a new dated section on the release tracker
+epic body. Earlier plan sections stayed unchanged. A single comment summarized
+the result by destination milestone.
