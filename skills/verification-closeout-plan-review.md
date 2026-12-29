@@ -1,12 +1,12 @@
 ---
 name: verification-closeout-plan-review
 license: BSD-3-Clause
-description: "Independently review a verification-and-closeout issue plan that claims an already-merged change satisfies the issue, then choose GO or NO-GO with base-bound evidence. Use when: (1) the plan has an empty-diff disposition and cites exact file and line claims as satisfied at a base commit; (2) the plan cites a red-checked regression test with local and hosted evidence; (3) the newest hosted run is broadly red and a disclosed unrelated node fails at the base; (4) the push-triggered CI profile excludes the tested module; (5) a reviewer must decide whether a disclosed pre-existing failure blocks the closeout or is an out-of-scope follow-up; (6) the plan claims a check or validation runs before a protected action and the statement order is the control; or (7) a fresh push CI run at the exact base head is green while a newer wider run is red at an ancestor of the base with failures in unrelated modules."
+description: "Independently review a verification-and-closeout issue plan that claims an already-merged change satisfies the issue, then choose GO or NO-GO with base-bound evidence. Use when: (1) the plan has an empty-diff disposition and cites exact file and line claims as satisfied at a base commit; (2) the plan cites a red-checked regression test with local and hosted evidence; (3) the newest hosted run is broadly red and a disclosed unrelated node fails at the base; (4) the push-triggered CI profile excludes the tested module; (5) a reviewer must decide whether a disclosed pre-existing failure blocks the closeout or is an out-of-scope follow-up; (6) the plan claims a check or validation runs before a protected action and the statement order is the control; (7) a fresh push CI run at the exact base head is green while a newer wider run is red at an ancestor of the base with failures in unrelated modules; (8) the plan restores exact skipped test node IDs by removing temporary-exception manifest entries and cites hosted per-case passes inside scheduled runs whose whole-run conclusions are failure; or (9) the reviewer host has no host-enforced execution boundary, or the plan excludes the red state through a cited tracker issue or policy document."
 category: evaluation
 date: 2026-12-29
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
-tags: [issue-review, plan-review, verification-closeout, already-merged, empty-diff, base-commit, detached-worktree, red-check, mutation-probe, junit, per-case-outcome, ci-profile-absence, merge-provenance, preexisting-failure, out-of-scope, order-dependent-test, review-exchange, ordering-claim, statement-order, hosted-run-ancestry, worktree-ownership, zero-finding-go]
+tags: [issue-review, plan-review, verification-closeout, already-merged, empty-diff, base-commit, detached-worktree, red-check, mutation-probe, junit, per-case-outcome, ci-profile-absence, merge-provenance, preexisting-failure, out-of-scope, order-dependent-test, review-exchange, ordering-claim, statement-order, hosted-run-ancestry, worktree-ownership, zero-finding-go, quarantined-test-restoration, exception-manifest, skip-hook, hosted-only-verification, testcase-disjointness, cited-review-records, tracker-attribution, nonblocking-fyi]
 ---
 
 # Verification-and-Closeout Plan Review
@@ -22,6 +22,10 @@ tags: [issue-review, plan-review, verification-closeout, already-merged, empty-d
 | **Objective** | Add statement-order proof for ordering claims, hosted-run currency adjudication when a red wider run predates the base, reviewer worktree ownership, and the zero-finding round-1 exchange boundary. |
 | **Version** | 1.1.0, minor bump: a plan can cite both sides of an ordering claim correctly while the order is wrong, and a red wider run that predates the base does not block a green base plan (carries the 1.0.0 workflow). |
 | **Verification** | verified-local: one independent round-1 review of a zero-diff closeout plan confirmed every cited range and statement order at the base, re-ran the named refusal node and its module (33 passed), confirmed the base push CI green while the red wider run head preceded the base with failures in unrelated modules, and published a zero-finding GO through the exchange helpers. |
+| **Date** | 2026-12-29 |
+| **Objective** | Add the hosted-only route for restored quarantined test nodes: skip-hook proof, per-case artifact checks, testcase-granularity red-run adjudication, repair provenance, cited review-record checks, and tracker-attribution disposition. |
+| **Version** | 1.2.0, minor bump: a red whole-run conclusion and a red module do not refute per-case hosted passes for exact restored nodes, and a cited tracker attribution check stays non-blocking when the policy record supports the exclusion (carries the 1.1.0 workflow). |
+| **Verification** | verified-local: one independent round-1 review had no local execution boundary and verified from immutable hosted artifacts that two restored quarantined nodes passed in four scheduled runs whose whole-run conclusions were failure, the repair merge touched only test-surface files and the manifest, cited pull-request review records and a terminal exchange GO existed at the cited head, and one imprecise tracker attribution became an FYI finding under a GO verdict. |
 
 ## When to Use
 
@@ -38,6 +42,16 @@ tags: [issue-review, plan-review, verification-closeout, already-merged, empty-d
 - A fresh push CI run at the exact base head is green, and a newer wider (scheduled or nightly)
   run is red at a commit that is an ancestor of the base with failures in modules outside the
   plan scope.
+- The issue restores exact skipped test node IDs by removing entries from a temporary exception
+  manifest, and the plan claims that the merged repair already satisfies the restoration items.
+- The reviewer host has no host-enforced execution boundary, so the issue's acceptance criterion
+  must be verified from hosted CI artifacts.
+- The only hosted evidence is per-case results inside scheduled test runs whose whole-run
+  conclusions are failure from unrelated environment-sensitive suites, including failing siblings
+  inside the same test module.
+- The plan's scope exclusion rests on a cited tracker issue or policy document, or an open
+  acceptance item names independent review records that the reviewer must confirm on the pull
+  request.
 - You are the independent reviewer in a structured issue-plan review exchange, and you must deliver
   GO or NO-GO.
 
@@ -63,6 +77,11 @@ Hosted currency    a green push run at the base head beside a red wider run at a
 Profile absence    confirm the tested module is outside the push-triggered profile's module list; do not quote a count you did not collect
 Merge provenance   merge commit is an ancestor of the base; read the check log that failed at merge
 Closeout rule      a disclosed pre-existing failure does not block GO when all four conditions hold
+Restored nodes     manifest entries absent at base; skip hook makes a listed node skipped, so a listed node cannot pass; require an unskipped PASS testcase per exact node
+Testcase disjoint  a red whole run and a red module do not refute per-case pass; compare failing testcase IDs with the target node IDs
+Repair provenance  repair merge ancestor of the base; changed files only on the test surface and the manifest, so production stays untouched
+Cited review       read plan, implementation, and rebase-resolution GO records plus a terminal exchange GO from the pull request at the cited head
+Tracker check      verify a cited tracker's live scope; a wrong attribution is non-blocking when the policy record supports the exclusion
 Exchange delivery  canonical snapshot, prepare-review, fresh snapshot, identical re-prepare, publish once, verify readback
 ```
 
@@ -100,8 +119,11 @@ Exchange delivery  canonical snapshot, prepare-review, fresh snapshot, identical
    and confirm its failure signature. Verify that the artifact source commit is contained in the
    base. A missing or expired artifact is an unverified gap; do not turn it into a pass. If the
    plan states a failure exclusion, extract the failed test nodes from the artifact or job log and
-   compare them with the claim. When a fresh push CI run at the exact base head is green and the
-   newest wider run is red, confirm with `git merge-base --is-ancestor <run-head> <base>` that the
+   compare them with the claim. When the plan relies on target nodes that pass inside a red run,
+   compare the failed testcase set with the target node IDs at testcase granularity, not module
+   granularity; see the restored-node route below. When a fresh push CI run at the exact base head
+   is green and the newest wider run is red, confirm with
+   `git merge-base --is-ancestor <run-head> <base>` that the
    wider run head is an ancestor of the base, and read its failed-node list to confirm the failing
    modules are outside the plan scope. That run predates the base and is not load-bearing: do not
    cite it as evidence, and do not raise a finding that the plan does not make it green. Record
@@ -147,11 +169,57 @@ Exchange delivery  canonical snapshot, prepare-review, fresh snapshot, identical
    state then reaches `complete` with verdict GO and next action `finalize`. Stop after the
    verified readback; do not finalize the issue, change labels, or edit the issue body.
 
+### Restored quarantined-test evidence (hosted-only route)
+
+Use this route when the issue restores exact skipped test node IDs by removing entries from a
+temporary exception manifest, the repair is already merged, and the reviewer host has no
+host-enforced execution boundary. Report local execution as not applicable with the reason. Verify
+the issue's own acceptance criterion from immutable hosted artifacts.
+
+1. **Bind the repair and the manifest removal at the base.** Confirm that the merged repair commit
+   is an ancestor of the plan base. Read its changed-file list: a test-only repair that changes
+   only the test surface and the exception manifest shows that production controls did not
+   change. Read the pre-merge test module at the merge parent to see which definitions moved, and
+   read the base files to confirm that the restored cases exist at the cited lines with no skip or
+   quarantine marker and that the helper module keeps the real operations. Confirm that the
+   exception manifest at the base holds no target node ID, and that the test-tier inventory still
+   selects the module for the scheduled profile.
+2. **Apply the skip-hook rule.** Read the exception-collection hook. When it marks listed nodes as
+   skipped, a listed case cannot report a pass. The proof that a restored node ran is a JUnit
+   `<testcase>` for that exact node with no `failure`, `error`, or `skipped` child. A `skipped`
+   child, a missing testcase, or a green job conclusion alone is not a passing result for a
+   restored node; this directly supports an issue rule that a skip is not a passing result.
+3. **Read per-case results across several scheduled runs.** Download the JUnit artifact for each
+   cited run. Confirm that the artifact source record equals the run head, and that each run head
+   is an ancestor of the base. Look up each target node by name and record its outcome and
+   duration. Do not reproduce a count you did not collect; recheck the cited runs and the count
+   you state.
+4. **Adjudicate a red whole-run conclusion at testcase granularity.** When every examined run
+   concludes failure, group the failed and errored testcases by module and confirm that no target
+   node occurs in the failing set. Sibling failures inside the same module do not refute the
+   per-case pass: check disjointness at testcase granularity. When the issue requires only the
+   restored cases to pass in hosted CI, the unrelated red is an out-of-scope residual risk and
+   does not block GO. Do not cite the red run as a green gate claim, and do not treat a run that
+   is red only outside the target nodes as unverified evidence.
+5. **Verify cited review records on the pull request.** When an open acceptance item names an
+   independent plan review, implementation review, rebase-resolution review, or review-exchange
+   verdict, read the cited pull request body, review records, and terminal exchange carrier.
+   Confirm each cited verdict, the reviewed head, and that a terminal bounded exchange reached GO
+   at the recorded head. Do not accept the plan summary as the record.
+6. **Check a cited tracker attribution, and do not inflate it.** When the plan excludes the red
+   state by naming a tracker issue and a policy document, open the live tracker issue. When the
+   tracker owns a different remediation and the policy document records the state, the substantive
+   scope exclusion still holds: record one non-blocking FYI finding for the imprecise attribution
+   and keep GO. Raise a required finding only when the exclusion itself lacks supporting evidence.
+
 ### Unavailable or limited evidence
 
 - Hosted artifact missing or expired: classify that hosted claim as unverified and report the gap.
 - Test cannot run on the current storage: move the runner temporary directory to a supported
   filesystem or report the limit with the exact error.
+- Local execution boundary unavailable: when the issue's acceptance criterion names hosted CI
+  results, verify each restored node from immutable hosted artifacts through the hosted-only
+  route and report local execution as not applicable; do not call the hosted evidence unavailable.
 - Exchange helper unavailable: preserve the prepared input and report the capability gap; do not
   hand-build a snapshot or edit a carrier.
 
@@ -165,6 +233,11 @@ Exchange delivery  canonical snapshot, prepare-review, fresh snapshot, identical
 | Treat a green push-triggered CI run as hosted coverage | The push workflow runs a profile whose module list excludes the tested module, so the green run executed no node from it | Verify the profile's module lists and shard matrix structurally; cite the nightly JUnit per-case outcome as the hosted evidence |
 | Copy exchange helper scripts into the working directory | A same-named sibling module copy shadowed the installed helper module and a strict carrier parser reported a false malformed-carrier diagnostic | Invoke the installed helpers as scripts by absolute path from a working directory with no helper copies |
 | Quote the plan's profile test total without collecting it | Repeated an aggregate count that was not independently measured | Separate the structural absence proof from the uncollected aggregate; report the aggregate as a limit |
+| Treat a red scheduled run as a failed closeout | Every examined scheduled run concluded failure, so the plan's hosted-evidence claim looked unproven | The target nodes passed in each JUnit artifact; the failing set was disjoint, including fourteen sibling failures in the same module | Adjudicate red runs at testcase granularity; red outside the target nodes is an out-of-scope residual risk |
+| Judge redness at module granularity | Read the module-level failure summary and saw the target module among the failing modules | The module had unrelated failing cases in the same artifact while both target nodes passed | Parse the testcase for each exact node and compare the failed node set with the target node IDs |
+| Accept a green aggregate conclusion as restored-node proof | Used a successful job or workflow conclusion as evidence that the restored nodes passed | A quarantined listed node is marked skipped and can never report a pass; a conclusion covers only the selected, unskipped set | Require an unskipped PASS testcase for each exact node |
+| Trust the plan's review-record summary | Repeated the plan's claimed independent review verdicts without reading the pull request | The records exist, but a plan summary is not the record; the review had to bind each verdict to its head and terminal state | Read the pull request body, review records, and terminal exchange carrier at the cited head |
+| Repeat a cited tracker attribution without checking it | Accepted the plan's statement that one tracker owned the red state | The live tracker owned a different remediation; the policy document recorded the red state | Keep GO when the exclusion evidence stands and record one non-blocking FYI for the wrong attribution |
 
 ## Results & Parameters
 
@@ -195,6 +268,14 @@ Merge provenance:
   git merge-base --is-ancestor <merge-commit> <plan-base>
   gh api repos/<owner>/<repo>/commits/<head>/check-runs
   gh run view --job <job-id> --repo <owner>/<repo> --log
+Restored-node hosted evidence:
+  git merge-base --is-ancestor <repair-merge> <plan-base>
+  git diff --name-only <repair-merge>^1 <repair-merge>      # test surface and manifest only
+  git show <plan-base>:<exception-manifest> | grep -Fn '<node-id>'   # empty = removed
+  # per cited run: artifact source record == run head; run head ancestor of base
+  # JUnit: <testcase name="<node>"> with zero failure, error, or skipped children
+  # failing testcase set disjoint from target node IDs (testcase granularity)
+  # cited review records: pull-request body, review records, terminal exchange carrier at cited head
 Exchange:
   python3 <installed-skill>/scripts/mk_issue_snapshot.py --repo <owner>/<repo> --number <issue> > snapshot.json
   python3 <installed-skill>/scripts/issue_exchange.py inspect snapshot.json
@@ -210,6 +291,9 @@ Exchange:
 - One adjudication of each disclosed anomaly against the closeout rule.
 - One statement-order result for each ordering claim.
 - One hosted-run currency adjudication when a red wider run exists beside a green base head.
+- One unskipped hosted PASS result for each restored node, with artifact source and base ancestry.
+- One testcase-granularity disjointness result for each red artifact the plan cites.
+- One disposition for a cited tracker attribution: non-blocking FYI or required finding.
 - Residual risks and evidence limits, including each count not recollected.
 - A verified publication receipt when the review comment is published.
 
@@ -219,6 +303,7 @@ Exchange:
 | --- | --- | --- |
 | Private repository | One round-1 issue-plan review of a verification-and-closeout plan for an already-merged change | Base-bound line verification, RED reproduction, nightly JUnit per-case read, profile absence check, merge provenance check; verdict GO with zero findings (`verified-local`) |
 | Private repository | One round-1 issue-plan review of a zero-diff closeout plan for an existing owner-only mode control | Statement-order proof at the base (refusal before read; re-check before atomic replace), re-execution of the named refusal node and module (33 passed), base push CI green with a red wider run at a base ancestor and disjoint failing modules, zero-finding GO published and verified (`verified-local`) |
+| Private repository | One round-1 issue-plan review of an evidence plan for restored quarantined tests, with no local execution boundary | Four scheduled runs concluded failure from unrelated environment-sensitive suites; both restored nodes passed unskipped in every JUnit artifact at ancestor heads; repair merge touched only the test surface and the manifest; cited review records and terminal exchange GO verified; GO with one FYI finding on an imprecise tracker attribution (`verified-local`) |
 
 ## References
 

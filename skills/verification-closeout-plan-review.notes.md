@@ -71,3 +71,42 @@ before atomic replace.
   or labels.
 - Limit: this case had no in-scope hosted failure, so the four-condition closeout rule was not
   exercised again.
+
+## Third source case (v1.2.0)
+
+One independent round-1 issue-plan review in a private repository, for an evidence plan that said
+four acceptance items were already satisfied at its base commit by a merged test-only repair and
+that only an evidence record, re-verification, and closure steps remained.
+
+- Local execution boundary: unavailable. Local test execution was reported as not applicable
+  under the reviewer contract; the issue's acceptance criterion named hosted CI passing results,
+  and the review verified immutable hosted artifacts.
+- Repair provenance: the repair merge commit was an ancestor of the base and changed exactly three
+  test-surface files (a test module, a new helper module, and the exception manifest). Before the
+  merge, the two child-target functions lived in the large test module; the plan's recorded import
+  time and memory measurement explained the missed readiness bound under the spawn start method.
+  The merge removed both exception entries and left production files untouched.
+- Base state: both restored cases existed at the cited lines with no skip or quarantine marker;
+  the helper module kept the real lock and access-update operations; the exception manifest held
+  eight groups and no target node ID; the module stayed in the nightly tier list; duration records
+  existed for both nodes.
+- Skip-hook semantics: the exception-collection hook marks listed nodes as skipped, so a listed
+  case cannot report a pass. Every restored-node PASS therefore came from an unskipped testcase.
+- Hosted per-case results: four scheduled runs (source heads all ancestors of the base; every
+  artifact source record matched its run head) concluded failure overall; both restored nodes
+  passed in all four artifacts with sub-second durations against multi-second pre-repair records.
+  Each artifact also showed fourteen sibling failures in the same module (a different test family)
+  and hundreds of failures in other environment-sensitive suites; no target node ever failed.
+- Cited review records: the cited repair pull request body and review records showed an
+  independent plan review GO, an implementation and text review GO, a rebase-resolution review GO
+  at the cited head, and a terminal bounded review-exchange state with verdict GO at the recorded
+  head after one required finding was resolved.
+- Policy and attribution: the exception policy document recorded the environment-sensitive state
+  and the closure sequence (repair, entry removal, restored-case runs). The plan also named a
+  tracker issue for that state; the live tracker owned shard-duration partitioning instead. The
+  substantive exclusion held; the review recorded one non-blocking FYI finding for the imprecise
+  attribution and kept GO.
+- Outcome: GO with one FYI finding, published and verified through the exchange helpers; next
+  action finalize. Limits: no local test execution; the four cited runs predate the base, and the
+  plan's re-verification step covers one scheduled run after the current default-branch state
+  before closure.
