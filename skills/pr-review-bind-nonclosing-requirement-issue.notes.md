@@ -41,6 +41,27 @@ exchange. Identifiers are omitted under the privacy rules.
    Delivery mode ran with no requirement flag and published the terminal carrier
    and the exclusive implementation-state label.
 
+## Second source incident (2026-11-01)
+
+1. An open review exchange had bound one non-closing requirement issue through
+   an explicit requirement-issue flag during round 1. The retained state
+   carried the aggregate requirements digest.
+2. A new head commit repaired two required findings. The author-response
+   transition revalidated the reviewed scope and requirements before reduction.
+   The first collection run used default flags and bound zero linked
+   requirements; its empty-set digest differed from the retained digest.
+3. A second collection run repeated the original requirement-issue flag and
+   reproduced the retained digest exactly. The equality proved that the bound
+   issue content had not changed, so the author-response event kept the
+   retained requirements digest.
+4. The new head added paths to the changed set outside the round-1 scope. The
+   author-response event carried the complete changed-path scope set and a
+   scope-change reason. The event bound the current head, the current
+   reviewed-scope digest, and the unchanged requirements digest.
+5. The author-response event reduced to the awaiting-reviewer phase with the
+   review round unchanged, and the published review carrier read back
+   byte-exact.
+
 ## What the binding changed
 
 - An unbound review would compare the diff only to the pull request summary.
