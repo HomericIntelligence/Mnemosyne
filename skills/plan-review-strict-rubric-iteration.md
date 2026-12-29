@@ -1,13 +1,13 @@
 ---
 name: plan-review-strict-rubric-iteration
 license: BSD-3-Clause
-description: "Improve implementation plans with relevant engineering principles and actionable review findings. Use for design tradeoffs, incomplete handoffs, revisions that need another review, plan revisions whose amendment block or binding block carries a stale or superseded requirements identity, and plans whose file, symbol, or line locators must be proved against the tree before a verdict."
+description: "Improve implementation plans with relevant engineering principles and actionable review findings. Use for design tradeoffs, incomplete handoffs, revisions that need another review, plan revisions whose amendment block or binding block carries a stale or superseded requirements identity, plan revisions after an owner directive changes an acceptance criterion mechanism or claims a carve-out from another plan, and plans whose file, symbol, or line locators must be proved against the tree before a verdict."
 category: architecture
 date: 2026-06-11
-version: "1.4.0"
+version: "1.5.0"
 user-invocable: false
 verification: verified-local
-tags: [plan-review, architecture, github-issues, design-docs, rubric, requirements-identity, amendment-rebinding, stale-binding, dependency-set-drift, issue-deduplication, locator-verification, citation-verification, claim-verification, false-completion]
+tags: [plan-review, architecture, github-issues, design-docs, rubric, requirements-identity, amendment-rebinding, stale-binding, dependency-set-drift, issue-deduplication, locator-verification, citation-verification, claim-verification, false-completion, owner-directive, mechanism-rebind, cross-plan-carveout, capability-gate, fail-closed]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/plan-review-strict-rubric-iteration.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -30,6 +30,10 @@ history-cleanup-date: "2026-09-20"
 | **Objective** | Add the locator check: prove each cited file, symbol, and line range against the tree before any grade. |
 | **Version** | 1.4.0, minor bump: a specific plan can cite locations that are absent or moved, so phase 2 proves each locator before grading (carries the 1.3.0 rebinding check). |
 | **Verification** | verified-local: one round-0 review read every cited path and line range before grading, and it corrected an initial statement of an unproven count. |
+| **Date** | 2026-12-29 |
+| **Objective** | Add the directive-mechanism check: verify the requirement map against the current acceptance criterion after an owner directive changes its mechanism, restore scope the earlier mechanism made obsolete, and prove a claimed carve-out against the owning plan. |
+| **Version** | 1.5.0, minor bump: a directive-changed criterion can leave superseded mechanism rows and a dead scope half in the map, and a carve-out claim can disagree with the owning plan (carries the 1.4.0 locator check). |
+| **Verification** | verified-local: one independent plan-review round on a revision after an owner directive changed one criterion from an operator opt-in to automatic capability detection. |
 
 ## When to Use
 
@@ -40,6 +44,8 @@ history-cleanup-date: "2026-09-20"
 - You need iterative refinement: write plan → review → fix findings → re-review
 - You review a plan revision, and the plan carries an amendment block, a binding block with a requirements identity, or a changed validation policy
 - A plan names a dependency set, a scope list, or a requirement map, and the issue body changed since the previous revision
+- An owner directive changes the mechanism of an acceptance criterion, for example from an operator opt-in or a check removal to automatic capability detection
+- A plan states a sequencing contract that carves work out of another plan, and names the symbols, call sites, or test sites that stay, flip, or are removed
 - The plan cites files, symbols, or line ranges, or it claims that the current code already satisfies a requirement
 
 ## Verified Workflow
@@ -82,6 +88,7 @@ ls <cited path with a glob for uncertain names>
    - Plan completeness: setup, implementation, test, rollback steps named
    - Concreteness: real file paths, function signatures, module paths
    - Risk surface: no destructive ops, no scope creep
+   - Security relaxation: when a plan replaces a fail-closed check with a tolerated capability error, prove from the platform semantics that the tolerated error makes the guarded state impossible (for example, an unsupported extended-attribute list means no stored ACL can exist). Confirm that other errors keep the existing fail-closed reply, that rejection still fires on a capable system, and that every exception type caught by the replaced clause stays caught or has a named disposition.
    - Verification plan: copy-paste-run commands
    - Stage handoff: implementer has everything needed
 
@@ -89,7 +96,7 @@ ls <cited path with a glob for uncertain names>
 
 #### Phase 1a: Rebind Amendment Revisions to the Issue Body
 
-Run this phase when the artifact declares an amendment, a requirements identity, or a changed validation policy. The issue body is the requirements authority. A plan-written requirement map is not.
+Run this phase when the artifact declares an amendment, a requirements identity, or a changed validation policy, or when an owner directive changed an acceptance criterion or the plan claims a carve-out from another plan. The issue body is the requirements authority. A plan-written requirement map is not.
 
 1. Compare every requirements identity in the artifact. If the plan states two different values, or if any section says its own binding describes a previous epoch, the binding check fails. Report one no-go that names the conflict; do not select a graded verdict for the whole artifact.
 2. Compare the artifact against the issue body alone:
@@ -100,6 +107,8 @@ Run this phase when the artifact declares an amendment, a requirements identity,
    - **Acceptance criteria:** name the test or command that proves each criterion. A criterion with no named check is a verification finding.
 3. Compare the plan revision with the previous revision. List each decision that the new revision changes, adds, or drops, and check that the new revision addresses each one. A policy change does not discharge a scope finding.
 4. Do not rebuild an asserted integrity hash. If a recomputation does not match, report the limit and base the finding on the text of the artifact.
+5. When an owner directive changes the mechanism of an acceptance criterion, compare each requirement-map row with the current criterion text. Report a row that still assumes the superseded mechanism, for example deletion where the criterion now requires a live check, or an operator opt-in variable where the criterion requires automatic capability detection. Confirm that a criterion half or test half made obsolete by the earlier mechanism returns to live scope with a named test; a map that keeps it out of scope is a stale mapping.
+6. When the plan claims a carve-out from another plan, read the other plan's owning step and its test classification note. Confirm that the boundary agrees on every symbol, call site, and test site that stays, flips, or is removed. A disagreement between the plans is a requirements-alignment finding.
 
 #### Phase 2: Prove Cited Locators Before Grading
 
@@ -204,6 +213,7 @@ Round 4: Fix minor findings → post final task descriptions
 | Repeated code and review diffs | Reposted large snippets in the plan and then repeated them in review/amendment comments | The canonical handoff became hard to navigate and reviewers spent rounds comparing duplicate artifacts rather than the decision | Keep one canonical plan; use prose-first planning and reference corrections from reviews instead of reposting diffs |
 | Amendment that changes validation policy only | A revised plan added a policy amendment, a new requirements identity, and an inside-out design for a different subject | The revision did not reach the previous scope findings, kept a stale binding beside the new identity, and dropped most of the issue dependency set | Run the rebinding check in Phase 1a on each amendment: the policy change is not the scope fix, and the issue body stays the requirement authority |
 | Grading specificity by the number of citations | A plan cited many files, symbols, and line ranges, so the reviewer gave a high completeness and handoff grade and started the proof step for some citations only | Specific text reads as verified evidence, but a citation can be absent, moved, or say the opposite | Run the Phase 2 locator check on every cited range before any grade, and bind each result to the revision that you read |
+| Capability-gate rewrite that drops a caught exception type | A plan replaced a fail-closed check with a contract that named the new tolerated error and "any other OSError" but omitted the AttributeError that the replaced clause caught | The new error taxonomy looked complete, but a platform without the call would raise an uncaught AttributeError instead of failing closed | When a plan replaces a catch clause, compare the new contract with the replaced clause and check that every previously caught exception type stays fail-closed or has a named disposition |
 
 ## Results & Parameters
 
@@ -257,3 +267,4 @@ Verdict: NOGO — Plan needs changes before implementation (explain what in the 
 | example-org/release-system | A revised plan for a release-integration issue, reviewed at round 0 of 3 | The plan bound two different requirements identities, and its own binding text said the following section described a previous epoch. The Requirement map added three rows that the issue body never stated, and the plan named 4 of the 15 issue dependencies. Result: one no-go with the conflict as the primary finding, no graded verdict for the artifact, and the remedy named as replanning from the current issue body. |
 | isolated automation planning run | Oversized canonical plans and repeated review artifacts were compacted to one body-level plan before a clean NOGO re-review | Verified operational cleanup and plan-state reset |
 | private repository, snapshot-restore investigation | Round 0 of 3 on a plan that cited about thirty paths and ranges across scripts, a build tool, a cluster profile, and a cookbook | About ten batched reads proved every cited path, symbol, and line range before the grade. The reviewer first wrote an unproven count of verified citations and corrected it to a factual list. Result: GO with zero critical and zero major findings, and three minor findings. |
+| isolated planning review | Independent round-2 review of a plan revision after an owner directive changed one acceptance criterion from an operator opt-in to automatic capability detection | Proved every cited path and line range against the tree; checked the requirement map against the current criteria, the cross-plan carve-out against the owning plan, the capability-gate semantics, and the four planned tests. Result: pass with no blocking finding and three non-blocking advisories. |
