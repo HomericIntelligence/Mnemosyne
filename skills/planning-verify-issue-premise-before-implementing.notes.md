@@ -448,3 +448,28 @@ Checks and results (generalized):
 Limits: the local test run covered the four cited nodes only; full-suite green at the base
 came from a hosted CI run bound to the exact base commit. The review round was not performed
 by the author session.
+
+## v3.23.0 — issue-body plan prose versus carrier inspection (2026-12-29)
+
+Source evidence: a planning-author session on a CI-timing issue whose body carried
+Requirement, Evidence, Reviewed plan, and Acceptance sections and claimed an independent
+plan review GO. The issue had zero comments. The carrier inspection reported no plan and
+no review, and routed to initial plan preparation. The body-proposed mechanism had merged
+in a separate change shortly after the issue was created; that change referenced the
+issue without a closing keyword, so the issue stayed open. At the recorded base commit
+the mechanism was present, and a hosted run of the base commit showed every shard below
+the time limit with wide margin when the full step wall time was measured. The session
+wrote the canonical round-1 plan for the residual acceptance only: bind the recorded base
+commit, record hosted per-shard step evidence, inspect per-case report phases, remediate
+only on proven breach (split an over-budget case with assertions preserved, refresh
+source-bound scheduling weights from a new hosted run, re-prove the partition tests), and
+guard the unchanged behaviors. A fresh-snapshot re-prepare produced the same operation,
+and publication readback verified.
+
+Rule applied: carrier inspection owns plan and review artifact identity. Plan text and
+verdict prose inside the issue body are requirements claims to verify at the base
+commit, not an artifact and not a review event. When the mechanism already merged, the
+canonical plan covers residual measured acceptance evidence and conditional remediation.
+
+Limit: one planning-author session. No over-budget shard or case was observed, so the
+remediation branch was planned but not executed. No private identifiers are retained.
