@@ -1,10 +1,10 @@
 ---
 name: address-review-preexisting-unrelated-precommit-failure
 license: BSD-3-Clause
-description: "Classify unrelated pre-commit or pre-push failures against a clean base, verify the changed behavior, and report a host policy block without bypassing hooks."
+description: "Classify unrelated pre-commit or pre-push failures against a clean base via stash-verify or zero-mutation archive baseline, verify changed behavior, and report a host policy block without bypassing hooks."
 category: tooling
-date: 2026-11-23
-version: "1.5.0"
+date: 2026-12-29
+version: "1.6.0"
 user-invocable: false
 verification: verified-local
 tags:
@@ -23,6 +23,7 @@ tags:
   - repo-wide-debt
   - signed-commit
   - pr-policy
+  - archive-baseline
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/address-review-preexisting-unrelated-precommit-failure.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -41,10 +42,10 @@ Follow the [agent authority and host permissions policy](https://github.com/Home
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-07-04 |
-| **Objective** | Land tightly-scoped PR work when broad local gates fail for unrelated reasons: ProjectHephaestus PR #1743 hit an unrelated `pre-commit run --all-files` hook; Inference Service PR #327 hit a local pre-push `pytest -q` failure caused by macOS/Bash host assumptions after a clean rebase |
-| **Outcome** | Verified-local. ProjectHephaestus: stash-verified the hook failure as pre-existing/out-of-scope, then committed only the in-scope files after focused tests and ruff checks passed. Inference Service: rebased PR #327 onto its real base `origin/master` (the repo has no `origin/main`), resolved `AGENTS.md`, passed `git diff --check` and 14 PR-specific tests, documented the unrelated full pre-push failure (`1108 passed, 1 skipped, 30 failed` from `/usr/bin/bash` missing and Bash-4-only constructs under macOS `/bin/bash` 3.2), then updated the PR branch with `git push --force-with-lease --no-verify` (the original incident; current policy prohibits this bypass) |
-| **Verification** | verified-local |
+| **Date** | 2026-07-04 (v1.5.0); 2026-12-29 (v1.6.0) |
+| **Objective** | (v1.0.0-v1.5.0) Land tightly-scoped PR work when broad local gates fail for unrelated reasons: ProjectHephaestus PR #1743 hit an unrelated `pre-commit run --all-files` hook; Inference Service PR #327 hit a local pre-push `pytest -q` failure caused by macOS/Bash host assumptions after a clean rebase. (v1.6.0) Prove long broad hook-suite failures pre-existing from a pristine `git archive` copy of the base revision when the in-flight tree must not be mutated, including the VCS-version env requirement for `.git`-less copies. |
+| **Outcome** | Verified-local. ProjectHephaestus: stash-verified the hook failure as pre-existing/out-of-scope, then committed only the in-scope files after focused tests and ruff checks passed. Inference Service: rebased PR #327 onto its real base `origin/master` (the repo has no `origin/main`), resolved `AGENTS.md`, passed `git diff --check` and 14 PR-specific tests, documented the unrelated full pre-push failure (`1108 passed, 1 skipped, 30 failed` from `/usr/bin/bash` missing and Bash-4-only constructs under macOS `/bin/bash` 3.2), then updated the PR branch with `git push --force-with-lease --no-verify` (the original incident; current policy prohibits this bypass). (v1.6.0) On a shared-storage host, an isolated archive copy of the base revision reproduced the identical failure set with zero working-tree mutation; the host-debt classification was recorded and the local commit reported blocked under the no-bypass policy. |
+| **Verification** | verified-local (v1.6.0: archive-baseline run executed and compared on the same host) |
 | **History** | [changelog](https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/address-review-preexisting-unrelated-precommit-failure.history) |
 
 ## When to Use
@@ -74,6 +75,15 @@ Follow the [agent authority and host permissions policy](https://github.com/Home
   not a product defect.
 - The push succeeds but the forge auto-closes the PR at once (a contribution gate, a required
   maintainer approval, or a policy bot). Delivery succeeded; acceptance is external.
+- The hook runs a long broad suite, the debt is in files your diff never touches, and
+  the tree must not be mutated (staged state, interrupted commit): prove pre-existence
+  on a pristine `git archive` copy of the base revision instead of stash-verify.
+- A `git archive` copy fails at build with a version `LookupError` from a VCS version
+  tool (setuptools-scm, hatch-vcs): set `SETUPTOOLS_SCM_PRETEND_VERSION` to the tag at
+  the base revision.
+- The failures look host-environmental (trust checks on file modes, missing kernel
+  facilities such as an IPv6 loopback) in files unrelated to the diff: classify with
+  either baseline method.
 
 Do NOT conflate the four noise traps: (1) an unrelated hook you didn't touch
 failing (this skill's core — stash-verify), (2) a coverage-gate `FAIL` on a partial
@@ -215,6 +225,36 @@ git push --force-with-lease origin <branch>
    `refs/heads/master`. Rebasing against a guessed `origin/main` would have been
    wrong; the correct command was `git rebase origin/master`.
 
+### Zero-mutation archive baseline (long suites, fragile tree)
+
+Use this variant when a stash cycle is risky or expensive: the suite is long, the tree
+holds staged state an interrupted commit must keep, or you want a reusable evidence
+copy. It never touches the working tree or index.
+
+```bash
+mkdir -p <scratch>/baseline
+git -C <repo> archive <base-sha> | tar -x -C <scratch>/baseline
+cd <scratch>/baseline
+SETUPTOOLS_SCM_PRETEND_VERSION=<tag-at-base> \
+  <runner> run --locked pytest <failing files> --override-ini="addopts=" -q --strict-markers
+# Same failing node IDs, counts, and signatures as the head run
+#   => already red on base => NOT introduced by you => OUT-OF-SCOPE (do NOT fix).
+```
+
+- Base SHA: the recorded review base or `git rev-parse origin/<default-branch>`.
+- The copy has no `.git`: a VCS version resolver (setuptools-scm, hatch-vcs) fails with
+  `LookupError` until `SETUPTOOLS_SCM_PRETEND_VERSION=<tag>` (nearest tag:
+  `git describe --tags --abbrev=0 <base-sha>`) is set; environment-only.
+- Compare by identity: same failing node IDs, counts, and signature classes. A
+  differing set means your change participates and the in-scope work must start.
+- The copy gets its own dependency environment on first run (`uv run --locked` per the
+  lockfile); one-time install per scratch copy.
+- Classify host-environment signatures the same way: trust checks on file modes (a
+  group-writable interpreter or lock file), missing kernel facilities such as an IPv6
+  loopback.
+- Resolution stays under the no-bypass rule: where the hook cannot pass, classify,
+  stop, and report the exact command and block, or use a supported host path.
+
 ### Defective hook-bypassed commit recovery
 
 If a defective hook-bypassed commit already exists on the local branch, do not force-push it, do
@@ -287,6 +327,7 @@ until the external action happens.
 | Use `--no-verify` before classifying the failure | Considered skipping the pre-push hook immediately to get the force-push through | A failed broad hook can still reveal a real PR-introduced regression. Bypassing before classification hides a real defect | First classify file overlap and failure signatures, run focused tests, and do not bypass the hook. Use a supported host path or report the block |
 | Blame the repository for a test that only fails under a global signing setting | A hook ran a test suite; three tests that create a tag failed with a killed-process error and the suite hung | The global `tag.gpgSign` made the test's `git tag` annotated and interactive; the same suite passed 66/66 with the setting off for the run | Read the failing test's own `git` call. Override the setting with `GIT_CONFIG_*` for the run only and leave the commit unchanged; propose a hermetic-test repair separately |
 | Re-push or reopen after a forge gate closed the PR | Pushed the branch, saw the PR created, then saw a bot close it with an approval condition | The change was correct and validated; the gate needs a maintainer action that no push can supply. A retry wastes time and can look like spam | Report push success, validation evidence, and the named external condition as three separate facts. Keep the tracking item open |
+| Archive baseline with the plain runner | First archive-copy baseline run failed at build with a VCS version `LookupError` | A `git archive` copy has no `.git`; the VCS version resolver (hatch-vcs / setuptools-scm) cannot resolve a version | Set `SETUPTOOLS_SCM_PRETEND_VERSION=<tag-at-base>` for the baseline run only; no repository change |
 
 ## Results & Parameters
 
@@ -404,6 +445,31 @@ Classification:
   current path is to use a host where the hook passes or to stop and report the
   exact command and block.
 
+**Zero-mutation archive baseline (v1.6.0):**
+
+Context: shared-storage cluster host; a staged change set in the index while the shared
+fast-test hook selection (~12 min) failed on files the change never touched.
+
+```bash
+git -C <repo> archive <base-sha> | tar -x -C <scratch>/baseline
+cd <scratch>/baseline
+SETUPTOOLS_SCM_PRETEND_VERSION=<tag-at-base> \
+  uv run --locked pytest <failing files> --override-ini="addopts=" -q --strict-markers
+# identical failure set on the pristine base: 38 failed, 63 passed, 26 errors
+```
+
+Observed host-debt signature classes (all absent from the change diff):
+
+- 41x `runtime_attachment_program_untrusted` — the interpreter presents mode 0775
+  (group-write) on the shared filesystem;
+- 22x `invalid_worker_journal_lock` — lock files present mode 0664 under umask 0002;
+- 1x an integration readiness assertion bound to `[::1]` — the host has no IPv6 loopback.
+
+The failure set and counts matched on the archive copy and the working head; the
+changed files' focused suites, lint, format, and type check were green. Under the
+no-bypass policy the commit is reported blocked with this evidence (or moves to a
+supported host path).
+
 **Cross-links (do NOT conflate these distinct traps):**
 
 - `ci-precommit-whole-dir-format-drift-blocks-unrelated-commits` — a whole-dir
@@ -417,7 +483,9 @@ Classification:
   repo-wide-debt trap).
 - `pr-ci-failure-triage-preexisting-vs-introduced` — the CI-side analogue
   (`gh api .../check-runs` on main HEAD) for a failing required CHECK; this skill is
-  the LOCAL pre-commit analogue (stash-verify) for a failing HOOK.
+  the LOCAL pre-commit analogue (stash-verify or archive baseline) for a failing HOOK.
+- `hephaestus-loop-unconfigured-host-operation` — loop-host runbook (host-commons
+  repairs, provider discovery); use it when a hook fails on such a host.
 
 **Verification:** verified-local. The ProjectHephaestus stash-verify and scoped
 test / ruff checks were actually run; the full `pixi run pytest tests/` reported

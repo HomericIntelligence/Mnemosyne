@@ -381,3 +381,66 @@ recovery path.
   layer row 7. A re-run that makes new per-run branch names and opens a second
   pull request is the failed attempt that lists open pull requests before a
   launch.
+
+## Provider discovery behind literal tilde PATH and native opencode2 (row 4, v1.9.0 evidence)
+
+### Discovery failure forensics (2026-10-08)
+
+Host PATH, dumped byte-exact (`printf '%s' "$PATH" | tr ':' '\n' | cat -A`), held the
+entry twice among its elements:
+
+```text
+28:~/.opencode/bin$
+31:~/.opencode/bin$
+```
+
+The tilde characters are literal in PATH: a startup file quoted them, so login-time
+tilde expansion never ran. Lookup divergence on the same shell:
+
+| Probe | Result |
+| ----- | ------ |
+| `command -v opencode` | printed the expanded binary path |
+| `which opencode` | exit 1 (not found) |
+| `timeout 5 opencode --version` | exit 127, "No such file or directory" |
+| `/absolute/path/to/opencode --version` | `opencode v2.0.24`, exit 0 |
+| `shutil.which("opencode")` inside `uv run`, launcher PATH unmodified | `None` |
+
+Consequence in the runtime: auto-detect found `claude` and `codex`, never considered
+`opencode`/`opencode2`, and raised "Supported agent backends are installed but none are
+authenticated". Explicit `--agent opencode2` failed the same `shutil.which` gate first
+("not installed on PATH"). The in-repo repair expands a leading tilde per PATH entry at
+the approved parent environment boundary and routes provider CLI discovery through the
+same normalized value that provider subprocesses receive (Hephaestus issue #3375, PR
+#3376; in review when this note was written). Host-side equivalent that works on
+unpatched revisions: export an expanded PATH in the launcher.
+
+### Native opencode2 lane (verified against v2.0.24)
+
+With only the expanded PATH (no argv shim anywhere on PATH):
+
+- Preflight resolved `--agent opencode2` through the `opencode --version` probe and accepted
+  `--model <provider>/<model>` (a self-hosted gateway provider and model).
+- `run_opencode2_text` (read-only plan-agent sandbox, cwd `$HOME`, 120 s timeout) returned
+  the fenced short reply on the first try; command shape `opencode run --format json
+  --model <provider>/<model> --agent plan`.
+- The same preflight then passed a worktree-cleanup CLI (`--cleanup-stale-worktrees`) with
+  a user-space git 2.56 early on PATH; system git was 2.34 on that host class (row 7 fix,
+  same package-manager env pattern).
+
+### Hook trust-check classes (wide mode floor family, local commit hooks)
+
+A commit hook's shared fast-test selection (~12 min) failed on files the change never
+touched. The same failure set reproduced on a pristine `git archive` copy of the base
+revision (technique in `address-review-preexisting-unrelated-precommit-failure`):
+
+```text
+38 failed, 3876 passed, 6 skipped, 26 errors
+  41x runtime_attachment_program_untrusted   <- interpreter presents mode 0775
+  22x invalid_worker_journal_lock            <- lock/state files present mode 0664 (umask 0002)
+   1x readiness assertion bound to [::1]     <- host has no IPv6 loopback
+```
+
+Diagnostics: `stat -c '%a' "$(readlink -f "$(command -v python3)")"`, `stat -c '%a'` on the
+lock/state files named by the failures, `ip -6 addr show lo`, `umask`. All three classes
+are host-environment debt; none overlap a scoped product diff. The changed files' focused
+suites, lint, format, and type check were green on the same head.
