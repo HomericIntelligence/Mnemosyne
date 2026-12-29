@@ -41,3 +41,25 @@ git fetch origin +main:refs/tmp/a/base +feature:refs/tmp/a/head
 git fetch origin +refs/heads/main:refs/tmp/b/base +refs/heads/feature:refs/tmp/b/head
 # second and third runs: exit 0, and both refs stay
 ```
+
+## Post-rebase audit against a moved trunk ref (2026-10)
+
+Evidence from an anonymized hosted monorepo rebase task in a shared store that
+several agent lanes fetch from. The task pinned the trunk tip (`A`) and
+rebased a pull request onto it. After the rebase, a peer lane's fetch advanced
+the shared `origin/main` to a newer tip (`B`). A residual check ran
+`git diff origin/main..HEAD` and reported deletions of lines that the trunk
+added in `A..B` (new route decorators, an alias test, and assertion lines) in
+files the pull request never touched. The first response was to copy those
+files from `origin/main` into the head and to report a replay drop.
+
+The head was still based on `A`. A direct comparison of the pinned base with
+the live trunk showed that `origin/main` had moved to `B`. Re-pinning to `B`
+and rebasing again produced a head whose diff against `B` held only the pull
+request's intended delta; the "missing" lines were present because the new
+base carried them.
+
+The durable rule: after a rebase, diff against the pinned rebase base SHA.
+When the live trunk differs from the pinned base, re-pin and rebase onto the
+live tip. Do not restore lines from the newer trunk into a head that is based
+on the older base.
