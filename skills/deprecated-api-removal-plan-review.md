@@ -1,10 +1,10 @@
 ---
 name: deprecated-api-removal-plan-review
 license: BSD-3-Clause
-description: "Review deprecated-API removal plans against current callers, migration policy, and compatibility evidence. Also use when the removal is operator-facing (environment variables, file locks, fail-closed checks): require the plan to name the policy basis, the operator procedure book, the ordered transition, the rollback to the previous release, and a verification that does not trust the author's own grep terms."
+description: "Review deprecated-API removal plans against current callers, migration policy, and compatibility evidence. Also use when the removal is operator-facing (environment variables, file locks, fail-closed checks): require the plan to name the policy basis, the operator procedure book, the ordered transition, the rollback to the previous release, and a verification that does not trust the author's own grep terms. Also use when a change retires a rule or decision option from procedure text: require the residue check to cover every artifact that states the rule and every pointer to the retired decision authority, not only the retired option word."
 category: architecture
 date: 2026-06-26
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 verification: unverified
 tags:
@@ -24,6 +24,11 @@ tags:
   - deprecation-policy
   - removal-order
   - self-referential-verification
+  - rule-retirement
+  - decision-option-retirement
+  - residue-check
+  - carrier-coverage
+  - retired-authority-pointer
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/deprecated-api-removal-plan-review.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -64,6 +69,8 @@ the current checkout proves it.
 - A plan cites a deprecation policy to argue that no notice window applies to the removed surface.
 - The verification of a documentation deliverable is a set of `grep` assertions that the same
   change writes.
+- A change retires a rule or a decision option from procedure text, and the plan verifies removal
+  with a must-be-absent grep over one document.
 
 ## Proposed Workflow
 
@@ -195,6 +202,22 @@ python -m pytest
     new release logged into a stop. The plan must name each such check and the evidence that
     resolves it.
 
+15. **For a rule or decision-option retirement, scope the residue check to every carrier and
+    every reference form.** A must-be-absent grep over the procedure page can print nothing while
+    the old rule still runs. Two gaps cause this:
+    - **Pointer form.** A stale line can route an operator to the retired decision authority or
+      record. It names the authority and does not contain the retired option word, so a pattern
+      built from the option word misses it.
+    - **Other carrier.** The same rule can also be stated in another artifact, such as the
+      requirements record or issue description that asks for the change. A search limited to the
+      operative page does not read it.
+
+    Build the pattern from the retired option word, its inflections, and the retired authority or
+    record identifier. Search every artifact that states the rule. Then run a negative control
+    with three injected copies: the retired option word, a pointer-only reference to the retired
+    authority, and a copy in each other carrier. Require the check to report each one. State the
+    expected residue per carrier instead of "no output".
+
 ## Verified Workflow
 
 Not applicable. This skill is `verification: unverified` and the executable guidance is intentionally
@@ -213,6 +236,7 @@ requires a literal `## Verified Workflow` section for flat skill files.
 | Read only the window section of the deprecation policy | A plan cited the notice-window rules and stated that no window applies to the removed settings | The policy listed the removed surface in an excluded-surface section later on the page, so the window rules never applied and the plan had to name another notice channel | Read the whole policy page; quote the excluded-surface entries that name the removed surface |
 | Verify a procedure with greps that the same change writes | The plan's acceptance checks searched the new page for words that the page author chose | The checks pass for any text that contains the words, including a wrong or unsafe procedure | Use a reviewer-controlled check, a strict site build, or a live step; report self-authored greps as weak evidence |
 | Remove operator settings in one step | The plan moved credentials and removed the old variables at the same stage | The previous release reads its credential from the environment first, so a rollback after removal would start without it | Order the steps from the read paths of both releases; keep the old input until the last old-release process exits |
+| Verify a rule retirement with an option-word grep on the procedure page | The pattern listed the retired option word and its inflections and searched one file | A stop-rule bullet that routed to the retired decision authority carried no option word, and the requirements record still offered the option in its own text, so the check reported no output while both survived | Derive the residue pattern from every reference form, add the retired authority identifier, and search every artifact that states the rule |
 
 ## Results & Parameters
 
@@ -256,6 +280,12 @@ Deprecated API removal plan is reviewable only if it answers:
    - additive state that stays and failing-closed checks that return
    - procedure-book and environment-reference updates named by path
    - at least one check that the change does not write for itself
+
+6. Rule or decision-option retirement (when applicable):
+   - residue check covers every artifact that states the rule
+   - pattern includes the retired option word and pointers to the retired authority or record
+   - negative control injects a pointer-only reference and a copy in each carrier
+   - expected residue is stated per carrier, not "no output" alone
 ```
 
 ### Verification Command Set
@@ -263,6 +293,9 @@ Deprecated API removal plan is reviewable only if it answers:
 ```bash
 # No-reference grep after implementation.
 git grep -n 'get_config_value\|retry_with_jitter' -- '*.py' '*.pyi' 'tests/**' 'docs/**'
+
+# Rule or decision-option retirement: search every carrier and the retired authority pointer.
+grep -rnE '<retired-option-token>|<retired-authority-id>' <procedure-page> <requirements-record>
 
 # Focused behavior and import-surface checks. Adjust filenames to the repo.
 python -m pytest \
@@ -302,6 +335,7 @@ python -m pytest
 | **Plan-specific note** | The plan's claim that `retry_with_exponential_backoff` was out of scope because it had zero matches is itself a grep-derived assumption and should be refreshed before implementation. |
 | **Verification level** | unverified - this learning came from the plan, not from executed code or CI. |
 | **Operator-facing case** | A plan-review round for a documentation deliverable: a migration and rollback page for an accepted decision that removes environment variables, file locks, and fail-closed checks. The reviewer confirmed the plan's policy claim (the policy excludes environment variables from its window) but found the cited lines were offset. The reviewer also reported the self-referential grep verification as weak evidence. No implementation or live run was observed. |
+| **Rule-retirement case** | A read-only plan review for a release procedure that retires a decision option. The plan's residue grep matched only the option word over the procedure page. A stop-rule bullet still routed to the retired decision authority, and the requirements record still offered the option in four sentences, two more than the plan edited. No implementation or live run was observed. |
 
 ## Verified On
 
@@ -309,3 +343,4 @@ python -m pytest
 |---------|---------|---------|
 | ProjectHephaestus | Issue #1420 planning context | Planning-only capture. No implementation, local test run, or CI result was used to validate the workflow. |
 | A deployment project with accepted decision records | Plan review of a documentation-only migration and rollback page | Planning-only capture. The reviewer checked every cited anchor against a clean worktree, confirmed the policy exclusion, and gave a positive plan state. The weak-evidence finding was recorded, not resolved. |
+| A release-procedure documentation project | Plan review of a rule-retirement change, 2026-11-07 | Planning-only capture. The review compared the residue pattern and edit list with every carrier and returned a NOGO; no implementation followed. |
