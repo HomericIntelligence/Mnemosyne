@@ -80,7 +80,10 @@ carrier and the visible content, not the separate comment bodies.
 6. **Repair with the smallest edit that changes no identity.** Wrap each placeholder
    in inline code spans. Keep the finding text, the finding identifier, the location,
    the visible content, and the state envelope unchanged. A body fix must not force a
-   new reduce pass or a new visible-content digest.
+   new reduce pass or a new visible-content digest. This rule applies when a carrier
+   or a prepared operation exists. For draft visible content that a prepare step
+   rejected, no carrier or digest binds the content yet: replace the placeholder in
+   the content itself and run the prepare step again.
 7. **Re-parse after the edit.** Confirm every body passes before the next publication
    or preparation attempt.
 8. **Classify the rejection correctly.** A pre-publication or pre-preparation input

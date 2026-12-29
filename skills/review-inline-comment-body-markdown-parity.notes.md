@@ -112,3 +112,16 @@ The trigger rules were re-checked with the current parser: an unfinished tag bef
 later or same-line code delimiter gives the precedence message; an unfinished tag with
 no following code delimiter gives the open-block message; a leading code span does not
 change the open-block message.
+
+### Pre-carrier edit boundary
+
+The issue-plan visible-content rejection occurs before any carrier, state envelope, or
+digest binds the draft. A separate session hit the open HTML block message on draft
+review content that held two angle-bracket placeholders: a path segment and a prose
+phrase. Replacing both placeholders with prose and running the same prepare step
+again returned a ready operation with no forge write between attempts.
+
+Apply the "keep the visible content unchanged" rule only after a carrier or a
+prepared operation exists. Before that point, editing the draft visible content is the
+repair, and the resulting visible-content digest reflects the intended pre-publication
+edit.
