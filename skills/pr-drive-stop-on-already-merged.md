@@ -1,11 +1,11 @@
 ---
 name: pr-drive-stop-on-already-merged
-description: "Stop a review-and-merge or rebase drive at the binding step when the target pull request is already merged, and do not use merge-state readiness as a start signal for a terminal pull request. Check the lifecycle state again before you start after you waited for another lane. Use when a task says to review, rebase, or drive a pull request to merged, before any review round, rebase, comment, or auto-merge. Also use when the readiness field reports an unknown value, when a long task (for example a CI-failure fix session) queued behind a concurrent writer and your final verification read reports green against a head you never bound, or when a squash merge leaves the reviewed head off the default branch and the merged scope must match the reviewed file set."
+description: "Stop a review-and-merge or rebase drive at the binding step when the target pull request is already merged, and do not use merge-state readiness as a start signal for a terminal pull request. Check the lifecycle state again before you start after you waited for another lane. Use when a task says to review, rebase, or drive a pull request to merged, before any review round, rebase, comment, or auto-merge. Also use when the readiness field reports an unknown value, when a terminal review carrier has a submit time after the merge time and you must confirm the delivered verdict, when a long task (for example a CI-failure fix session) queued behind a concurrent writer and your final verification read reports green against a head you never bound, or when a squash merge leaves the reviewed head off the default branch and the merged scope must match the reviewed file set."
 category: ci-cd
 date: 2026-10-31
 version: "1.3.0"
 user-invocable: false
-tags: [pull-request, merge-state, review-drive, terminal-state, forge, zero-writes, concurrent-lane, lifecycle-recheck, squash-merge, scope-proof, deleted-source-ref]
+tags: [pull-request, merge-state, review-drive, terminal-state, forge, zero-writes, concurrent-lane, lifecycle-recheck, squash-merge, scope-proof, deleted-source-ref, armed-merge, review-carrier]
 ---
 
 # Stop a PR Drive When the Target Is Already Merged
@@ -24,6 +24,7 @@ tags: [pull-request, merge-state, review-drive, terminal-state, forge, zero-writ
 - A coordinator relaunches or hands off a pull request drive that another session may have finished.
 - A queued batch of drive tasks can contain items that merged while they waited.
 - The pull request carries a review-state label, such as an implementation-go marker, from an earlier round.
+- A terminal review carrier is bound to the merged head, but its submit time is later than the merge time, and you must confirm the delivered verdict.
 - A rebase or conflict-resolution task gives a readiness field (for example a merge-state status) as the only stated condition to continue.
 - A rebase-only task requires a force-push and a status comment, and the target merge deleted the source ref.
 - A squash merge makes the reviewed head no ancestor of the default branch, so a head ancestry test fails for delivered content.
@@ -70,7 +71,13 @@ git ls-remote origin "refs/heads/<pr-branch>"
    merge commit exists and is an ancestor of the default branch. Compare the merge
    parent with the recorded base when the task records one. Compare the merge
    commit first-parent path list with the pull request file list. Note the
-   review-state label as the record of the delivered verdict.
+   review-state label as the record of the delivered verdict. If a terminal
+   review carrier is bound to the merged head but its submit time is later than
+   the merge time, do not treat that timing as a delivery-order defect. An armed
+   auto-merge fires when the last required check clears and can complete before
+   the carrier publication finishes. Confirm that the carrier's bound commit
+   equals the merged head and that the exclusive GO label is present; a delivery
+   note in the carrier can record the ordering.
 4. Treat the lifecycle state as the start condition, not the readiness field. A terminal
    pull request often reports a non-ready, unknown readiness value, because no merge
    computation runs for it. A task that says "continue when the readiness value is not
@@ -114,6 +121,24 @@ When the sets differ, report the missing or extra paths against the merge
 commit and take direction before you write. When the remote reports no source
 ref, do not push to it.
 
+### Terminal review carrier after the merge
+
+A terminal review carrier can have a submit time later than the merge time.
+An armed auto-merge fires when the last required check clears and does not wait
+for the remaining carrier publication. Do not read that timing as proof that
+the verdict followed the merge.
+
+Confirm the delivery from the carrier binding and the state label:
+
+1. The carrier's bound commit equals the merged head.
+2. The exclusive GO label is present on the pull request.
+3. A delivery note in the carrier states that the review completed at the exact
+   head before the merge, when the carrier has one.
+
+When those conditions hold, continue the zero-write stop and report the carrier
+timing with its explanation. Do not reopen the pull request, run a new review
+round, or post a comment about the order.
+
 ### Re-bind after a wait
 
 A binding taken before a long wait is stale the moment the branch moves. In
@@ -145,6 +170,7 @@ artifact can change state.
 | Prepare the delivery worktree from the recorded local revision | Used the stale local checkout revision as the start point | The revision was not on the remote, so the worktree helper could not resolve it | Base the delivery worktree on the live default-branch tip; probe the remote read-only first |
 | Tested ancestry of the reviewed head after a squash merge | Ran `git merge-base --is-ancestor <reviewed-head> <remote>/<default-branch>` | The squash merge rewrites the reviewed commits, so the test reported delivered content as missing | Use the forge merge commit object for the ancestry test; a failed head ancestry test after a squash merge is expected |
 | Compared the reviewed head tree with the merge commit tree for the delivered scope | Ran `git diff --stat <reviewed-head> <merge-commit>` | The diff also included default-branch movement, so its path list included many paths outside the reviewed scope | Compare the merge commit first-parent path list (`git diff --name-only <merge>^1 <merge>`) with the pull request file list |
+| Flag a post-merge terminal review carrier | Treated a review carrier whose submit time was later than the merge time as proof that the verdict followed the merge | An armed auto-merge fires on the last required check and does not wait for the terminal carrier publication | Compare the carrier's bound commit with the merged head and confirm the exclusive GO label; record the carrier timing in the report and stop |
 
 ## Results & Parameters
 
@@ -161,6 +187,7 @@ Decision table for the binding read:
 | State is merged; merge commit first-parent paths equal the pull request file set | Stop; zero forge writes; record the lesson |
 | State is merged; a reviewed path is absent from the merge commit | Report the missing path against the merge commit and take direction before any write |
 | State is merged; the source ref is deleted | Do not push or recreate the ref; the content is on the default branch |
+| State is merged; the terminal review carrier submit time is after the merge time | Confirm the carrier is bound to the merged head and the exclusive GO label is present; continue the stop. Carrier timing alone is not a delivery-order defect |
 | State is merged; merge commit is absent from the default branch | Treat delivery as unproven; re-check the forge record |
 | State is closed without a merge | Report the terminal state and follow the task rule for delivered or stopped work |
 | A verification read after a wait shows green against an unbound head | Re-read the lifecycle state before any report; the green belongs to the lane that drove the artifact |
@@ -174,6 +201,8 @@ A stop report contains:
 - the merge commit first-parent path set compared with the pull request file set;
 - the source ref state, when the task asks for a push;
 - the review-state label that records the delivered verdict;
+- the terminal review carrier binding and timing, when the carrier submit time is
+  after the merge time;
 - the reason the readiness field did not apply, when the task used that field as its
   start condition; and
 - the lesson step that closes the task.

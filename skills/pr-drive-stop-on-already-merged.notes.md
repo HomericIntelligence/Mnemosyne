@@ -50,6 +50,10 @@ that revision on the remote.
 - The main file is below the 30,000-byte editorial guideline.
 - Duplicate search covered the corpus selector output and the nearest entries by
   intent; none decides the terminal-merged case for a drive task.
+- Amendment v1.3.0 also added the post-merge terminal review carrier branch.
+  Duplicate search found no entry that decides it: the ordering rule for an
+  armed merge explains the cause on the author side, and this entry now decides
+  how a merged-target drive reads the carrier timing.
 
 ## Re-bind after a wait
 
@@ -118,3 +122,23 @@ General rule: a squash merge makes a head ancestry test fail for content that
 landed. Prove delivery with the forge merge commit, compare the merge commit
 first-parent path list with the pull request file set, and treat a surviving
 difference as new evidence.
+
+## Post-merge terminal review carrier
+
+A later drive session found a merged target whose terminal review carrier was
+bound to the exact merged head, but its submit time was a few minutes after the
+merge time. The carrier had a delivery note: the review completed at the exact
+head before the merge notification arrived, a squash auto-merge was armed, the
+merge completed when the last required gate passed, and the exclusive GO label
+and zero open threads predated the merge.
+
+The binding read showed the merge commit on the default branch, the GO label on
+the pull request, the carrier's bound commit equal to the merged head, and the
+linked issue closed. The session reported the carrier timing with its
+explanation, then stopped with zero forge writes.
+
+General rule: a review carrier submit time after the merge time is not proof
+that the verdict followed the merge. An armed auto-merge fires on the last
+required check and does not wait for the carrier publication. Read the carrier
+binding and the exclusive state label, and record the delivery note when one
+exists.
