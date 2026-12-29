@@ -57,3 +57,31 @@ pushed, and removed its local worktree. No other author's work was affected.
 
 - Say that the expected value was empty and that the branch was re-created.
 - Say how the stray branch was removed and with which lease.
+
+# Shared author identity (third case)
+
+## What happened
+
+A signed commit on a shared branch waited for hosted checks when the remote head changed to a
+different commit. The new commit had the same author identity as the branch commit, a different
+committer identity, no signature (`%G?` `N`), and a failed forge commit-provenance check with
+reason `invalid_signature`. A two-endpoint diff from the earlier branch head showed many unrelated
+paths. The merge base against the target and `git show --stat <head>` showed the real patch: the
+same single-file deletion, rebuilt on an older base while the target had advanced. The target had
+also already absorbed another part of the original task.
+
+## Decision support
+
+| Question | Evidence |
+| --- | --- |
+| Is the commit mine because the author matches? | No: the committer differs and the signature is absent. |
+| Did the unexpected head change the scope? | No: the endpoint diff included the target advance in reverse; the commit's own patch was one deletion. |
+| Can the unsigned object stay on the branch? | No: the provenance gate requires a valid signature on each commit. |
+| How was preservation proven? | By content: a new signed commit on the current base re-applied the deletion and removed a reference to the deleted path that the newer target had added. No unique foreign content was lost. |
+
+## Report wording
+
+- Name the committer and the signature state that marked the commit as foreign.
+- Name the rebuilt signed commit and the base it sits on.
+- Say that the re-sign replaced the foreign object by design, and give the content check that
+  proves the foreign change survives.
