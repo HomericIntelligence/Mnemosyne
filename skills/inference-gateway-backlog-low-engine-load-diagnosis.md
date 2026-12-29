@@ -1,13 +1,13 @@
 ---
 name: inference-gateway-backlog-low-engine-load-diagnosis
 license: BSD-3-Clause
-description: "Find why an LLM inference gateway rejects or queues requests while dashboards show low engine load. Use when: (1) clients get 429, 408, or 503 from the router, (2) engine load or capacity panels look low or empty, or (3) per-user throughput looks unfair, (4) a latency-sensitive class is rejected while a bulk class holds nearly all slots, (5) a pool shows serving with healthy registration but every chat times out, (6) clients time out waiting for an admission slot while engine and router queues read zero and the pool does not scale out, or (7) a request-scoped worker target is refused while the pool reports healthy workers."
+description: "Find why an LLM inference gateway rejects or queues requests while dashboards show low engine load. Use when: (1) clients get 429, 408, or 503 from the router, (2) engine load or capacity panels look low or empty, or (3) per-user throughput looks unfair, (4) a latency-sensitive class is rejected while a bulk class holds nearly all slots, (5) a pool shows serving with healthy registration but every chat times out, (6) clients time out waiting for an admission slot while engine and router queues read zero and the pool does not scale out, (7) a request-scoped worker target is refused while the pool reports healthy workers, (8) a few requests get an instant capacity-exhausted 503 while slots are free, or (9) a rendered queue-policy field is accepted by the runtime but has no enforcement path."
 category: debugging
-date: 2026-11-04
-version: "1.4.0"
+date: 2026-12-28
+version: "1.6.0"
 user-invocable: false
 verification: verified-local
-tags: [autoscaler-demand, proxy-gate, capacity-starvation, replica-launch-failure, queue-timeout, inference, gateway, router, admission, queue, "429", "503", dashboard, stale-telemetry, dead-workers, strict-worker-target, worker-health, fair-share, gpu-utilization, read-only]
+tags: [autoscaler-demand, proxy-gate, capacity-starvation, replica-launch-failure, queue-timeout, inference, gateway, router, admission, queue, "429", "503", dashboard, stale-telemetry, dead-workers, strict-worker-target, compare-and-swap, lost-race, unmodeled-config, tenant-fairness, displacement, worker-health, fair-share, gpu-utilization, read-only]
 ---
 
 # Inference Gateway Backlog With Low Engine Load
@@ -16,7 +16,7 @@ tags: [autoscaler-demand, proxy-gate, capacity-starvation, replica-launch-failur
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-11-04 |
+| **Date** | 2026-12-28 |
 | **Objective** | Decide whether a gateway backlog comes from real capacity shortage, an admission limit, stale or missing data, or a stalled control plane. |
 | **Outcome** | Operational. The method separated four causes that look the same on a dashboard. |
 
@@ -28,6 +28,8 @@ tags: [autoscaler-demand, proxy-gate, capacity-starvation, replica-launch-failur
 - A status command reports the gateway as down while the health route answers.
 - One user or one model seems to get less throughput than its configured share.
 - Clients report a wait timeout for an admission slot, the engine and router queues are empty, and the autoscaler holds the pool at its floor.
+- A small request gets a capacity-exhausted 503 at once, and a retry a moment later succeeds.
+- A rendered queue-policy field appears in the generated configuration, but the runtime accepts it without an enforcement path.
 
 ## Verified Workflow
 
@@ -57,6 +59,10 @@ Check these in order. Each check is read-only. Do not restart anything before yo
   - Name the heaviest users by their 408 count. A few clients can send most of the traffic, so they see most of the failures even when the cause is shared.
 - **Router counter semantics.** Before you quote a failure rate from router counters, compare them with the front-door status-code table. In one case the admitted and interrupted rates were about equal while the success rate was far below the delivered rate of 200 responses. Streamed completions can be counted in other classes. The status-code table gave the usable rate.
 - **Admission limits.** A 429 that returns in microseconds is an admission rejection, not engine work. Read the queue limit for the request class. A low class limit (for example, the bulk class) rejects work while other classes and the partition have free slots. Models without their own partition share one default partition, so one heavy user can fill it.
+- **A "full" refusal with free slots.** A shared admission gate built on compare-and-swap can make one attempt and return `False` both when the gate is full and when another process published first. A caller that maps `False` to a refusal turns contention into a false saturation signal. More worker processes raise the contention.
+  - Check: read the acquire path from the refusal text to the compare-and-swap. Look for a retrying variant that other callers already use. Compare the slot capacity with the load at the time.
+  - Fix: retry a lost publish a bounded number of times, and refuse only when the state read shows a full gate. Return the two outcomes as distinct values. Log each refusal (rate-limited) with occupied and capacity.
+  - Test: force one lost publish on a gate with free slots. The request must be admitted.
 - **A wait that the autoscaler does not count.** A request can wait in more than one place before an engine sees it: the proxy admission gate, the router partition queue, and the engine queue. If clients time out while engine queues, router queues, and queue-wait metrics read near zero and the pool stays at its floor, do not conclude that the pool is idle. List every place a request waits next to the demand inputs of the autoscaler. A queue with no demand input is a blind spot, and a saturated gate then looks like an idle pool.
   - Find the layer that produced the client text. Search the proxy source, the router source or binary strings, and the logs. If the text is in none of them, a client or wrapper may have worded it, or a gate may only count the timeout. A gate that counts a timeout and writes no log line leaves no trace, so empty logs are not evidence that nothing waited.
   - Read the live gate counters (waiting, timeout total, waited seconds) when you can reach the process. If they are private to a host that you cannot reach, say so. Then the code reading is the evidence, and the live value is an open check for the owner.
@@ -67,6 +73,9 @@ Check these in order. Each check is read-only. Do not restart anything before yo
 - **Per-tenant queue cap that protects no one.** When one user fills a shared queue and starves others, compare the per-tenant queued-request cap with the size of each queue it applies to: the global queue and every admission-partition queue. A cap stored as an absolute count that is larger than a queue is a no-op, so one tenant can take all of that queue. Do this check before you blame capacity or weights.
   - Store the cap as a percentage of the queue, with an upper bound of 75. Compute the absolute value at render or deploy time for each queue as `max(1, floor(percent * queue_size / 100))`. Never store the absolute count. Reject a percentage above the bound at validation. An unset value resolves to the bound, not to a fixed number.
   - Limit: if the router accepts only one global cap value, a partition queue smaller than that value stays fillable by one tenant. Read the router's own option list or source to see whether a per-partition cap exists. Do not invent a flag.
+  - **An accepted field is not enforcement.** A tolerant runtime may preserve and report an unmodeled key while its scheduler never reads it. Compare the rendered producer payload with the consumer schema and the admission call path. A configuration test that parses the field, or an unknown-key test that accepts it, is not behavior proof. Require the exact production render to report zero unmodeled policy fields and a two-tenant test to show the cap changing admission.
+  - **A hard cap cannot preserve both outcomes below.** If a lone tenant must be able to fill the queue and a later tenant must still enter, rejecting the later tenant at a fixed percentage leaves the queue full. Use a soft cap with displacement of queued, pre-permit waiters from a strictly more-backlogged tenant. Require a backlog margin greater than one, deterministic victim order, priority-aware selection, and an atomic transfer of the freed queue claim. Skip waiters whose cancellation is already decided but still occupy the queue until physical removal.
+  - **A cumulative counter can create a false probe result.** Read the rejection counter before sending probe traffic and require a delta. A stale counter from earlier traffic does not prove the current cap fired. Freeze the protected tenant's queued interval when its completion is first observed; elapsed polling after completion is not queue wait. Require every protected request to finish without rejection.
   - Roll the change out through the gateway's hot (blue/green) reload path, not a cold restart. A running gateway keeps the old value until the reload.
   - Example: a cap of 64 on a partition queue of 32 admits one tenant to 100% of that queue. At 75 percent it becomes 24 for that queue.
   - **When the router has no per-partition cap, enforce fairness at the proxy gate that you own.** Prove the gap first: one user sent almost all requests to one model, most of them got 429 queue-full or 503 capacity-exhausted, and other users were refused too. Then apply these rules. They were implemented and reviewed, but not yet checked under live load:
@@ -90,10 +99,14 @@ Check these in order. Each check is read-only. Do not restart anything before yo
 | Read the router counters as the failure rate | Used the admit, interrupted, and success rates of the router to size the failures. | The counters disagreed with the delivered 200 responses, and the real failures were 408 timeouts from a queue that waited for missing replicas. | Use the status-code table for the rate. Use the replica fleet record to find the cause. |
 | Raise capacity or weights for a starved tenant | Treated one tenant filling the shared queue as a shortage of capacity or a weight error. | The per-tenant cap was an absolute count larger than the queue, so it limited nothing. | Compare the cap with each queue size first. Store it as a percentage. |
 | Cap one tenant at a percentage of the global queue | Expected the router cap to stop one user from filling a small per-model queue. | The cap came from the 2000-slot global queue, so it was far above the 80-slot model queue and never applied. | Compute the cap from the queue it protects. If the router cannot, enforce it at the proxy gate per model. |
+| Treat a rendered policy field as enforcement | The producer emitted a tenant cap and the runtime accepted the configuration. | The consumer schema did not model the field, so the runtime preserved or ignored it without changing admission. | Compare the rendered payload with the consumer schema and admission path; require zero unmodeled policy fields and a behavior test. |
+| Use a hard cap while preserving 100 percent lone-tenant use | Expected a fixed tenant percentage to leave room for a later tenant. | The first tenant could fill the queue; the later tenant still saw queue full unless queued work was displaced. | Use priority-aware displacement of pre-permit waiters and an atomic claim transfer when both outcomes are required. |
+| Prove a cap from a cumulative counter and elapsed polling | A live probe saw an old tenant-limit count and kept advancing a wait clock after the protected request completed. | The counter could predate the probe, and the reported wait no longer described a queued request. | Baseline the counter before traffic, freeze the interval at completion, and inspect every protected request's terminal outcome. |
 | Send the protected class with a higher priority header | Expected the higher class to be admitted ahead of bulk. | Bulk filled the whole queue, and the new request was rejected as queue full, with the same result as the default class. | Priority orders waiters; it does not make room. Bound bulk first or give the class its own budget. |
 | Count log lines in a huge file | Ran a full-file scan. | The command passed the tool timeout. | Take a bounded tail, or run the scan in the background. |
 | Read engine and router queue depth only | Concluded that the pool was idle and that the timeouts came from the client side. | The requests waited in the proxy admission gate, which the autoscaler demand sum did not read. | List every queue in the request path and the demand input for each one. |
 | Search the logs for the client's timeout text | Expected the gateway to log each wait timeout. | The gate only incremented a counter. No log line, and no source file, held the text. | Check whether the gate logs a timeout. If it does not, read its counters or add the log line. |
+| Read an instant capacity-exhausted 503 as a full gate | Took the refusal text as evidence that all slots were in use. | The gate made one compare-and-swap attempt, so a lost race gave the same answer as a full gate. Retries succeeded seconds later, and no log held the refusal. | Check whether the acquire path can tell contention from a full gate before you size capacity. |
 | Treat an empty capacity queue as proof that a pinned worker is ready | The worker chooser checked URL presence and a separate capacity metrics route, but not the router's worker health or stalled state. | A failed worker returned an empty queue on its metrics route while its health route timed out. The chooser sent a strict target to it, and the router refused requests while healthy workers stayed available. | Build a strict target only from workers the router reports routable; use its health and stalled state, not a separate capacity metric. |
 
 ## Results & Parameters
@@ -126,6 +139,8 @@ squeue -u <service-user> -h -t R -o "%j %N"   # compare node names with worker U
 | An internal multi-model inference gateway | 408 queue timeouts for one model | Ready replicas fell from a few to none while desired replicas stayed high. Over many hours, every new replica job failed within minutes on one missing container bind-mount source, and the survivors were old jobs. |
 | An internal multi-model inference gateway | Client timeouts at a proxy admission gate, no scale-out | One ready replica, empty engine and router queues, and no queue-wait streak. The autoscaler demand summed engine and router queues only. The cause is confirmed from code. The live gate counter was not read (the host was not reachable), and the demand fix has not yet been checked on a live pool. |
 | An internal inference gateway | Strict affinity target to a failed worker | A proxy gave an affinity router every worker URL that listed the model. A failed worker still returned an empty queue from its metrics route while its health route timed out, so the proxy sent it as a strict target; the router refused requests while other workers were healthy. Filtering the inventory to router-reported healthy, unstalled workers restored shared fallback. | Verified locally: the regression test failed before the filter and passed after it. |
+| An internal multi-model inference gateway | Single instant 503 after a proxy worker count increase | One small request was refused; nine later requests succeeded. The single-attempt acquire path is confirmed from code. The lost race was not reproduced, no log attributes the live refusal to it, and the fix is not yet implemented. |
+| An internal multi-model inference gateway | One tenant filled a shared model partition while other tenants received queue-full responses | The producer rendered a tenant cap, but the runtime schema did not model it and no admission path read it. The corrected change derived each cap from its own partition, enforced queued occupancy, and passed focused renderer, runtime, and clean-stack tests. No production rollout or live contention probe was run. |
 
 ## References
 
