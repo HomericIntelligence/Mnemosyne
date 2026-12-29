@@ -1,13 +1,13 @@
 ---
 name: plan-review-strict-rubric-iteration
 license: BSD-3-Clause
-description: "Improve implementation plans with relevant engineering principles and actionable review findings. Use for design tradeoffs, incomplete handoffs, revisions that need another review, plan revisions whose amendment block or binding block carries a stale or superseded requirements identity, plan revisions after an owner directive changes an acceptance criterion mechanism or claims a carve-out from another plan, plans whose file, symbol, or line locators must be proved against the tree before a verdict, and plans whose hosted-run failure claims or file exclusions must be proved from the run's per-node job log."
+description: "Improve implementation plans with relevant engineering principles and actionable review findings. Use for design tradeoffs, incomplete handoffs, revisions that need another review, plan revisions whose amendment block or binding block carries a stale or superseded requirements identity, plan revisions after an owner directive changes an acceptance criterion mechanism or claims a carve-out from another plan (including a closure condition that scopes diagnostic audit greps to the retained survivors), plans whose file, symbol, or line locators must be proved against the tree before a verdict, and plans whose hosted-run failure claims or file exclusions must be proved from the run's per-node job log."
 category: architecture
 date: 2026-06-11
-version: "1.6.0"
+version: "1.7.0"
 user-invocable: false
 verification: verified-local
-tags: [plan-review, architecture, github-issues, design-docs, rubric, requirements-identity, amendment-rebinding, stale-binding, dependency-set-drift, issue-deduplication, locator-verification, citation-verification, claim-verification, false-completion, owner-directive, mechanism-rebind, cross-plan-carveout, capability-gate, fail-closed, hosted-evidence, run-log-verification, failure-attribution]
+tags: [plan-review, architecture, github-issues, design-docs, rubric, requirements-identity, amendment-rebinding, stale-binding, dependency-set-drift, issue-deduplication, locator-verification, citation-verification, claim-verification, false-completion, owner-directive, mechanism-rebind, cross-plan-carveout, capability-gate, fail-closed, hosted-evidence, run-log-verification, failure-attribution, carve-out-closure, audit-grep-scope, survivor-allowlist, residual-erasure-sweep, advisory-vs-blocking]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/plan-review-strict-rubric-iteration.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -38,6 +38,10 @@ history-cleanup-date: "2026-09-20"
 | **Objective** | Add the hosted-run evidence check: prove each claimed failure set and file exclusion from the cited run's per-node job log. |
 | **Version** | 1.6.0, minor bump: an honestly recorded red run can carry a false failure-area claim, so phase 2 proves hosted failure claims from the job log (carries the 1.5.0 directive-mechanism check). |
 | **Verification** | verified-local: one round-1 plan review found a false "no failure is in <file>" claim in the plan's hosted-evidence section; the job log showed four failed nodes in that file, including the plan's own RED node. |
+| **Date** | 2026-12-29 |
+| **Objective** | Add the carve-out closure check: verify that a closure condition's diagnostic audit greps name the allowed survivors and the owning task, require zero matches elsewhere, and have no residual erasure demand in another plan section. |
+| **Version** | 1.7.0, minor bump: a closure-condition audit grep can still demand zero matches across the retained carve-out sites, or another section or test can still demand their deletion (carries the 1.6.0 hosted-run check). |
+| **Verification** | verified-local: one read-only closure check of a required finding verified two diagnostic audit greps against the tree, the carve-out boundary, and the plan sections; it found zero blocking residuals and one advisory test-scope note. |
 
 ## When to Use
 
@@ -52,6 +56,8 @@ history-cleanup-date: "2026-09-20"
 - A plan states a sequencing contract that carves work out of another plan, and names the symbols, call sites, or test sites that stay, flip, or are removed
 - The plan cites files, symbols, or line ranges, or it claims that the current code already satisfies a requirement
 - The plan records a hosted CI or nightly run as red and states which areas, files, or nodes failed, or that no failure is in a cited file
+- A review finding's closure condition requires diagnostic audit greps to allow only the named survivors of a carve-out and zero matches elsewhere
+- A revised plan keeps a helper in one step while another step, acceptance criterion, or test still demands its deletion
 
 ## Verified Workflow
 
@@ -118,6 +124,12 @@ Run this phase when the artifact declares an amendment, a requirements identity,
 4. Do not rebuild an asserted integrity hash. If a recomputation does not match, report the limit and base the finding on the text of the artifact.
 5. When an owner directive changes the mechanism of an acceptance criterion, compare each requirement-map row with the current criterion text. Report a row that still assumes the superseded mechanism, for example deletion where the criterion now requires a live check, or an operator opt-in variable where the criterion requires automatic capability detection. Confirm that a criterion half or test half made obsolete by the earlier mechanism returns to live scope with a named test; a map that keeps it out of scope is a stale mapping.
 6. When the plan claims a carve-out from another plan, read the other plan's owning step and its test classification note. Confirm that the boundary agrees on every symbol, call site, and test site that stays, flips, or is removed. A disagreement between the plans is a requirements-alignment finding.
+7. When a finding's closure condition requires audit commands to respect a carve-out, read each audit command comment as part of the contract. It must name the allowed survivors (by path and line or by symbol, such as a helper definition and its two call sites), name the owning task, and require zero matches elsewhere. A comment that requires zero matches everywhere contradicts the carve-out. Run the exact grep on the current tree and classify each match:
+   - allowed survivor at a cited site;
+   - removed by the plan: a match outside the allowlist that a removal step deletes (for example a policy-era shim);
+   - missed survivor: a match outside the allowlist that no removal step covers. This result is a finding.
+   A cited survivor coordinate that moved by one or two lines is a minor locator note unless the closure condition depends on the coordinate.
+8. Sweep the plan for residual erasure demands against the carve-out. Read every removal step, acceptance criterion, behavior test, and validation note that touches the carved-out code. A section that still requires deleting the retained sites conflicts with a section that keeps them. When a behavior test uses an unscoped phrase such as "no call to X" but carries a scoping clause that reconciles it with the carve-out (for example, the assertion applies only to the touched paths), record an advisory that asks for the scope to be explicit. Use a blocking residual only when the text clearly requires deleting the retained sites. Give the closure verdict per claim (resolved, partial, or still_present) and keep blocking residuals separate from advisory items.
 
 #### Phase 2: Prove Cited Locators Before Grading
 
@@ -234,6 +246,9 @@ Round 4: Fix minor findings → post final task descriptions
 | Grading specificity by the number of citations | A plan cited many files, symbols, and line ranges, so the reviewer gave a high completeness and handoff grade and started the proof step for some citations only | Specific text reads as verified evidence, but a citation can be absent, moved, or say the opposite | Run the Phase 2 locator check on every cited range before any grade, and bind each result to the revision that you read |
 | Capability-gate rewrite that drops a caught exception type | A plan replaced a fail-closed check with a contract that named the new tolerated error and "any other OSError" but omitted the AttributeError that the replaced clause caught | The new error taxonomy looked complete, but a platform without the call would raise an uncaught AttributeError instead of failing closed | When a plan replaces a catch clause, compare the new contract with the replaced clause and check that every previously caught exception type stays fail-closed or has a named disposition |
 | Trusting a plan's failure-area summary because the run was recorded as red | Accepted the plan's hosted-evidence sentence that no failure was in the reviewed test file, because the run conclusion matched the honest-red record | The conclusion was correct but the file attribution was false: the job log had four failed nodes in the reviewed file, including the plan's own RED node | Extract the per-node FAILED lines from the failing job log and compare them with each failure-set and exclusion claim |
+| Audit grep that demands zero matches everywhere | Accepted the validation-block grep because it matched the closure condition's command shape | The comment still required zero matches in the whole tree, so the audit fails on the retained carve-out sites after the planned edits | Read the audit comment as part of the contract: name the survivors and the owning task, and require zero matches only outside them |
+| Residual erasure demand left in another section | Accepted the plan because its removal step kept the retained carve-out sites | Another step, acceptance criterion, or behavior test still required deleting the same sites, so the revision contradicted its own carve-out | Sweep removal steps, acceptance criteria, behavior tests, and validation notes for residual erasure demands against the carve-out |
+| Unscoped test phrase treated as a blocking contradiction | Flagged a behavior test with an unscoped "no call" phrase as a conflict with the carve-out | The test carried a scoping clause that excluded the retained path, so the text did not clearly require deleting the retained sites | Treat a reconciling scoping clause as advisory and block only when the text clearly requires deleting the retained sites |
 
 ## Results & Parameters
 
@@ -261,6 +276,16 @@ Round 4: Fix minor findings → post final task descriptions
 
 ### Prior Findings Resolution
 <for round N-1: how each finding from round N-1 was addressed>
+```
+
+### Carve-out Closure Check
+
+```text
+Audit comment:  allowed survivors (site or symbol), owning task, zero matches elsewhere
+Grounding:      run the exact grep on the current tree; classify each match as allowed, removed by plan, or missed survivor
+Residual sweep: removal steps, acceptance criteria, behavior tests, validation notes
+Ambiguity:      advisory when a scoping clause reconciles the wording; blocking only when it clearly requires deleting the retained sites
+Verdict:        per claim — resolved, partial, or still_present; blocking residuals separate from advisory items
 ```
 
 ### Optional Verdict Format
@@ -292,3 +317,4 @@ Verdict: NOGO — Plan needs changes before implementation (explain what in the 
 | private repository, snapshot-restore investigation | Round 0 of 3 on a plan that cited about thirty paths and ranges across scripts, a build tool, a cluster profile, and a cookbook | About ten batched reads proved every cited path, symbol, and line range before the grade. The reviewer first wrote an unproven count of verified citations and corrected it to a factual list. Result: GO with zero critical and zero major findings, and three minor findings. |
 | isolated planning review | Independent round-2 review of a plan revision after an owner directive changed one acceptance criterion from an operator opt-in to automatic capability detection | Proved every cited path and line range against the tree; checked the requirement map against the current criteria, the cross-plan carve-out against the owning plan, the capability-gate semantics, and the four planned tests. Result: pass with no blocking finding and three non-blocking advisories. |
 | private repository, issue-plan review round | Round-1 review of a verification-and-closeout plan with one partial-RED criterion | The plan recorded the latest nightly as red but stated that no failure was in the reviewed test file. The job log showed four failed nodes there, including the plan's own RED node. Result: NO-GO with one required minor unsupported-claim finding; the corrected attribution also corroborated the plan's root cause. |
+| isolated planning review | Closure verification of one required finding on a revised plan with two diagnostic audit greps and a retention carve-out | Ran the exact greps on the tree, confirmed the survivor allowlists and the removal of the non-survivor match, swept all plan sections for residual erasure demands, and classified one unscoped behavior-test phrase as advisory. Result: resolved with zero blocking residuals. |
