@@ -330,10 +330,10 @@ relaunched and a real completion proved the fix.
   `floor_shortfall: 0` in the same status pass. A separate consumer of the
   classic replica counters read zero live replicas for every pool, including
   the serving ones, which is the zero-counter false-outage case.
-- Supervisor log lines: "The control job of the floor holder <pool>--floor is
-  gone; its serving rows are stale." and "Pool <model> is degraded: its
+- Supervisor log lines: `The control job of the floor holder <pool>--floor is
+  gone; its serving rows are stale.` and `Pool <model> is degraded: its
   donation holder does not serve yet (floor shortfall N). The pool submits no
-  replica job." The lines appeared for several pools within minutes.
+  replica job.` The lines appeared for several pools within minutes.
 - Scheduler evidence: the prior floor-holder control jobs ended `PREEMPTED`
   within a two-minute window at a busy hour. The supervisor submitted
   replacement holder control jobs seconds later. Those replacements stayed
