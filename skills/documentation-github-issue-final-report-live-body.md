@@ -1,13 +1,13 @@
 ---
 name: documentation-github-issue-final-report-live-body
 license: BSD-3-Clause
-description: "Rewrite live issue, pull-request, comment, and evidence artifacts into one coherent public report without stale overwrites, provenance loss, or disclosure. Use when: (1) an issue contains incremental notes or obsolete detours, (2) an exact implementation plan has a terminal GO review and must become a reader-first handoff, (3) publication must preserve concurrent edits and source identities, (4) public artifacts may contain sensitive operator or environment details."
+description: "Rewrite live issue, pull-request, comment, and evidence artifacts into one coherent public report without stale overwrites, provenance loss, or disclosure. Use when: (1) an issue contains incremental notes or obsolete detours, (2) an exact implementation plan has a terminal GO review and must become a reader-first handoff, (3) publication must preserve concurrent edits and source identities, (4) public artifacts may contain sensitive operator or environment details, or (5) a GO-reviewed plan is finalized after the issue closed or after the installed contract retired its carrier helper."
 category: documentation
-date: 2026-07-06
-version: "1.2.0"
+date: 2026-12-29
+version: "1.3.0"
 user-invocable: false
 verification: verified-ci
-tags: [github, issues, pull-requests, comments, final-report, implementation-plan, go-review, provenance, live-body, redaction, concurrent-edits]
+tags: [github, issues, pull-requests, comments, final-report, implementation-plan, go-review, provenance, live-body, redaction, concurrent-edits, finalize-after-closure, cleanup-authorization, installed-contract-precedence, acceptance-heading, exact-byte-readback]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/documentation-github-issue-final-report-live-body.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -20,7 +20,7 @@ history-cleanup-date: "2026-09-20"
 | --- | --- |
 | **Objective** | Convert incremental public artifacts into a coherent final report or implementation handoff while preserving live edits, exact source provenance, and public-artifact hygiene. |
 | **Outcome** | Successful. The workflow binds the live sources, composes from their accepted decisions, revalidates immediately before one authorized write, and verifies the published artifact. |
-| **Verification** | The general live-body workflow is CI-verified. The reviewed-plan extension was verified through an exact plan-plus-GO read, one guarded issue-body rewrite, and live readback. |
+| **Verification** | The general live-body workflow is CI-verified. The reviewed-plan extension was verified through an exact plan-plus-GO read, one guarded issue-body rewrite, and live readback. A later post-review-closure finalization verified the installed-contract path and exact-byte readback. |
 
 ## When to Use
 
@@ -29,6 +29,10 @@ history-cleanup-date: "2026-09-20"
 - A rewrite must preserve user edits made after an earlier draft was prepared.
 - The public artifact must retain decisions and evidence while removing stale, sensitive, or operator-local details.
 - Durable evidence is spread across a body, comments, review comments, or automation mirrors.
+- A terminal GO review exists, the issue closed through another merged change before finalization, and the handoff still needs the body rewrite.
+- Finalization resumes after an installed tool or skill upgrade removed the carrier helper or finalization marker that the earlier steps used.
+- The issue body lists acceptance items under a heading that a snapshot or extraction helper does not recognize, so the extracted list is empty.
+- Finalization must decide whether the actor-owned plan and review comments stay or are deleted.
 
 Do not use this workflow to turn a NO-GO review into an implementation handoff, to invent missing
 requirements, or to hide unresolved findings. Material requirement changes start a new planning and
@@ -145,6 +149,29 @@ exit code. Verify:
 
 If readback differs, stop and preserve evidence. Do not retry with another blind overwrite.
 
+### 7. Finalize after closure or a contract change
+
+The sealed planning epoch stays valid when the issue closes after the terminal GO review or when the
+installed finalization contract changes. The issue state is not a sealed planning input.
+
+- Verify the plan and review identities, ownership, and digests again. A post-review closure does
+  not void the epoch. Finalization must not change state, labels, assignment, or milestone.
+- Record an observed post-review closure in the handoff as status: the closing pull request or
+  merge identity and date. Do not reopen the issue. Do not treat closure facts as new requirements.
+- Preserve the original requirements from the live issue body. A snapshot or extraction helper can
+  return an empty acceptance list when the body uses a heading outside its preferred set. Read the
+  live body and map its own acceptance items explicitly before you compose.
+- Follow the installed contract that runs now. When a newer installed skill dropped the carrier
+  helper or finalization marker, prepare the reader-first candidate without a marker, make one
+  exact-byte body replacement, and compare the live body bytes with the candidate digest. Do not
+  retry a removed helper path. Do not import a retired helper from an older checkout to preserve a
+  superseded mechanism. A stored protocol artifact can name the next action (for example,
+  finalize); it does not authorize a removed tool.
+- Apply the comment-cleanup boundary. Keep the actor-owned plan and review comments unless cleanup
+  is authorized. A continuation or finalization request is not a cleanup request. After the
+  readback matches, report the retained comment identities and the exact removal commands. Do not
+  infer deletion authority from a retired allowlist or from the new body's provenance.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -154,6 +181,10 @@ If readback differs, stop and preserve evidence. Do not retry with another blind
 | Hash the mutable destination as both input and output identity | Treated the pre-review requirements digest as if it also identified the rewritten body | Publication changes the bytes and invalidates its own provenance | Seal the source epoch and keep input identity distinct from published-output identity |
 | Treat GO as fresh mutation authority | Used review success without rebinding sources and actor authority | GO proves plan quality, not that live artifacts stayed unchanged or that a write is authorized | Revalidate exact artifacts and mutation authority immediately before the write |
 | Clean only the latest body | Left sensitive or stale material in older comments and evidence mirrors | The durable public timeline still exposed or contradicted the final report | Scan every durable public surface and verify absence after publication |
+| Skip the handoff because the issue already closed after the GO review | Left the issue body unstructured with the plan and review only in comments | Closure is not a sealed planning input, and finalization does not reopen the issue | Run the one body rewrite and record the observed closure status in the handoff |
+| Retry the removed carrier helper path from the earlier turn | The helper path did not exist in the updated installed corpus | The newer installed contract had no carrier helper or finalization marker | Follow the installed contract; do not resurrect a retired helper from an older checkout |
+| Delete the plan and review comments as part of finalization without a cleanup request | Removed the intermediate review record although the request asked only to complete the pending transition | Cleanup is a separate authorization, and an unstated deletion loses the review record | Keep actor-owned comments unless cleanup is authorized; report identities and exact removal commands |
+| Read acceptance items only from the extraction helper output | Extracted an empty acceptance list because the heading missed the helper's preferred set | The body still contained the acceptance bullets, so the draft risked dropping requirements | Read the live body and map its acceptance items explicitly |
 
 ## Results & Parameters
 
@@ -190,6 +221,10 @@ candidate:
 | NO-GO or unresolved required finding | Do not finalize; return to planning |
 | Material requirements change after GO | Start a new planning/review epoch |
 | Candidate cannot be generalized safely for public use | Do not publish |
+| Issue closed after the terminal GO review | Finalize once; record observed closure status; do not change state or reopen |
+| Installed contract retired the carrier helper or marker | Use the installed contract; one exact-byte body rewrite; compare readback bytes |
+| No cleanup authorization | Keep actor-owned plan and review comments; report identities and removal commands |
+| Snapshot extraction returns zero acceptance items | Read the live body and map its acceptance items explicitly |
 
 ### Verification checklist
 
@@ -203,6 +238,8 @@ candidate:
 [ ] Sensitive identifiers and obsolete detours are absent from every durable surface.
 [ ] Every binding was rechecked immediately before the single write.
 [ ] The live readback matches the approved candidate after normalization.
+[ ] An observed post-review closure is recorded as status without a state or label change.
+[ ] Actor-owned plan and review comments stay unless cleanup is authorized.
 ```
 
 ## Verified On
@@ -212,3 +249,4 @@ candidate:
 | Public issue tracker | Final report rewrite after an operational investigation | Live read, guarded single update, public-hygiene scan, and live readback |
 | Public issue tracker | Reader-first handoff from an exact canonical plan and terminal GO review | Exact source binding, one body rewrite, preserved provenance, and live readback |
 | Public review artifacts | Body, comments, review comments, and evidence mirrors | CI-backed checks for required content and absence of local operator details |
+| Public issue tracker | Finalization of an exact plan plus terminal GO review after the issue closed through another merged change and the installed contract retired its carrier helper | Bound plan and review identities, preserved body acceptance items, one guarded body rewrite, exact readback match; plan and review comments retained because cleanup was not authorized; details in [notes](documentation-github-issue-final-report-live-body.notes.md) |
