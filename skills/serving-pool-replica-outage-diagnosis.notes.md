@@ -314,3 +314,78 @@ relaunched and a real completion proved the fix.
   percentages, and scheduler fields are described generically. No secret,
   credential, regulated record, or erasure-requested material appears in
   the selected content inspected at the delivery base.
+
+## Floor-holder preemption branch (model_start_unavailable)
+
+- Delivery base: `ccb2bfc6ded893eff19775e4ff24952bdac9cded` of the knowledge
+  repository.
+- Client symptom: one model returned HTTP 503 with body code
+  `model_start_unavailable` and a message that the gateway has no worker for
+  the model and no fresh start decision from the supervisor. The gateway
+  answered model-list requests and two sibling pools returned normal
+  completions in the same minute. The failure was per pool, not the gateway.
+- Pool status: each affected pool's `holders` block reported `degraded: true`,
+  `floor_shortfall` of 1 or 2, `serving: 0`, and `serving_donated_replicas`
+  of 0. Healthy sibling pools reported `serving: 1`, `degraded: false`, and
+  `floor_shortfall: 0` in the same status pass. A separate consumer of the
+  classic replica counters read zero live replicas for every pool, including
+  the serving ones, which is the zero-counter false-outage case.
+- Supervisor log lines: `The control job of the floor holder <pool>--floor is
+  gone; its serving rows are stale.` and `Pool <model> is degraded: its
+  donation holder does not serve yet (floor shortfall N). The pool submits no
+  replica job.` The lines appeared for several pools within minutes.
+- Scheduler evidence: the prior floor-holder control jobs ended `PREEMPTED`
+  within a two-minute window at a busy hour. The supervisor submitted
+  replacement holder control jobs seconds later. Those replacements stayed
+  `PENDING` with reason `Priority` and normal QoS; scheduler start estimates
+  moved from hours to days as the queue filled. Nodes that listed as idle
+  were in fact drained, so no free capacity existed.
+- Admin lever that did not help: a manual bring-up replica submission
+  (`replica submit --now` path) uses the same preemptible tier and queues
+  behind the same priority order. The supervisor deliberately submits no
+  replica job while a floor shortfall lasts. Recovery for one pool came
+  when its replacement holder control job was scheduled and the worker
+  registered; the other pools stayed degraded until capacity freed. The
+  durable fix is protected-tier placement for the floor holder.
+- Timeout context: model-list requests through a laptop tunnel edge took
+  about five seconds on the first request after an idle period and under
+  one second when warm. A client with a five-second model-query timeout can
+  report the provider down on a cold probe, separately from this outage.
+- Duplicate search at the delivery base: the corpus has no other entry for
+  this intent; the nearest entries cover the zero-counter false outage, the
+  gateway-level serving-set error, and controller allocation versus serving
+  capacity. No open pull request changed this canonical entry.
+- Privacy review: no project, model, user, node, host, or job names and no
+  internal paths or issue numbers are recorded. No secret, credential,
+  regulated record, or erasure-requested material appears in the selected
+  content inspected at the delivery base.
+
+## Pending replacement with idle nodes (1.11.0)
+
+- Disposition `amend`, version 1.10.0 to 1.11.0, through the one existing open
+  pull request that changed this canonical entry. Amendment base:
+  `927101f085ed98eead8bca35b48c7acc8eac3db9` of the knowledge repository.
+- New decision value: one idle-node snapshot does not prove that a pending
+  low-priority replacement can start. Repeat the snapshot, inspect current
+  occupants, and compare partition priority, node sets, and preemption policy
+  before diagnosing a gateway or engine defect. Higher-tier jobs on previously
+  idle nodes support a capacity diagnosis but do not identify a unique
+  preemptor. A completion from a sibling pool proves its own request path, not
+  capacity for the waiting replacement. Do not submit duplicate replacement
+  work.
+- Supporting evidence (generalized): a pool had no ready workers and its
+  replacement stayed pending in a low-priority partition. An initial scheduler
+  snapshot showed idle nodes. A later snapshot showed higher-tier jobs
+  allocated on those nodes. The partition configuration showed different
+  priority tiers and a preemptible lower tier. An independent pool returned a
+  real completion during the same period, which excluded a general gateway
+  outage but did not supply capacity to the waiting replacement.
+- Duplicate search: merged entries covered partition-priority accounting,
+  preemption attribution, and pending-job classification, but not this dynamic
+  idle-to-higher-tier-allocation branch. Other open candidates covered
+  control-plane placement and benchmark reporting. Only the selected pull
+  request changed this canonical entry.
+- Privacy review: project names, model names, node names, job identifiers,
+  internal paths, exact priority values, and issue numbers are omitted. No
+  secret, credential, regulated record, or erasure-requested material appears
+  in the selected content inspected at the amendment base.
