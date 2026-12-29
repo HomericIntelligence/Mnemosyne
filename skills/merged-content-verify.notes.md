@@ -102,6 +102,41 @@ with `git merge-tree --write-tree <merge-parent> <reviewed-head>` and compare
 it with the merge commit tree. A different tree names content that a clean
 merge of the reviewed head and the merge parent would not produce.
 
+## Squash merge message after a reversing commit
+
+A verifier checked a closed bug after a pull request was squash-merged. The
+merged commit message named two changes: a cap on the test-runner version in
+the dependency manifest and lock file, and a generic digest-pin check for one
+configuration file. The merged tree contained the digest check but not the cap.
+
+The verifier read the squash-merge commit stat, saw that only the test file
+changed, and reopened the closed bug with a finding that the cap never landed.
+
+The pull request had two commits. The first added the cap and the digest check.
+The second deliberately removed the cap and kept the digest check, because two
+other merged changes had repaired the test-runner problems that the cap
+protected against. The squash merge recorded the first commit's message over
+the final tree.
+
+The diagnosis:
+
+```bash
+gh pr view <n> --json commits --jq '.commits[] | "\(.oid[0:8]) \(.messageHeadline)"'
+git log -1 <reversing-commit> --format=%B
+git show <base>:<manifest> | grep -n "<runner>"
+```
+
+The second commit message gave the reason, and the merged tree contained the
+two repairs. The affected tests passed under the test-runner version that the
+manifest resolves (the local environment had an older version installed). The
+record was corrected with that evidence, and the bug stayed closed.
+
+Reusable outcome: a squash-merge message that names a change absent from the
+merged tree can come from a later commit that removed the change on purpose.
+List the pull request commits and read the last commit's message before you
+reopen an issue or re-land a change, then verify the reversal's reason on the
+merged tree and with the CI-resolved tool version.
+
 ## Privacy review
 
 This note keeps the generalized pattern only. It removes repository paths,
