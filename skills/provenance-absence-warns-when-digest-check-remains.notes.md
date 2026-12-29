@@ -157,3 +157,36 @@ absence:
 Do not change the provenance classification rule to accommodate the harness
 condition. The unrelated warning does not make an optional-record gap, and it
 does not turn a required trust failure into a warning.
+
+## Follow-up source case: release-controlled signature approval
+
+A release installation and admission path rejected a literal unsigned signer
+and all-zero signature digests. It did not verify a signature over the release
+manifest or compare the signer and trust root with independent approval.
+Review showed that a modified release could recompute its manifest and artifact
+digests, invent self-consistent signature fields, and reach consumer import.
+
+The correction separated release evidence from trust approval:
+
+- Retain the signature bundle and trust root as release evidence, but do not
+  let their presence or self-declared digests establish approval.
+- Read the approved signer identity, issuer, and trust root from independent
+  inputs outside release-controlled asset and installation directories.
+- Verify the retained signature over the exact canonical unsigned manifest.
+  Bind the bundle, trust root, and transparency-log identity to the approved
+  verification result.
+- Verify before installation state mutation and again before consumer import.
+  Preserve the verified approval in the deployment record.
+
+The inspected source tests cover these decision branches:
+
+- exact canonical payload and approved-signer verification;
+- rejection after a manifest change;
+- verification before consumer import;
+- refusal when the approved trust root comes from release-controlled storage;
+- refusal before installation state mutation when signature verification
+  fails.
+
+Knowledge capture inspected the implementation and tests. It did not rerun the
+source project's tests or its real release lane. The lesson therefore records
+reviewed behavior and test design, not a new execution result.

@@ -1,9 +1,9 @@
 ---
 name: provenance-absence-warns-when-digest-check-remains
-description: "Register, admit, or release an artifact whose optional provenance record is absent, unverifiable, or names a different revision with a warning instead of a refusal, when independent content-digest verification remains. Record the observed label in the durable record, and resolve a catalog pin per cluster. Classify optional-record gaps by producer-owned exception type or structured reason, not message text. Keep required trust-receipt mismatches, unreadable artifact bytes, and unrelated verification failures on their failure paths. Use when an admission, adoption, or release-authoring gate refuses a present-but-different provenance label or a typed trace gap, or when a test must prove a decision warning without counting an unrelated ambient drift warning."
+description: "Register, admit, or release an artifact whose optional provenance record is absent, unverifiable, or names a different revision with a warning instead of a refusal, when independent content-digest verification remains. Record the observed label in the durable record, and resolve a catalog pin per cluster. Classify optional-record gaps by producer-owned exception type or structured reason, not message text. Keep required trust-receipt mismatches, unreadable artifact bytes, and unrelated verification failures on their failure paths. Use when an admission, adoption, or release-authoring gate refuses a present-but-different provenance label or a typed trace gap, when a test must prove a decision warning without counting an unrelated ambient drift warning, or when a required signed release must be authenticated independently of its own manifest and asset directory."
 category: architecture
 date: 2026-11-17
-version: "1.4.0"
+version: "1.5.0"
 user-invocable: false
 tags:
   - provenance
@@ -21,6 +21,9 @@ tags:
   - test-isolation
   - warning-count
   - temporary-root
+  - signature-verification
+  - independent-trust-policy
+  - canonical-manifest
 ---
 
 # Provenance Absence Warns When Digest Check Remains
@@ -56,6 +59,9 @@ Use this skill when:
   unrelated exception can contain that text and incorrectly select adoption.
 - The producer already has an exception type or structured reason for an
   optional-record gap, but the adoption boundary does not use it.
+- A release or admission boundary requires publisher authentication, but the
+  release manifest or asset directory supplies the signer identity, signature
+  metadata, or trusted root that the boundary treats as approval.
 
 Do not apply this rule when the record is itself required trust evidence. A
 signature that authenticates the publisher, an entitlement that authorizes the
@@ -64,7 +70,9 @@ optional traceability. Its absence or mismatch stays a refusal. Unreadable
 artifact bytes and unrelated verification failures also keep their failure
 outcomes. A present-but-different optional revision label is not required trust
 evidence when the content digest remains the authority; record the observed
-label, not the expected pin.
+label, not the expected pin. A required signed release has the same refusal
+rule when its signature metadata is only self-consistent. Self-declared fields
+do not authenticate the publisher.
 
 ## Verified Workflow
 
@@ -79,6 +87,7 @@ Classify the evidence role and failure before you choose the outcome:
 | One catalog pin covers several clusters, and one cluster stages a different revision | Treat the pin as a default, not one global content identity. Resolve the pin per cluster. Admit the staged revision on its verified content, record the observed label, and emit one warning. |
 | A replica registers with an identity, release, or capacity fingerprint that differs from the runtime record, and it serves correctly | Warn and accept. Log both values. Refusing keeps a healthy serving replica out of the pool. Refuse only when continuing gives broken software, such as an incompatible interface. |
 | Required trust receipt is absent, invalid, or pins different bytes than the artifact | Refuse. This is a trust failure, not an optional gap. |
+| A required signed release supplies its own signer fields, signature digests, or trust-root approval | Refuse self-approval. Verify the retained signature over the exact canonical unsigned manifest against an independently approved signer, issuer, and trust root before durable mutation or admission. |
 | Unrelated verification exception, even when its message contains an optional-record marker | Keep its existing failure outcome. Do not adopt, register, or change durable state. |
 | Artifact bytes cannot be hashed or read | Refuse. |
 
@@ -102,7 +111,13 @@ Classify the evidence role and failure before you choose the outcome:
    the artifact bytes against the pinned digest before adoption, and every
    later use must repeat that comparison. Add either missing check before you
    relax the gate. Without continuing verification, a changed artifact serves
-   silently.
+   silently. For a required signed release, treat signer identities, signature
+   digests, trusted-root digests, and trusted-root bytes in release-controlled
+   storage as claims, not approval. Keep the approved signer, issuer, and trust
+   root outside release-controlled inputs. Verify the retained signature over
+   the exact canonical unsigned manifest. Check the supplied signature bundle
+   and trust root against the independent pins before installation state
+   changes, and repeat the verification before consumer admission.
 4. Split the messages. Give the warning and the refusal different text. A
    warning names the missing record and the command that restores it. A
    refusal names the integrity failure. Messages are diagnostics, not branch
@@ -128,8 +143,12 @@ Classify the evidence role and failure before you choose the outcome:
    optional-record marker must keep its failure outcome and leave registration
    unchanged. Typed absent and mismatched optional records must adopt only
    after independent content verification succeeds. Retain required-receipt
-   refusal and unreadable-byte tests. After the split, re-check that each test
-   reaches the branch it names; a refusal wrapper can mask coverage.
+   refusal and unreadable-byte tests. For a required signed release, change
+   the manifest and recompute every manifest-owned digest. The self-consistent
+   forgery must still refuse before durable mutation or admission. Also test
+   an unapproved signer, an unapproved trust root, and the valid signed case.
+   After the split, re-check that each test reaches the branch it names; a
+   refusal wrapper can mask coverage.
 9. Isolate the warning stream before you assert warning evidence. A host
    temporary root can exceed a runtime socket path bound and emit an unrelated
    fallback drift warning before the decision under test. Use a short
@@ -150,6 +169,7 @@ keep the refusal. Report that condition instead of degrading silently.
 | 5 | A registration-time check rejected a replica whose identity or capacity fingerprint differed from the runtime record. | The replica was healthy and serving; the fingerprint is traceability, not a safety property. The pool lost capacity. | A mismatch of identity, digest, release, or fingerprint warns and accepts. Request-time authentication and pre-launch trust-boundary checks stay strict. |
 | 4 | Refuse a release because the staged artifact names a different revision than the catalog pin. | The content digest passed and the artifact was valid; the gate treated an optional label as required trust evidence and blocked a legitimate cluster revision. | Warn, record the observed revision, keep the content-digest check, and resolve the pin per cluster. |
 | 6 | Count raw stderr lines in an admission warning test. | A long default temporary root emitted an unrelated fallback drift warning before the decision. One-warning and no-warning assertions then failed. | Isolate the temporary root or assert the structured decision event. Do not treat raw stderr volume as decision evidence. |
+| 7 | Accept a required signed release after rejecting only an unsigned marker and zero digests. | A modified release could recompute its manifest and signature fields, supply its own trust root, and pass self-consistency checks without publisher authentication. | Treat release-controlled signature metadata as untrusted claims. Verify the canonical bytes against an independent signer and trust policy before durable mutation or admission. Test a recomputed self-consistent forgery. |
 
 ## Results & Parameters
 
@@ -177,6 +197,13 @@ The release or admission continues when the content check succeeds. A catalog
 pin that covers several clusters is resolved per cluster; one cluster's pin
 does not decide another cluster's staged artifact.
 
+A required signed release produces these authentication results:
+
+- The approved signer, issuer, and trust root come from independent inputs.
+- The retained signature verifies over the exact canonical unsigned manifest.
+- A self-consistent forgery refuses before durable mutation or consumer
+  admission.
+
 An unrelated exception with the optional-record marker produces no adoption,
 registration, or other durable state change. Its original failure remains
 visible to the caller.
@@ -188,6 +215,7 @@ visible to the caller.
 | An inference-serving control plane | An admission verb that registers a serving image for one model | The image lacked an embedded build record and sidecar receipt; registration moved from refusal to digest-only with a warning, and the launch walk re-verified the digest at each submission. See [notes](./provenance-absence-warns-when-digest-check-remains.notes.md). |
 | An inference-serving control plane | Optional embedded-record classification at adoption | A marker-lookalike regression exposed text-based false-positive adoption. Producer-owned exception identity restored refusal for unrelated errors while typed optional gaps retained digest-only adoption. See [notes](./provenance-absence-warns-when-digest-check-remains.notes.md). |
 | An inference-serving control plane | Multi-cluster release authoring | A staged model checkpoint named a measured revision while a catalog pinned a newer sealed revision. The authoring gate refused; the content digest remained authoritative. The gate now warns and records the staged revision. See [notes](./provenance-absence-warns-when-digest-check-remains.notes.md). |
+| A release installation and admission boundary | Required publisher authentication | Review found that self-declared signature fields did not authenticate a modified release. The correction added independent trust approval and canonical signature verification, with behavior tests inspected during knowledge capture but not rerun. See [notes](./provenance-absence-warns-when-digest-check-remains.notes.md). |
 
 ## References
 
