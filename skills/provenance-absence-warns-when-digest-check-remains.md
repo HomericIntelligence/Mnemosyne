@@ -1,9 +1,9 @@
 ---
 name: provenance-absence-warns-when-digest-check-remains
-description: "Register, admit, or release an artifact whose optional provenance record is absent, unverifiable, or names a different revision with a warning instead of a refusal, when independent content-digest verification remains. Record the observed label in the durable record, and resolve a catalog pin per cluster. Classify optional-record gaps by producer-owned exception type or structured reason, not message text. Keep required trust-receipt mismatches, unreadable artifact bytes, and unrelated verification failures on their failure paths. Use when an admission, adoption, or release-authoring gate refuses a present-but-different provenance label or a typed trace gap."
+description: "Register, admit, or release an artifact whose optional provenance record is absent, unverifiable, or names a different revision with a warning instead of a refusal, when independent content-digest verification remains. Record the observed label in the durable record, and resolve a catalog pin per cluster. Classify optional-record gaps by producer-owned exception type or structured reason, not message text. Keep required trust-receipt mismatches, unreadable artifact bytes, and unrelated verification failures on their failure paths. Use when an admission, adoption, or release-authoring gate refuses a present-but-different provenance label or a typed trace gap, or when a test must prove a decision warning without counting an unrelated ambient drift warning."
 category: architecture
 date: 2026-11-17
-version: "1.3.0"
+version: "1.4.0"
 user-invocable: false
 tags:
   - provenance
@@ -18,6 +18,9 @@ tags:
   - release-authoring
   - revision-label
   - per-cluster
+  - test-isolation
+  - warning-count
+  - temporary-root
 ---
 
 # Provenance Absence Warns When Digest Check Remains
@@ -127,6 +130,12 @@ Classify the evidence role and failure before you choose the outcome:
    after independent content verification succeeds. Retain required-receipt
    refusal and unreadable-byte tests. After the split, re-check that each test
    reaches the branch it names; a refusal wrapper can mask coverage.
+9. Isolate the warning stream before you assert warning evidence. A host
+   temporary root can exceed a runtime socket path bound and emit an unrelated
+   fallback drift warning before the decision under test. Use a short
+   node-local temporary root, or select the structured decision event. Do not
+   treat a raw stderr line count, or a raw stderr absence check, as proof that
+   the decision emitted one warning or no warning.
 
 If the downstream re-verification point is unavailable and cannot be added,
 keep the refusal. Report that condition instead of degrading silently.
@@ -140,6 +149,7 @@ keep the refusal. Report that condition instead of degrading silently.
 | 3 | Classifying optional-record gaps with message substrings at the consumer. | An unrelated verification exception contained the marker and incorrectly selected digest-only adoption. The positive gap cases passed, so they did not expose the false-positive branch. | Preserve a producer-owned type or structured reason. Add a marker-lookalike regression that asserts refusal and unchanged durable state, in addition to typed positive adoption cases. |
 | 5 | A registration-time check rejected a replica whose identity or capacity fingerprint differed from the runtime record. | The replica was healthy and serving; the fingerprint is traceability, not a safety property. The pool lost capacity. | A mismatch of identity, digest, release, or fingerprint warns and accepts. Request-time authentication and pre-launch trust-boundary checks stay strict. |
 | 4 | Refuse a release because the staged artifact names a different revision than the catalog pin. | The content digest passed and the artifact was valid; the gate treated an optional label as required trust evidence and blocked a legitimate cluster revision. | Warn, record the observed revision, keep the content-digest check, and resolve the pin per cluster. |
+| 6 | Count raw stderr lines in an admission warning test. | A long default temporary root emitted an unrelated fallback drift warning before the decision. One-warning and no-warning assertions then failed. | Isolate the temporary root or assert the structured decision event. Do not treat raw stderr volume as decision evidence. |
 
 ## Results & Parameters
 

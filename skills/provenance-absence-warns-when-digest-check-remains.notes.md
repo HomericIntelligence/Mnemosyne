@@ -140,3 +140,20 @@ A default temp directory that exceeds a unix socket path bound emitted one
 extra drift note per test and shifted index-based drift assertions in the
 admission suite. A short node-local temp directory gave a clean verdict on
 this host. This is a test-harness condition, not part of the rule.
+
+A later bounded qualification and release-authoring run reproduced the same
+condition on a host with a long default temporary root. Tests that counted
+drift-warning lines, or required their absence, failed when a
+temporary-root fallback warning entered the captured stream before the
+decision under test. The warning assertions therefore measured the host
+temporary path, not the admission decision.
+
+Use one of these test conditions before you assert a warning count or warning
+absence:
+
+- give the test a short node-local temporary root; or
+- select the structured decision event instead of counting raw stderr lines.
+
+Do not change the provenance classification rule to accommodate the harness
+condition. The unrelated warning does not make an optional-record gap, and it
+does not turn a required trust failure into a warning.
