@@ -1,13 +1,13 @@
 ---
 name: planning-check-already-shipped-before-planning
-description: "Check whether follow-up work already exists before planning or re-running it. Use for stale issue paths, counts, uncommitted work, partial delivery, closeout evidence, multi-item issues with a recorded remainder, re-dispatched task runs, and a fresh planning dispatch on an issue that already has an open pull request."
+description: "Check whether follow-up work already exists before planning or re-running it. Use for stale issue paths, counts, uncommitted work, partial delivery, closeout evidence, multi-item issues with a recorded remainder, re-dispatched task runs, a fresh planning dispatch on an issue that already has an open pull request, and a mapping plan bound to a historical evidence-base commit."
 category: architecture
-date: 2026-11-07
-version: "2.6.0"
+date: 2026-12-29
+version: "2.7.0"
 user-invocable: false
 license: BSD-3-Clause
 verification: verified-local
-tags: [planning, already-shipped, stale-premise, extraction, migration, provenance, closeout, partial-delivery, remainder-list, class-conversion, cross-repo, acceptance-criteria, replan, redispatched-task, duplicate-report, open-pr-delivers-diff-only, plan-artifact-separate, rebind-review-conditions]
+tags: [planning, already-shipped, stale-premise, extraction, migration, provenance, closeout, partial-delivery, remainder-list, class-conversion, cross-repo, acceptance-criteria, replan, redispatched-task, duplicate-report, open-pr-delivers-diff-only, plan-artifact-separate, rebind-review-conditions, evidence-base-commit, bound-base-commit, plan-review]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/planning-check-already-shipped-before-planning.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -49,6 +49,9 @@ plans and sibling-repository CI retain their documented evidence limits.
 - A fresh planning dispatch arrives on an issue whose body still carries the pre-implementation
   state, for example an early planning label or stale cited line content, and the session context
   may already hold a prior plan, a plan-review GO, and an open pull request for that issue.
+- A mapping or closeout plan binds its evidence to a historical base commit that is an ancestor of
+  the default branch, cites exact lines and counts there, and states that later default-branch
+  movement does not change the mapping.
 
 ## Verified Workflow
 
@@ -116,6 +119,33 @@ implements the requested behavior, is the landed fix.
 Inspect every worktree. `git log` cannot reveal an uncommitted implementation in a sibling checkout.
 For each candidate, compare status, branch, base, and the relevant paths. Never overwrite or absorb
 uncommitted work while performing this read-only investigation.
+
+### 1a. Verify at a declared evidence-base commit
+
+A plan can bind its evidence to one historical base commit instead of the current default-branch
+tip. Later merges can remove the cited files or change their counts, and the plan states that this
+movement does not change its mapping. Verify the claim at the bound commit, not at the tip:
+
+```bash
+# Prove the bound commit is on the default-branch lineage.
+git merge-base --is-ancestor <evidence-base> origin/<branch> && echo "bound base is on the lineage"
+
+# Read each cited line range at the bound commit without a checkout.
+git show <evidence-base>:<cited-path> | nl -ba | sed -n '<first>,<last>p'
+
+# Compare a counted set at the delivery merge commit and at the evidence base.
+git show <delivery-merge>:<counted-path> | <count-command>
+git show <evidence-base>:<counted-path> | <count-command>
+git log --oneline <delivery-merge>..<evidence-base> -- <counted-path>
+```
+
+Use the default-branch tip only when the plan binds no base commit. A missing path or a changed
+count at the tip is not citation drift when the plan binds an older ancestor commit; record the
+base result instead. When the plan names a delivery commit and a reviewed head, verify both at the
+forge (`mergeCommit.oid` and `headRefOid`). For the signature check of a forge-signed merge commit,
+use the forge verification record and the final DCO trailer as
+[the commit-signing entry](./git-commit-signing-failures-and-setup.md) directs; local `%G?` can
+return `E` ("cannot check signature") when the forge key is not in the local keyring.
 
 ### 2. Verify prior runs of a re-dispatched task
 
@@ -273,6 +303,7 @@ If code comments attribute work to an ADR, open the ADR itself; comments are not
 | Re-run a dispatched task from its snapshot prompt | Started the task again after an earlier run had completed it and posted the report | The prompt described stale state, and no run compared the latest report with live state before acting | Bind live state and the latest report first; when they already satisfy the criteria, verify, record the verdict, and add no new report |
 | Stop the plan because the open pull request already holds the change | The issue still cited the defect and carried an early planning label, so a duplicate one-line fix looked likely; stopping would also have left the prior review conditions unbound | An open pull request delivers only its diff, not the planning artifact; the prior plan named a test baseline that later measurement did not reproduce | Separate the deliverables: mark the implementation complete, re-bind every retained review condition at the current tip with a measured baseline, and plan only the residual work |
 | Mark a row `retained` while a retired decision option is still live in it | A row was placed in the retained group because most of its requirements still applied | The owner decision retired a decision option, and that row still offered the option, so the row blocked the requirement | Test retired options separately from retained requirements, and mark each row that still carries a retired option as blocking |
+| Check a bound-base plan at the default-branch tip | Grepped and counted the cited paths at the tip while the plan bound an older ancestor commit | Later legitimate removals made the cited files absent and the counts zero, which looked like drifted citations | Prove ancestor status, then read cited lines and counts with `git show <base>:<path>`; compare counts at the delivery merge commit and the evidence base |
 
 ## Results & Parameters
 
@@ -288,6 +319,7 @@ If code comments attribute work to an ADR, open the ADR itself; comments are not
 | Re-dispatched task is already complete | Live head/base/label/check state plus the latest prior report that matches it; deliver no new report |
 | Implementation already delivered by an open pull request | The pull request diff equals the whole requested change, plus live head, base, merge state, and gate label; the planning artifact is still owed |
 | Closeout is ready | All mapped criteria and repository-required checks pass |
+| Plan binds a historical evidence base | Ancestry proof plus cited lines and counts read at that exact commit; boundary count change from the delivery commit to the base; tip movement is not drift |
 
 ## Verified On
 
@@ -304,6 +336,11 @@ If code comments attribute work to an ADR, open the ADR itself; comments are not
 - 2026-11-07 amendment: the blocked-row classification for a retired decision option was exercised
   in a read-only plan review; the finding and the corrected classification were recorded, and the
   implementation stayed out of scope (`verified-local`).
+- 2026-12-29 amendment: read-only independent review of an already-satisfied plan bound to an
+  ancestor evidence base; verified forge merge provenance, every cited line at the base, counts at
+  the delivery merge commit and at the base, and linked tracker states. Tip verification would
+  have reported false drift because later removals emptied the manifest. The plan deferred its
+  re-validation command, so no test result was claimed (`verified-local`).
 - Individual case outcomes and limitations are indexed in
   [the notes](./planning-check-already-shipped-before-planning.notes.md).
 
