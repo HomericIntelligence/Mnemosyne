@@ -1,13 +1,13 @@
 ---
 name: plan-review-strict-rubric-iteration
 license: BSD-3-Clause
-description: "Improve implementation plans with relevant engineering principles and actionable review findings. Use for design tradeoffs, incomplete handoffs, revisions that need another review, plan revisions whose amendment block or binding block carries a stale or superseded requirements identity, plan revisions after an owner directive changes an acceptance criterion mechanism or claims a carve-out from another plan (including a closure condition that scopes diagnostic audit greps to the retained survivors), plans whose file, symbol, or line locators must be proved against the tree before a verdict, and plans whose hosted-run failure claims or file exclusions must be proved from the run's per-node job log."
+description: "Improve implementation plans with relevant engineering principles and actionable review findings. Use for design tradeoffs, incomplete handoffs, revisions that need another review, plan revisions whose amendment block or binding block carries a stale or superseded requirements identity, plan revisions after an owner directive changes an acceptance criterion mechanism or claims a carve-out from another plan (including a closure condition that scopes diagnostic audit greps to the retained survivors), plans whose file, symbol, or line locators must be proved against the tree before a verdict, plans whose cited single-line literals must be proved to bind the named entity rather than a sibling call, and plans whose hosted-run failure claims or file exclusions must be proved from the run's per-node job log."
 category: architecture
 date: 2026-06-11
-version: "1.7.0"
+version: "1.8.0"
 user-invocable: false
 verification: verified-local
-tags: [plan-review, architecture, github-issues, design-docs, rubric, requirements-identity, amendment-rebinding, stale-binding, dependency-set-drift, issue-deduplication, locator-verification, citation-verification, claim-verification, false-completion, owner-directive, mechanism-rebind, cross-plan-carveout, capability-gate, fail-closed, hosted-evidence, run-log-verification, failure-attribution, carve-out-closure, audit-grep-scope, survivor-allowlist, residual-erasure-sweep, advisory-vs-blocking]
+tags: [plan-review, architecture, github-issues, design-docs, rubric, requirements-identity, amendment-rebinding, stale-binding, dependency-set-drift, issue-deduplication, locator-verification, citation-verification, claim-verification, false-completion, owner-directive, mechanism-rebind, cross-plan-carveout, capability-gate, fail-closed, hosted-evidence, run-log-verification, failure-attribution, carve-out-closure, audit-grep-scope, survivor-allowlist, residual-erasure-sweep, advisory-vs-blocking, sibling-binding, literal-line-binding, enclosing-call]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/plan-review-strict-rubric-iteration.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -42,6 +42,10 @@ history-cleanup-date: "2026-09-20"
 | **Objective** | Add the carve-out closure check: verify that a closure condition's diagnostic audit greps name the allowed survivors and the owning task, require zero matches elsewhere, and have no residual erasure demand in another plan section. |
 | **Version** | 1.7.0, minor bump: a closure-condition audit grep can still demand zero matches across the retained carve-out sites, or another section or test can still demand their deletion (carries the 1.6.0 hosted-run check). |
 | **Verification** | verified-local: one read-only closure check of a required finding verified two diagnostic audit greps against the tree, the carve-out boundary, and the plan sections; it found zero blocking residuals and one advisory test-scope note. |
+| **Date** | 2026-12-29 |
+| **Objective** | Add the sibling-binding check: prove that a cited single-line literal belongs to the named entity, not to a sibling call or assignment with the same literal value, and check that range boundaries belong to the claimed block. |
+| **Version** | 1.8.0, minor bump: a cited line can hold the exact literal of the claim inside a different sibling binding, so phase 2 reads the enclosing statement and resolves the entity argument (carries the 1.7.0 carve-out closure check). |
+| **Verification** | verified-local: one round-1 independent plan review found a file-mode literal at the cited line inside a sibling directory's setup call; the named directory's call used the same literal on a later line, and the finding closed the review as a minor required invalid-reference finding. |
 
 ## When to Use
 
@@ -55,6 +59,7 @@ history-cleanup-date: "2026-09-20"
 - An owner directive changes the mechanism of an acceptance criterion, for example from an operator opt-in or a check removal to automatic capability detection
 - A plan states a sequencing contract that carves work out of another plan, and names the symbols, call sites, or test sites that stay, flip, or are removed
 - The plan cites files, symbols, or line ranges, or it claims that the current code already satisfies a requirement
+- The plan cites a property of a named entity at one line that holds a literal inside a routine with repeated sibling calls or assignments, and sibling bindings share the same literal values
 - The plan records a hosted CI or nightly run as red and states which areas, files, or nodes failed, or that no failure is in a cited file
 - A review finding's closure condition requires diagnostic audit greps to allow only the named survivors of a carve-out and zero matches elsewhere
 - A revised plan keeps a helper in one step while another step, acceptance criterion, or test still demands its deletion
@@ -79,6 +84,9 @@ gh issue comment {issue_number} --repo {owner}/{repo} --body-file /tmp/plan{issu
 rg -n '<cited symbol or text>' <cited path>
 sed -n '<start>,<end>p' <cited path>
 ls <cited path with a glob for uncertain names>
+
+# Read the enclosing statement around a single-line literal citation
+sed -n "$((line-8)),$((line+8))p" <cited path>
 
 # Prove a cited hosted-run failure claim from per-node FAILED lines
 gh run view <run-id> --repo {owner}/{repo} --json conclusion,headSha,jobs
@@ -168,6 +176,17 @@ only after you prove each locator.
    waive it because the plan marks the run as out of scope. Confirm that the cited head is
    the intended revision and an ancestor of the review base; an accurate per-node log can
    also add hosted proof for the plan's root cause.
+9. **Prove that a cited literal binds the named entity.** A cited line can contain the
+   exact literal of the claim (a mode, constant, flag, or message) while the enclosing
+   statement or call belongs to a different sibling: repeated setup calls or table rows
+   often share the same literal argument values. For a single-line or fragmentary literal
+   citation, read the enclosing statement or call and resolve the argument that names the
+   claimed entity (path, key, directory, variable, or record). Report the citation as
+   "present at a different location" when the literal match sits under another sibling,
+   and give the line whose enclosing statement names the claimed entity. Also check that
+   the first and last lines of a cited range belong to the claimed block: a start line
+   that is the tail of a preceding statement, or an end line that is a following import
+   or comment, is a minor range note when the named fact is still inside the range.
 
 #### Phase 2a: First Review Round
 
@@ -190,7 +209,7 @@ only after you prove each locator.
    - Update the canonical plan when publication is authorized
 2. Re-review ONLY the revised plans (not the GO plans)
 3. Re-review when revisions or unresolved material findings justify it. Continue authorized implementation once its decisions are sufficiently clear; avoid rounds that add no useful evidence.
-4. Run the Phase 2 locator and hosted-run checks again on a revised plan. A revision can add new locators, move existing ones, or change a failure claim.
+4. Run the Phase 2 locator, sibling-binding, and hosted-run checks again on a revised plan. A revision can add new locators, move existing ones, or change a failure claim.
 
 #### Phase 4: Final Compilation
 
@@ -249,6 +268,7 @@ Round 4: Fix minor findings → post final task descriptions
 | Audit grep that demands zero matches everywhere | Accepted the validation-block grep because it matched the closure condition's command shape | The comment still required zero matches in the whole tree, so the audit fails on the retained carve-out sites after the planned edits | Read the audit comment as part of the contract: name the survivors and the owning task, and require zero matches only outside them |
 | Residual erasure demand left in another section | Accepted the plan because its removal step kept the retained carve-out sites | Another step, acceptance criterion, or behavior test still required deleting the same sites, so the revision contradicted its own carve-out | Sweep removal steps, acceptance criteria, behavior tests, and validation notes for residual erasure demands against the carve-out |
 | Unscoped test phrase treated as a blocking contradiction | Flagged a behavior test with an unscoped "no call" phrase as a conflict with the carve-out | The test carried a scoping clause that excluded the retained path, so the text did not clearly require deleting the retained sites | Treat a reconciling scoping clause as advisory and block only when the text clearly requires deleting the retained sites |
+| Literal match accepted as the cited claim | A plan cited a file-mode literal on a named directory at one line, and the literal appeared at that line, so the review accepted the locator | The line was the mode argument of a sibling directory's setup call in the same routine; the named directory's call used the same literal on a later line | Read the enclosing call or assignment and resolve the argument that names the claimed entity before you accept a single-line literal citation |
 
 ## Results & Parameters
 
@@ -288,6 +308,15 @@ Ambiguity:      advisory when a scoping clause reconciles the wording; blocking 
 Verdict:        per claim — resolved, partial, or still_present; blocking residuals separate from advisory items
 ```
 
+### Sibling-Binding Check
+
+```text
+Cited line:    read the enclosing statement or call, not only the cited line
+Named entity:  resolve the path, key, directory, variable, or record argument at that statement
+Sibling match: same literal under a sibling binding -> present at a different location; give the entity's line
+Range boundary: first and last cited lines belong to the claimed block; boundary drift is a minor range note
+```
+
 ### Optional Verdict Format
 
 When a consuming workflow expects GO/NOGO, use its required format. Otherwise,
@@ -318,3 +347,4 @@ Verdict: NOGO — Plan needs changes before implementation (explain what in the 
 | isolated planning review | Independent round-2 review of a plan revision after an owner directive changed one acceptance criterion from an operator opt-in to automatic capability detection | Proved every cited path and line range against the tree; checked the requirement map against the current criteria, the cross-plan carve-out against the owning plan, the capability-gate semantics, and the four planned tests. Result: pass with no blocking finding and three non-blocking advisories. |
 | private repository, issue-plan review round | Round-1 review of a verification-and-closeout plan with one partial-RED criterion | The plan recorded the latest nightly as red but stated that no failure was in the reviewed test file. The job log showed four failed nodes there, including the plan's own RED node. Result: NO-GO with one required minor unsupported-claim finding; the corrected attribution also corroborated the plan's root cause. |
 | isolated planning review | Closure verification of one required finding on a revised plan with two diagnostic audit greps and a retention carve-out | Ran the exact greps on the tree, confirmed the survivor allowlists and the removal of the non-survivor match, swept all plan sections for residual erasure demands, and classified one unscoped behavior-test phrase as advisory. Result: resolved with zero blocking residuals. |
+| private repository, issue-plan design-record review | Round-1 review of a prose-only design-record plan whose evidence block cited a file-mode literal on a named directory and two boundary-inclusive line ranges | The literal appeared at the cited line inside a sibling directory's setup call; the named directory's call used the same literal on a later line. Result: NO-GO with one minor required invalid-reference finding; the remaining code anchors verified exactly. |
