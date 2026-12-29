@@ -1,16 +1,18 @@
 ---
 name: backup-before-state-mutation
 license: BSD-3-Clause
-description: "Never mutate shared persistent state without a verified restorable snapshot of the affected scope first; when a full dump is impractical, snapshot exactly the mutation's effect surface with a manifest and restore instructions. Use before database writes, bulk deletes, revocations, or migrations, especially when full-backup tooling or volume makes naive dumps infeasible. Also use when a delete is justified by a claim that the data already lives in another location: verify that copy's coverage before deleting the original. For a reusable cache, identify the canonical copy and verify each duplicate by content identity and active-use checks before deletion. When a migration makes a new root canonical while the live configuration still pins the legacy root, resolve the pin first and keep both copies until it moves. A zero-reference scan of readable configuration does not prove non-use while a live consumer reads configuration you cannot read: ask the owner, and keep a name protected when the owner or a consumer re-creates it."
+description: "Never mutate shared persistent state without a verified restorable snapshot of the affected scope first; when a full dump is impractical, snapshot exactly the mutation's effect surface with a manifest and restore instructions. Use before database writes, bulk deletes, revocations, or migrations, especially when full-backup tooling or volume makes naive dumps infeasible. Also use when a delete is justified by a claim that the data already lives in another location: verify that copy's coverage before deleting the original. For a reusable cache, identify the canonical copy and verify each duplicate by content identity and active-use checks before deletion. When a migration makes a new root canonical while the live configuration still pins the legacy root, resolve the pin first and keep both copies until it moves. A zero-reference scan of readable configuration does not prove non-use while a live consumer reads configuration you cannot read: ask the owner, and keep a name protected when the owner or a consumer re-creates it. For incremental rollback journals, derive each action from pre-mutation state and record an existing object's restore action only after its backup succeeds."
 category: architecture
 date: 2026-10-23
-version: "1.4.0"
+version: "1.5.0"
 user-invocable: false
 tags:
 - backup
 - mutation-safety
 - snapshot
 - restore-executability
+- rollback-journal
+- fault-injection
 - operations
 ---
 
@@ -32,6 +34,7 @@ Use this skill when:
 - A revert path may be needed (incident response, first-time procedure, manually assisted recovery).
 - A full backup is impractical: the datastore's volume is dominated by history you will not touch, the platform's dump client is not installed on your access nodes, or credentials for the backup tool are unavailable — but the mutation touches a small, identifiable scope.
 - The user or a note says the data is "already backed up" elsewhere and you are about to delete the original (space cleanup, retiring a directory).
+- An incremental mutation creates rollback entries while it backs up objects. A backup failure can make an incorrect entry damage the original state during recovery.
 - A standing rule applies: "no changes without a backup." Treat the gate as part of the mutation, not optional prep.
 
 ## Verified Workflow
@@ -59,6 +62,16 @@ Scope deliberately rather than fully when the datastore partitions cleanly. In a
 Make restoration executable, not aspirational. Put the exact restore commands (or a pointer to them) in the snapshot directory itself, keep a machine-readable manifest, and prefer formats that restore per-object (per-table CSV/COPY dumps restore selectively; opaque full-system dumps often cannot be read without the original tooling). When platform tooling is missing, use the application's own client library export (e.g. `COPY ... TO STDOUT`) — tooling independence matters more than format elegance.
 
 Verify before you depend. Check decompression integrity and parity of counts against live objects. Then mutate, and leave the coupling record: snapshot id ↔ mutation id, in whichever log is canonical for the operation. See [notes](backup-before-state-mutation.notes.md) for the generalized procedure, manifest fields, and verification checklist used in production.
+
+### Make each rollback entry agree with the pre-mutation state
+
+An incremental mutation can build a rollback journal while it backs up objects one at a time. A journal entry authorizes a recovery action. Do not record that action before the state and backup that authorize it are known.
+
+1. Read the pre-mutation inventory. Classify each object as absent or present independently of the rollback journal.
+2. For an absent object, use a distinct create marker only when the mutation can create that object. Never use this marker for an existing object or an incomplete backup.
+3. For a present object, complete and verify its backup before you add its restore entry. If the backup fails, stop before that object changes and leave no rollback entry for it. Recovery must treat a missing entry as no authorized action, not as permission to delete.
+4. If the implementation must reserve an entry early, use an explicit pending state that recovery ignores. Do not overload a create marker or an empty value as a pending state.
+5. Inject a backup fault for an existing object. Assert that the operation fails before mutation, recovery does not delete the object, and its original content remains. Add a separate absent-object case to prove that the two branches stay distinct.
 
 ### Verify a claimed existing copy before deleting the original
 
@@ -98,6 +111,7 @@ Use an explicit age gate when age is part of the decision. `find -mtime +1` matc
 | Using `-mtime +1` for a 24-hour gate | Set a 24-hour age gate with `find -mtime +1` and labeled skipped entries as "modified within 24 hours" | `-mtime +1` matches entries older than 48 hours, so entries 43 to 47 hours old were skipped | Use `-mmin +1440` for 24 hours, or `-mtime +0` for more than 24 hours, and make the label match the expression |
 | Treating the new canonical copy as the duplicate | Compared a legacy store copy and a new store copy by content identity, saw that live consumer manifests still pinned the legacy path, and labeled the new copy redundant | Deleting the new copy would destroy the designated future location; deleting the legacy copy would break the live consumers | Keep both copies until the consumer pin moves; make the pin change the tracked next step |
 | Trusting a readable-configuration zero-reference scan | Scanned the repository, the deployed configuration, the public projection, and operational scripts for the artifact name, found no hits, moved the artifact, and labeled it retired | A live component read that exact name from a service-private record that the scan identity could not read; after the move the owner restored the name as a link to a byte-identical copy because production needed it | A zero-hit scan is not proof of non-use while a live consumer can read configuration you cannot read. Ask the owner, and treat a re-created name as authoritative and protected |
+| Pre-registering a rollback create marker | Wrote the marker before checking the pre-mutation inventory and copying an existing object | The backup failed, and recovery interpreted the marker as proof that the mutation created the object. Recovery deleted the original object | Derive absence or presence from the pre-mutation inventory. Record an existing object's restore entry only after its backup succeeds. Leave no entry after a failed backup |
 
 ## Results & Parameters
 
@@ -109,6 +123,11 @@ verify:     archive integrity check + live-parity spot check (row counts / file 
 manifest:   timestamp, purpose, per-object counts, excluded scopes, restore commands, snapshot id
 coupling:   mutation log references snapshot id; restore log references mutation id
 exclusions: allowed only when justified by volume/irrelevance, and must be listed explicitly
+rollback_inventory: pre-mutation absence or presence, independent of the journal
+rollback_present: record restore only after the existing object's backup succeeds
+rollback_absent: distinct create marker; never use for an existing object or failed backup
+rollback_failure: no entry for an object whose backup failed; no recovery delete
+rollback_test: inject an existing-object backup fault and assert original content remains
 cache_canonical:  path reused by future runs
 cache_duplicate:  equal content size and equal index or manifest digest
 cache_identity:   distinct device and inode; link count 1
@@ -127,6 +146,7 @@ cache_age_gate:   -mmin +1440 for 24 hours; -mtime +0 for more than 24 hours
 - Every irreversible mutation has a same-day verified snapshot whose scope provably covers the mutation.
 - A revert can be executed from the snapshot directory alone (manifest + restore commands), without rediscovering procedure.
 - Zero skipped backups due to dump cost; procedure time stays in the seconds-to-minutes range.
+- A failed incremental backup leaves the existing object unchanged and gives recovery no permission to delete it.
 - Only verified duplicate cache copies are gone; the canonical copy remains.
 - A migration-state pair stays intact until the consumer pin moves; the pin change is tracked as a separate step.
 - A name re-created by a consumer or the owner stays in place as a link to verified byte-identical content, and the cleanup tool lists it as protected.
@@ -138,6 +158,7 @@ cache_age_gate:   -mmin +1440 for 24 hours; -mtime +0 for more than 24 hours
 | --------- | --------- | --------- |
 | Internal model-serving platform | Production rollout: standing "backup before any DB change" rule adopted mid-operation; snapshot engineered and verified before a credential revocation | [notes.md](backup-before-state-mutation.notes.md) |
 | Private shared-filesystem cache | One canonical dataset cache and several per-run copies; the copies had equal content identity and no active users | Several copies were deleted; the canonical cache remained. See [notes](backup-before-state-mutation.notes.md#duplicate-cache-copy-evidence). |
+| Private incremental file synchronization | Per-object backups and rollback during a merge | A backup-fault probe reproduced deletion of an existing object before the fix and verified content preservation after the fix. See [notes](backup-before-state-mutation.notes.md#rollback-journal-records-a-failed-backup-as-a-creation). |
 
 ## References
 
