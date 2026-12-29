@@ -61,7 +61,41 @@ assert new["precondition_sha256"] == previous["precondition_sha256"]
 
 Both held across every write that verified. This equality check is cheap and catches snapshot drift (a new comment, an edited body) before a stale write.
 
+## Literal file-reference body write (determinate repair)
+
+A later round of the same flow attempted the prepared update with the raw-field
+flag and a redirect to standard input:
+
+```bash
+gh api -X PATCH repos/{owner}/{repo}/issues/comments/<comment_id> -f body=@/dev/stdin < prepared-body.md
+```
+
+The response and the fresh readback showed an 11-byte body: the literal text
+`@/dev/stdin`. The lowercase `-f`/`--raw-field` flag sent the file reference as
+text; it does not expand the file. The first differing byte against the
+39006-byte prepared body was at offset 0. The prepared operation had not been
+delivered, and the comment had not received any prepared content.
+
+The repair delivered the exact prepared body in the same exclusive publisher
+window with the field flag:
+
+```bash
+gh api -X PATCH repos/{owner}/{repo}/issues/comments/<comment_id> -F body=@prepared-body.md
+```
+
+The in-response readback digest equaled the prepared body digest. A fresh
+snapshot and `verify-publication` then returned a verified receipt bound to the
+original prepared operation. No new comment was created, and the prepared
+operation equality gate held across two fresh snapshots before the write.
+
+Decision boundary observed: the protocol forbids a retry after an indeterminate
+write or readback. This case was determinate: the readback proved the local
+write landed the wrong bytes, so the prepared operation stayed valid and the
+exact bytes were delivered once. The protocol's `unknown_outcome` path was not
+used and no re-preparation was needed.
+
 ## Non-issues ruled out
 
 - The forge did not normalize or alter the body on create; the drift was introduced locally before the write.
 - `-F body=@file` reads the file literally. It was not the source of the newline; `print()` was.
+- A literal `@<path>` body is the raw-field flag behavior, not a forge-side placeholder expansion failure.
