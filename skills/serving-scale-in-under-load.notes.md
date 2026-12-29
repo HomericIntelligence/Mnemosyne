@@ -48,3 +48,24 @@ path reloaded the runtime configuration and logged a warning per request. The
 symptom looked like "autoscale never scales down": the planner received too few
 known samples to finish its release window while scale-up still worked. Check
 sample coverage and worker CPU before changing the scale-in thresholds.
+
+## Production observation of the add-on-wait rule
+
+One model with a high engine request limit, one night, measured read-only and
+compared with the same hours one day before. Requests in flight per replica rose
+by more than an order of magnitude, to about half to three quarters of the limit.
+Per-output-token and end-to-end latency each rose several-fold. The error rate
+did not rise. The load was below the 70% target of the moving-average rule, so
+that target alone would not have added replicas earlier.
+
+This was not a controlled test. In the same period there were a restart, a manual
+cut of the replica count and slow replica starts from a low-priority queue.
+
+## Review findings on drains in several stop paths
+
+Review of separate changes, and of their combination, found these faults before
+the changes merged: two drain paths that each removed a route in one pass; a
+fleet-wide floor count that included replicas that were leaving; a restart drain
+that could accept an idle reading in the pass that removed the route; and two
+borrowed nodes that drained at the same time after two parts were combined. Each
+path had passed its own tests.
