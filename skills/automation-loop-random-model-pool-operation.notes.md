@@ -67,3 +67,15 @@ Decision-relevant points:
 - A working deprecated entry is a valid target. Report the status separately from the probe result; do not "correct" a successful draw.
 
 Campaign logs and planning journals are internal evidence and are not copied here. Measurements above were taken from those logs; identifiers, paths, hostnames, organization and repository names, and model-deployment specifics that could identify the installation are generalized.
+
+## Probe timeout under shared-gateway load (added 2026-12-29)
+
+Two phase-launcher scripts for one automation lane share the same preflight contract. For each role model, the launcher runs a minimal agent call with the fixed prompt `Reply with exactly: OK`, captures the combined output, and accepts the model only when the output contains `OK`. The command has a 600 s timeout per attempt and three attempts. A script comment records the observation that one pinned reasoning model had probe latency of 3–5 minutes under fleet load and that this is why the timeout is 600 s and why attempts are retried.
+
+Decision-relevant points:
+
+- The earlier 75 s timeout (45–90 s observed range) came from lightly loaded probes. Under fleet load, the same minimal probe can take 3–5 minutes, so a 75 s budget expires before a live model can answer.
+- The launcher treats a probe timeout as a failed attempt and retries it. It does not classify the model as unserved from one timeout.
+- A timeout is a probe-budget miss, not an unserved-model verdict. Size the timeout to current latency and use bounded retries before exclusion.
+
+Verification limit: the evidence is the launcher configuration and the recorded latency observation. No probe-failure log from the lane is available in this checkout, so this note does not claim that a specific live model was falsely excluded.
