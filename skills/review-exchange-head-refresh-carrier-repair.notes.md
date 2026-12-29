@@ -490,9 +490,31 @@ satisfy it.
 ### Reusable outcome
 
 The repair content and its scope were preserved and handed forward for a fresh
-artifact with a clean round-1 exchange. A dead exchange is a supersession
-decision for the owner of the artifact, so the branch ends with a decision
-request rather than a unilateral replacement.
+artifact with a clean round-1 exchange. A dead exchange is an owner decision
+between two artifact continuations, so the branch ends with a decision request
+rather than a unilateral replacement.
+
+### Outcome after the stop (same artifact)
+
+The stop was correct for the exchange and stays the rule. It did not make the
+artifact undeliverable:
+
+- The delivery helper's read-only preparation returned no state and zero
+  carriers, while the forge listing still showed the carrier review and the
+  open finding threads carried exchange-identity markers. That is the
+  read-blind carrier shape of the terminal-carrier sole-publisher entry.
+- The owner selected the owner-override continuation. A later head carried the
+  remaining source fix. The terminal GO review was pinned to that exact head
+  with a ledger whose evidence was re-verified at that head, every finding
+  thread received an evidence-naming reply and read resolved, and exactly one
+  state label remained (the exclusive terminal label).
+- Required checks ran on the labeled head and the artifact merged by squash.
+
+The exchange stayed dead throughout: no carrier was repaired, and no further
+exchange event was derived. Only the artifact completed, through the documented
+owner-override path. A future dead-exchange diagnosis must present both
+continuations (owner override on this artifact, or supersede and recompose on a
+fresh artifact) and must not report the artifact as permanently blocked.
 
 ## Source case (2026-10-31): undeliverable terminal binding and fresh-genesis recovery
 
@@ -713,3 +735,195 @@ carrier review on the artifact, so no replacement exchange on that artifact
 unblocks delivery. Stop with one blocker comment, keep the state label, leave
 the valid source-review findings in place, and route to owner human-decision
 completion or an authorized record repair.
+
+## Source case (2026-10-08): decision-required derivation and authority-payload pre-verification
+
+A v2-envelope pull-request exchange carried a state carrier (round 1), one
+author-event carrier, and a state carrier at round 2 whose compressed fence
+decoded to a `decision_required` state with `next_action = human_decision`.
+The head had moved twice since the round-2 binding. The derivation was
+read-only: it produced the record a person must publish, with zero forge
+writes.
+
+### Chain replay
+
+- `extract` accepted all three carrier bodies with exact forge bytes. Two
+  non-carrier prose reviews and the empty reviews rejected with "The document
+  must contain exactly one review-exchange carrier."
+- `verify` accepted all three envelopes and replayed the complete ledger. The
+  intermediate state derived by reducing the round-1 state with the author
+  event is never published; its derived digest equals the next reviewer
+  event's recorded prior-state binding. Reducing that derived state with the
+  round-2 event reproduced the published round-2 envelope digest byte-exact.
+- The round-2 decision record reported `phase = decision_required`,
+  `next_role = human`, `reason = scope_growth_without_progress`. The recorded
+  `stop_reason` field on the round-2 reviewer event is the explicit string
+  `scope_growth_without_progress`. In an earlier exchange the recorded field
+  was null while the decision reason derived the same string.
+
+### Gate probes (dry runs)
+
+- An author-response head-refresh event with all finding answers rejected with
+  "A decision-required state accepts only an authoritative decision or
+  reframe." Evaluating the refresh predicate directly showed every precondition
+  true (author response event, decision-required phase, pull request surface,
+  round below the limit, changed artifact revision); the recorded stop reason
+  alone made the predicate false.
+- A reframe event with the retained requirements digest rejected with "A
+  reframe must bind a new requirements identity."
+- A human decision with an `accept_risk` item on an open finding rejected with
+  "Risk acceptance must answer an author risk request." A `select_closure`
+  decision for all active required findings reduced cleanly to
+  `awaiting_author` at the same round with findings in `still_present`, but the
+  surface authority-transition workflow requires the retained artifact revision
+  to equal the current head and stops stale state before reduction.
+
+### Requirements digests and candidate records
+
+- The strict evidence collector exited 0 at the exact base and head for two
+  candidate selections: no requirement flag (the pull request closed no issue,
+  so this bound the empty set) and one explicit requirement-issue flag. Neither
+  live digest reproduced the exchange's retained requirements digest; the
+  requirement source had been edited after the exchange started.
+- Candidate reframe records used a fresh exchange identifier, prior state null,
+  the current logical state digest as the superseded state binding, the current
+  artifact binding, the superseded exchange identifier list, and an empty
+  decision list. Both reduced with exit 0 and the state-level action-context
+  verifier accepted each canonical record body against its resulting envelope.
+- Contract check: the action-context verifier builds its expected record from
+  the resulting state, so the record must carry the new live requirements
+  digest, the new exchange identifier, and the superseded state digest. A
+  record carrying the retained digest fails there (observed in an earlier
+  exchange) even when the reduce accepted the event.
+
+### Reusable outcome
+
+For a decision-required exchange at a moved head, the member can compute the
+exact reframe authority payload offline: prove the recorded stop-reason gate,
+collect the live requirements digest for each candidate selection, dry-run the
+reframe reduce, and run the action-context authority check on the candidate
+record. The person publishes the record. No agent-side write substitutes for
+it.
+
+## Source case (2026-11-01): revision-changing author response and terminal finding coverage
+
+A v2-envelope pull-request exchange was at round 2 in `awaiting_author` when a new
+commit on the review branch moved the head. The exchange carried one active
+required finding (open), two required findings that the round-2 review had
+resolved on the prior head, and three nonblocking findings. The new commit
+changed a small set of files inside the retained scope; the reviewed-scope
+digest and the requirements digest stayed unchanged.
+
+### First attempt: partial response set withheld
+
+The author-response event was prepared with a response for the active required
+finding only, bound to the new head revision. The offline reducer rejected the
+event with exit code 1:
+
+> The author response must cover every required finding that needs an answer or artifact revalidation.
+
+The event was withheld with zero forge writes. The validated candidate (prior
+state envelope, partial event, visible content) was preserved for reuse.
+
+### Completed transition: terminal required findings re-answered
+
+The two terminal required findings were re-answered under the same identifiers
+with `fix` responses. Their evidence did not re-assess implementation quality;
+it recorded the artifact state at the new head:
+
+- The head commit touched three files, none of them a file named by the two
+  terminal findings. A mechanical `git diff --quiet <old> <new> -- <paths>`
+  check proved both paths byte-identical between the two reviewed heads.
+- The third changed file was a document, and its diff removed zero content
+  lines (additive-only paragraph), so the prior documentation claim stayed
+  verbatim.
+- The unchanged validation receipts from the prior head continued to bind the
+  same source content for the untouched files.
+
+The two new responses were placed in ledger order with the existing active
+response, the visible content was extended with one section per re-answered
+finding, and `visible_content_sha256` was recomputed. The reducer accepted the
+complete event (exit 0). The derived state kept the round at 2, returned phase
+`awaiting_reviewer` with `verdict = NO-GO`, set `next_action = review_assessment`
+and `coverage_complete = false`, preserved the finding identifiers and progress
+history, and put all three required findings back in the answered state with
+their prior reviewer responses replaced. The author-event envelope verified, the
+rendered carrier extracted to the same envelope, and the carrier was published
+as one COMMENT review with an empty inline-comment list at the new head. Exact
+readback matched body bytes, actor, state, commit, carrier digest, prior-state
+digest, and provider order directly after the predecessor carrier.
+
+### Provider-order observation
+
+The forge review list for the artifact ended with empty non-carrier review
+records submitted after the latest state carrier. Sort review records by
+submission time then identifier, and select the latest carrier-bearing state
+review; do not require the last provider record to be the latest carrier. The
+REST pull-request resource returns the open state as lowercase `open`, while
+the strict resolver helper reports uppercase `OPEN`; compare the state value
+case-insensitively in a pre-publication rebind gate.
+
+### Reusable outcome
+
+An author-response event that changes the artifact revision or digest must
+cover every active required finding and re-answer every required finding in a
+terminal state (`resolved`, `withdrawn`, `accepted_risk`) under the same
+identifier. Nonblocking findings need no answer. A partial set is
+reducer-rejected with the coverage message above; withhold, preserve the
+validated candidate, add the missing answers in ledger order, recompute the
+visible digest, and reduce again. For untouched paths, byte-identity between
+the two reviewed heads plus the unchanged receipts is a sufficient revalidation
+record.
+
+## Variant (2026-11-01): caller-omitted required answers withheld
+
+In a parallel author-response invocation on the same exchange state (round 2,
+`awaiting_author`; one open required finding, two `resolved` required findings,
+three nonblocking findings; the head moved inside the declared path scope),
+the caller instruction authorized an answer for the open required finding
+only. It stated that the nonblocking findings need no answers and gave no
+answer for the two terminal required findings.
+
+### Verification before preparation
+
+- The forge target resolved `OPEN`; the base was unchanged; the head was the
+  new revision.
+- Three carriers were present in provider order (a round-1 state, the round-1
+  author event, and the round-2 state). Each extracted and verified. Reducing
+  the round-1 state with the round-1 author event derived exactly the round-2
+  state's recorded `prior_state_sha256`.
+- The reviewed-scope digest recomputed from the live pull-request metadata
+  equaled the round-2 state's `artifact_binding.sha256`. The head commit's
+  changed paths were a subset of the declared scope set, so
+  `scope_change_reason` was null.
+- The retained requirements digest was reproduced only with the same explicit
+  requirement selection as the earlier rounds (one non-closing
+  requirement-issue binding). A collector run with no requirement flag bound
+  the empty set and a different digest.
+- The candidate `author_response` event bound the current logical state
+  digest, the new head revision, the unchanged scope set, and the single
+  instructed answer.
+
+### Rejection and withholding
+
+`review_exchange.py reduce` on the candidate event exited 1:
+
+> The author response must cover every required finding that needs an answer
+> or artifact revalidation.
+
+The event changed `artifact_binding.revision`, so the reducer also required
+answers for the two `resolved` required findings. Those answers had no caller
+authorization, and the instruction was not inferred from the repair evidence,
+the prior carrier, or the commit message. The transition was withheld with
+zero forge writes (no carrier, no label, no thread change), and each
+unanswered finding was reported by identifier and state for explicit caller
+instructions. The verified chain replay, covered binding values, and the
+prepared answer for the open required finding were kept for reuse.
+
+### Reusable point
+
+Enumerate the required-answer set from the verified state, not from the
+instruction list. A missing caller-authorized answer for any active or
+terminal required finding makes the transition incomplete; do not invent it.
+Confirm the coverage rejection with the offline reducer, withhold with zero
+forge writes, and report the unanswered findings by identifier and state.
