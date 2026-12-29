@@ -273,6 +273,32 @@ binds the same annex bytes at publication.
    three terminal-introduced threads from the comments partition), and
    reported zero pending threads. An independent forge readback confirmed
    the published ledger and its closure digest.
+
+## Reframe closure entries — prior-exchange threads (2026-10-31)
+
+1. The same reframe delivery closed two still-open threads that the prior
+   round-1 exchange owned. The closure entries named the prior exchange as
+   the finding exchange and carried the prior carrier head as the origin
+   head; the finding state digest was the prior state envelope digest and
+   the superseding digest was the terminal reframe state envelope digest.
+2. Each entry kept the prior state's stored finding disposition. The
+   prepare-mode template prefilled `required` for every entry, but the
+   prior state stored one finding as `required` and one as `suggestion`;
+   the suggestion entry kept `suggestion` and validated. Each entry set
+   the reviewer disposition to `withdrawn`, used the single canonical
+   reframe closure-evidence sentence derived from the superseded state
+   digest, carried the reframe authority receipt, and left the author
+   fields null.
+3. The reframe round's three findings were terminal-introduced findings:
+   all three were inline finding threads in the comments partition, and
+   the summary finding partition was empty. The helper's anchor proofs
+   verified the partition. None of the three entered the closure entries.
+4. Because the closure entries carried the prior state digest rather than
+   the terminal digest, the deterministic ledger was not self-referential.
+   The generator produced one stable ledger, its SHA-256 went into the
+   reframe event's visible-content digest together with the annex, and no
+   fixed-point iteration was needed.
+
 ## Anchor base binding incident (2026-10-31)
 
 A terminal GO delivery exposed a base-identity rule that the earlier annex
@@ -349,14 +375,15 @@ derived from the record, not recomputed from ancestry at delivery time.
 
 ## Evidence limits
 
-Seven live cases plus one withheld terminal delivery, one exchange tooling
+Nine live cases plus one withheld terminal delivery, one exchange tooling
 generation each. The invariants (digest order, deterministic visible body,
 canonical manifest form, rejection-class triage, structural carrier-history
 rejection, fixed-point convergence, terminal-introduced partition, annex
 placement, annex marker blank-line separation, annex base
 binding, chain-scope anchor-source requirement, withheld
 pre-publication rejection safety, anchor-location reproducibility,
-prepare-then-fill order and thread flush) follow from
+prepare-then-fill order and thread flush, resume adoption, reframe closure
+entries) follow from
 the fail-closed validator design and do not rest on
 frequency. Interface details (positional argument, mode flags, import context,
 anchor-source option, published-review identity form) are generation-specific witnesses; confirm them against
