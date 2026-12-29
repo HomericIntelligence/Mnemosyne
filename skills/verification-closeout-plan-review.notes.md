@@ -140,3 +140,32 @@ merge and whose superseding change request had merged. The plan proposed no code
   post-review inspection reported next action `finalize`; the issue was later closed by the
   authorized actor. The detached review worktree was removed and the shared checkout stayed
   untouched.
+
+## Fifth source case (v1.4.0)
+
+One independent round-1 issue-plan review in a private repository, for a verification-and-closeout
+plan of an already-merged packaging-metadata normalization: a build-time cache manifest removal,
+out-of-tree and absolute manifest-row drops, and a hash refresh that previously matched only bare
+row names.
+
+- Every cited line range was read at the base with `git show <base>:<path>` and matched the claim
+  exactly. The fix merge commit was an ancestor of the base.
+- Local re-execution in a detached worktree at the base: the script syntax check exited 0, and two
+  time-boxed name-filtered selections from the covering test modules passed (selected plus
+  deselected reconciled with the plan's complete-module totals). The worktree was removed after
+  the runs.
+- The covering end-to-end fixture created no dist-info target trees, so the changed normalization
+  loops executed over empty match sets; the plan disclosed this as an owner decision to defer
+  dedicated behavior tests, with a concrete follow-up shape and a named owner gate. The review
+  accepted the deferral as a nonblocking suggestion because the issue scoped the work as review
+  and merge only and a regression fails loudly at the promotion preflight compare.
+- The most recent scheduled run was red with a large failing set across many modules; the plan
+  named a few failing cases and claimed that none touched the changed script. Full failed-node
+  extraction and a failing-module search for the script path and normalization terms confirmed the
+  operative claim; the census difference was recorded as a nonblocking FYI. The database shards
+  failed on container-daemon errors, an infrastructure failure mode.
+- Environment note: a detached worktree created under a permissive session umask produced
+  group-writable executable modes where Git records 0755, and a mode guard refused the scripts.
+  A fresh worktree created under a pinned restrictive umask produced the reviewed modes and the
+  checks passed; see [fresh-checkout-mode-restore](fresh-checkout-mode-restore.md).
+- Outcome: round-1 GO with two nonblocking observations; publication readback verified.

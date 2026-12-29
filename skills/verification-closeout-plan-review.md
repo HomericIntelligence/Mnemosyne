@@ -1,12 +1,12 @@
 ---
 name: verification-closeout-plan-review
 license: BSD-3-Clause
-description: "Independently review a verification-and-closeout issue plan that claims an already-merged change satisfies the issue, then choose GO or NO-GO with base-bound evidence. Use when: (1) the plan has an empty-diff disposition and cites exact file and line claims as satisfied at a base commit; (2) the plan cites a red-checked regression test with local and hosted evidence; (3) the newest hosted run is broadly red and a disclosed unrelated node fails at the base; (4) the push-triggered CI profile excludes the tested module; (5) a reviewer must decide whether a disclosed pre-existing failure blocks the closeout or is an out-of-scope follow-up; (6) the plan claims a check or validation runs before a protected action and the statement order is the control; (7) a fresh push CI run at the exact base head is green while a newer wider run is red at an ancestor of the base with failures in unrelated modules; (8) the plan restores exact skipped test node IDs by removing temporary-exception manifest entries and cites hosted per-case passes inside scheduled runs whose whole-run conclusions are failure; (9) the reviewer host has no host-enforced execution boundary, or the plan excludes the red state through a cited tracker issue or policy document; (10) an issue-named test is absent at the base and the plan discloses its contract moved; or (11) the declared selection fails at the base on an unrelated invariant owned by another open issue."
+description: "Independently review a verification-and-closeout issue plan that claims an already-merged change satisfies the issue, then choose GO or NO-GO with base-bound evidence. Use when: (1) the plan has an empty-diff disposition and cites exact file and line claims as satisfied at a base commit; (2) the plan cites a red-checked regression test with local and hosted evidence; (3) the newest hosted run is broadly red and a disclosed unrelated node fails at the base; (4) the push-triggered CI profile excludes the tested module; (5) a reviewer must decide whether a disclosed pre-existing failure blocks the closeout or is an out-of-scope follow-up; (6) the plan claims a check or validation runs before a protected action and the statement order is the control; (7) a fresh push CI run at the exact base head is green while a newer wider run is red at an ancestor of the base with failures in unrelated modules; (8) the plan restores exact skipped test node IDs by removing temporary-exception manifest entries and cites hosted per-case passes inside scheduled runs whose whole-run conclusions are failure; (9) the reviewer host has no host-enforced execution boundary, or the plan excludes the red state through a cited tracker issue or policy document; (10) an issue-named test is absent at the base and the plan discloses its contract moved; (11) the declared selection fails at the base on an unrelated invariant owned by another open issue; (12) the plan discloses an owner decision to defer dedicated behavior tests and the covering fixtures execute empty target trees; or (13) the plan lists a sample of failing cases from a broad red run and claims no failing case touches the changed boundary."
 category: evaluation
 date: 2026-12-29
-version: "1.3.0"
+version: "1.4.0"
 user-invocable: false
-tags: [issue-review, plan-review, verification-closeout, already-merged, empty-diff, base-commit, detached-worktree, red-check, mutation-probe, junit, per-case-outcome, ci-profile-absence, merge-provenance, preexisting-failure, out-of-scope, order-dependent-test, review-exchange, ordering-claim, statement-order, hosted-run-ancestry, worktree-ownership, zero-finding-go, quarantined-test-restoration, exception-manifest, skip-hook, hosted-only-verification, testcase-disjointness, cited-review-records, tracker-attribution, nonblocking-fyi, test-relocation, pickaxe, selection-failure]
+tags: [issue-review, plan-review, verification-closeout, already-merged, empty-diff, base-commit, detached-worktree, red-check, mutation-probe, junit, per-case-outcome, ci-profile-absence, merge-provenance, preexisting-failure, out-of-scope, order-dependent-test, review-exchange, ordering-claim, statement-order, hosted-run-ancestry, worktree-ownership, zero-finding-go, quarantined-test-restoration, exception-manifest, skip-hook, hosted-only-verification, testcase-disjointness, cited-review-records, tracker-attribution, nonblocking-fyi, test-relocation, pickaxe, selection-failure, deferred-test-decision, coverage-fixture-shape, boundary-claim, failing-module-intersection]
 ---
 
 # Verification-and-Closeout Plan Review
@@ -17,8 +17,9 @@ tags: [issue-review, plan-review, verification-closeout, already-merged, empty-d
 | --- | --- |
 | **Date** | 2026-12-29 |
 | **Objective** | Prove a closeout plan's claims at the bound base, adjudicate its disclosed failures and anomalies, and deliver a GO or NO-GO verdict. |
-| **Outcome** | Operational. Round-1 reviews verified base-bound citations and statement order, re-ran named tests, reproduced red proofs, read hosted per-case artifacts and run ancestry, checked merge/repair provenance, verified named-test relocations and disclosed selection failures, and delivered zero-finding GO verdicts via the exchange helpers. |
-| **Verification** | verified-local: hosted-only restoration (two nodes unskipped in four red runs), zero-diff mode control (33 passed), and evidence-only profile review (removed named test verified by pickaxe; replacement pins 10 passed; `-k` selection 11 passed, one disclosed unrelated sentinel owned by an open issue). |
+| **Outcome** | Operational. Round-1 reviews verified base-bound citations and statement order, re-ran named tests, reproduced red proofs, read hosted per-case artifacts and run ancestry, checked merge/repair provenance, verified named-test relocations and disclosed selection failures, adjudicated a disclosed deferred-test decision and a sampled red-run boundary claim, and delivered GO verdicts via the exchange helpers. |
+| **Verification** | verified-local: hosted-only restoration (two nodes unskipped in four red runs), zero-diff mode control (33 passed), evidence-only profile review (removed named test verified by pickaxe; replacement pins 10 passed; `-k` selection 11 passed, one disclosed unrelated sentinel owned by an open issue), and a closeout review with empty fixture trees (deferred-test decision nonblocking; sampled red run confirmed by failing-module intersection). |
+| **Version** | 1.4.0, minor bump: adds deferred-test decision adjudication and sampled-red boundary verification (carries the 1.3.0 workflow). |
 
 ## When to Use
 
@@ -49,6 +50,10 @@ tags: [issue-review, plan-review, verification-closeout, already-merged, empty-d
   moved.
 - The declared selection (module or `-k` filter) fails at the base on an unrelated invariant owned
   by another open issue.
+- The plan discloses an owner decision to defer dedicated behavior tests, and the covering tests
+  only parse the script or run fixtures whose target trees are empty.
+- The plan lists a sample of failing cases from a broad red run and claims that no failing case
+  touches the changed boundary.
 - You are the independent reviewer in a structured issue-plan review exchange, and you must deliver
   GO or NO-GO.
 
@@ -81,6 +86,9 @@ Cited review       read plan, implementation, and rebase-resolution GO records p
 Tracker check      verify a cited tracker's live scope; a wrong attribution is non-blocking when the policy record supports the exclusion
 Renamed test       absent issue-named test: pickaxe the name; removing commit explains move; run replacement pin
 Selection failure  selection node fails on unrelated invariant owned by open issue: read assertion; keep GO, residual risk
+Deferred test      read covering fixtures; empty target trees are not behavior coverage; accept a plan-recorded deferral as nonblocking when scope is review+merge, failure is loud at a stated gate, and a follow-up shape and owner gate are named
+Sampled red run    full failed-node set -> failing modules -> search for the changed path and symbols; a partial sample is a nonblocking FYI when the boundary claim holds
+Partial selection  time-boxed -k run: require a non-empty selection and selected + deselected == module total; report as partial evidence
 Exchange delivery  canonical snapshot, prepare-review, fresh snapshot, identical re-prepare, publish once, verify readback
 ```
 
@@ -103,7 +111,10 @@ Exchange delivery  canonical snapshot, prepare-review, fresh snapshot, identical
    containing module, from the detached worktree. Record the command, the result line, and every
    failure signature. Do not report an unexecuted command as verified. When a test needs filesystem
    metadata support that the shared storage rejects, point the runner temporary directory at a
-   local filesystem that supports the operation, or report the exact error as a limit.
+   local filesystem that supports the operation, or report the exact error as a limit. When the
+   review task time-boxes the run, select the key covering nodes with a name filter, require a
+   non-empty selection, reconcile selected plus deselected with the module total, and report the
+   run as partial evidence; complete-module results stay planner and CI evidence.
 
 4. **Reproduce the RED claim with a bounded mutation probe.** Remove only the minimal cited lines
    that produce the behavior, run the exact node, and confirm the expected failure and its message,
@@ -166,7 +177,25 @@ Exchange delivery  canonical snapshot, prepare-review, fresh snapshot, identical
     with matching scope, record residual risk with exact counts and keep GO; do not ask the plan
     to fix another owner's test; do not report all-pass.
 
-11. **Deliver the review in the exchange format.** Build the issue snapshot only with the canonical
+11. **Adjudicate a disclosed deferred-test decision.** Read the covering fixtures first: a parse
+    or syntax check, a wiring assertion, and an end-to-end runner whose fake tool creates no target
+    tree run the changed loops over empty match sets. Green module totals on those fixtures are not
+    behavior coverage; state the real shape. Accept the deferral without a required finding when:
+    every issue requirement is verified present at the base and the issue scopes review and merge
+    only; a regression fails loudly at a stated operational gate; the plan records the gap, the
+    actual coverage, and a concrete follow-up shape; and the plan names the decision owner and
+    gate. Record a nonblocking suggestion and residual risk, keep GO, and route the decision to
+    that gate. Do not ask an empty-diff closeout plan to author tests.
+
+12. **Verify a boundary claim when the plan samples a broad red run.** Collect the full failed-node
+    set from the job log or artifact, derive the failing module set, and search those modules for
+    the changed path, symbol, or terms. Confirm that the covering modules are absent from the
+    failed set. A plan that names a few cases while the run fails in many modules has not misstated
+    the boundary when no failing module touches it. Record the census difference as a nonblocking
+    FYI, not a required finding; do not ask the plan to make the whole run green when its scope
+    does not depend on it.
+
+13. **Deliver the review in the exchange format.** Build the issue snapshot only with the canonical
    snapshot producer. Run the installed exchange helpers as scripts by absolute path from a
    working directory that contains no helper copies; a copied sibling module can shadow a helper
    import and produce a false malformed-carrier diagnostic. State the architecture decision first
@@ -231,6 +260,8 @@ the issue's own acceptance criterion from immutable hosted artifacts.
 - Local execution boundary unavailable: when the issue's acceptance criterion names hosted CI
   results, verify each restored node from immutable hosted artifacts through the hosted-only
   route and report local execution as not applicable; do not call the hosted evidence unavailable.
+- Broad red run has no readable job log or artifact: report the boundary claim as unverified and
+  name the missing log; do not accept the plan's sample as a census.
 - Exchange helper unavailable: preserve the prepared input and report the capability gap; do not
   hand-build a snapshot or edit a carrier.
 
@@ -251,6 +282,9 @@ the issue's own acceptance criterion from immutable hosted artifacts.
 | Repeat a cited tracker attribution without checking it | Accepted the plan's statement that one tracker owned the red state | The live tracker owned a different remediation; the policy document recorded the red state | Keep GO when the exclusion evidence stands and record one non-blocking FYI for the wrong attribution |
 | Fail on a removed issue-named test, or trust the move from prose | Raised a finding on the stale name, or accepted the relocation claim | Removing commit was the satisfying change; replacement pins pass at base | Pickaxe the name; require the removing commit to explain the move; re-run the replacement test |
 | Blame the selection's one failure, or call it all-pass | Asked the plan to fix the failing assertion, or ignored it | Its assertion compared a different invariant and an open owner issue covered it | Read the assertion; when disjoint and owned, record residual risk with exact counts |
+| Demand dedicated tests on a no-diff closeout plan | Raised a required finding that the merged change lacked a direct behavior test | The issue scoped review and merge only; the finding invented an acceptance criterion and the regression failure is loud at a stated gate | Verify the coverage shape; accept a plan-recorded deferral with a named owner gate as a nonblocking follow-up |
+| Read green module totals as behavior coverage | Accepted the pass totals as proof that the changed behavior is pinned | The covering fixture created no target trees, so the changed loops ran over empty match sets; only parse and wiring contracts were asserted | Read the fixture shape before you claim behavior coverage |
+| Treat a sampled failing-case list as a false boundary claim | Challenged the plan because its list named a few cases while the run's log had far more across many modules | The operative claim that no failing case touched the changed boundary was true under failing-module intersection | Verify the boundary claim; record the census difference as a nonblocking note |
 
 ## Results & Parameters
 
@@ -293,6 +327,16 @@ Relocated test: git log -S '<test-name>' -- <test-path>   # removing commit matc
   git show <plan-base>:<test-path> | grep -n '<test-name>' || echo absent
   <runner> '<replacement-node>'                           # green pin count
 Selection failure: read assertion at <plan-base>; gh issue view <owner-issue> --json state,title
+Deferred-test decision:
+  read covering fixtures; confirm changed loops have target input, not empty match sets
+  accept deferral when: issue scope = review and merge; loud failure at a stated gate;
+    plan records gap, follow-up shape, and a named owner gate
+Boundary claim:
+  gh api repos/<owner>/<repo>/actions/jobs/<job-id>/logs > job.log
+  grep -oE 'FAILED [^ ]+' job.log | sort -u     # full failed-node set; intersect failing modules with the changed path
+Time-boxed selection:
+  run key covering nodes with a -k expression; require a non-empty selection and
+  selected + deselected == module total; report as partial evidence
 Exchange:
   python3 <installed-skill>/scripts/mk_issue_snapshot.py --repo <owner>/<repo> --number <issue> > snapshot.json
   python3 <installed-skill>/scripts/issue_exchange.py inspect snapshot.json
@@ -313,6 +357,9 @@ Exchange:
 - One disposition for a cited tracker attribution: non-blocking FYI or required finding.
 - Relocation result per absent issue-named test: removing commit and green run.
 - Selection-failure adjudication with exact passed and failed counts.
+- One adjudication of each disclosed deferred-test decision and of the actual coverage shape.
+- One boundary-claim result: the full failing-module set intersected with the changed path or
+  symbols.
 - Residual risks and evidence limits, including each count not recollected.
 - A verified publication receipt when the review comment is published.
 
@@ -324,6 +371,7 @@ Exchange:
 | Private repository | One round-1 issue-plan review of a zero-diff closeout plan for an existing owner-only mode control | Statement-order proof at the base (refusal before read; re-check before atomic replace), re-execution of the named refusal node and module (33 passed), base push CI green with a red wider run at a base ancestor and disjoint failing modules, zero-finding GO published and verified (`verified-local`) |
 | Private repository | One round-1 issue-plan review of an evidence plan for restored quarantined tests, with no local execution boundary | Four scheduled runs concluded failure from unrelated environment-sensitive suites; both restored nodes passed unskipped in every JUnit artifact at ancestor heads; repair merge touched only the test surface and the manifest; cited review records and terminal exchange GO verified; GO with one FYI finding on an imprecise tracker attribution (`verified-local`) |
 | Private repository | Round-1 review of an evidence-only closeout plan for an already-satisfied profile; the issue named a removed test | Named test absent at base, removed by the satisfying commit; replacement pins 10 passed; `-k` selection 11 passed with one disclosed unrelated sentinel owned by an open issue; zero-finding GO published and verified (`verified-local`) |
+| Private repository | One round-1 closeout review of an already-merged normalization with no direct behavior test | Base-bound line verification, merge ancestry, non-empty time-boxed selections reconciled with module totals, broad red run checked by failing-module intersection, plan-recorded test deferral accepted as nonblocking (`verified-local`) |
 
 ## References
 
