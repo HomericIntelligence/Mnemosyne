@@ -65,3 +65,40 @@ Both held across every write that verified. This equality check is cheap and cat
 
 - The forge did not normalize or alter the body on create; the drift was introduced locally before the write.
 - `-F body=@file` reads the file literally. It was not the source of the newline; `print()` was.
+
+## Missing terminator from shell command substitution
+
+A second verified session hit the opposite sign of the same defect. The prepared body was
+9712 bytes and ended with a line feed (the renderer emits a final line feed). The create call
+passed the file through shell command substitution inside a raw string field argument:
+
+```bash
+gh api repos/<owner>/<repo>/issues/<number>/comments -X POST --field body="$(cat body.md)"
+```
+
+Command substitution removes trailing line feeds, so the published comment body was 9711 bytes.
+The first bytes were equal; only the final line feed was missing. The exact-readback verifier
+returned the same diagnostic shape as in the added-newline case:
+
+```
+{"code":"publication_identity_conflict","message":"The prepared issue-comment outcome was not verified exactly."}
+```
+
+The readback was determinate: the comment existed, the author was the authenticated actor, and
+the only byte difference was the removed final line feed. The repair was one byte-exact PATCH of
+the same comment with a JSON payload file built from the prepared string:
+
+```bash
+python3 -c "import json; json.dump({'body': json.load(open('prepared.json'))['operation']['body']}, open('payload.json','w'))"
+gh api -X PATCH repos/<owner>/<repo>/issues/comments/<id> --input payload.json
+```
+
+The API returned the exact prepared digest. A fresh snapshot and the same prepared publication
+operation then returned a verified receipt; no second comment was created. The `--input` JSON
+payload preserves the trailing line feed because no shell substitution touches the string.
+
+## Trailing line feed count
+
+Shell command substitution removes all trailing newlines, not only one. A prepared body that
+legitimately ends with more than one line feed would lose all of them. Use a file path or a JSON
+payload file for every write; do not rely on how many terminators the prepared body has.
