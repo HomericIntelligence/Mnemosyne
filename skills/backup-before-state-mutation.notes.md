@@ -153,3 +153,27 @@ consumer reads a service-private record. Ask the owner or an authorized
 service-account check before a move when the consumer surface includes
 private records. An owner statement or a re-created reference is
 authoritative.
+
+## Rollback journal records a failed backup as a creation
+
+A private incremental file-synchronization path prepared rollback entries before
+it copied existing destination files. One sentinel meant "the operation created
+this path; recovery can remove it." The implementation wrote that sentinel before
+it checked the pre-mutation inventory and before it attempted the backup.
+
+A fault-injection probe made the backup of an existing file fail. Error recovery
+read the sentinel and removed the original file even though the mutation had not
+changed it. The probe supplied the failure evidence; a successful merge test did
+not exercise this branch.
+
+The fix reads absence or presence from the pre-mutation destination inventory. It
+uses the create sentinel only for an absent path. For an existing path, it adds
+the restore entry only after the backup copy succeeds. A failed backup therefore
+leaves no recovery entry for that path.
+
+The regression repeats the injected backup failure and asserts that the original
+content remains. The focused test and an independent source re-review passed after
+the fix. No live-host execution is claimed.
+
+Scope: this evidence covers local per-file backup and rollback. It does not prove
+that a multi-file mutation is atomic or that a remote store is durable.
