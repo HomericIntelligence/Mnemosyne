@@ -1,13 +1,13 @@
 ---
 name: planning-check-already-shipped-before-planning
-description: "Check whether follow-up work already exists before planning or re-running it. Use for stale issue paths, counts, uncommitted work, partial delivery, closeout evidence, multi-item issues with a recorded remainder, re-dispatched task runs, and a fresh planning dispatch on an issue that already has an open pull request."
+description: "Check whether follow-up work already exists before planning or re-running it. Use for stale issue paths, counts, uncommitted work, partial delivery, closeout evidence, multi-item issues with a recorded remainder, re-dispatched task runs, a fresh planning dispatch on an issue that already has an open pull request, and quarantined-test restoration issues whose exception-manifest entries are already removed."
 category: architecture
-date: 2026-11-07
-version: "2.6.0"
+date: 2026-12-29
+version: "2.7.0"
 user-invocable: false
 license: BSD-3-Clause
 verification: verified-local
-tags: [planning, already-shipped, stale-premise, extraction, migration, provenance, closeout, partial-delivery, remainder-list, class-conversion, cross-repo, acceptance-criteria, replan, redispatched-task, duplicate-report, open-pr-delivers-diff-only, plan-artifact-separate, rebind-review-conditions]
+tags: [planning, already-shipped, stale-premise, extraction, migration, provenance, closeout, partial-delivery, remainder-list, class-conversion, cross-repo, acceptance-criteria, replan, redispatched-task, duplicate-report, open-pr-delivers-diff-only, plan-artifact-separate, rebind-review-conditions, quarantined-test-restoration, exception-manifest, exact-node-evidence, hosted-junit, moot-candidate]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/planning-check-already-shipped-before-planning.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -21,7 +21,9 @@ whether the requested behavior is absent, already merged, or present as uncommit
 worktree. A shipped implementation changes the deliverable from reimplementation to a
 forward-looking verification-and-closeout plan; it does not eliminate the need for a plan. A prior
 completed run of a re-dispatched task changes the deliverable from re-execution to a
-verification-and-stop verdict; it does not call for a new report.
+verification-and-stop verdict; it does not call for a new report. When the consuming workflow
+contract defines complete-on-main work as moot, for example an issue plan-and-review exchange with
+a moot-candidate outcome, the deliverable is a verdict with evidence and no plan artifact.
 
 The operational rules are retained here. Session transcripts and case-specific counts are in
 [the notes](./planning-check-already-shipped-before-planning.notes.md); the exact superseded skill is
@@ -49,6 +51,11 @@ plans and sibling-repository CI retain their documented evidence limits.
 - A fresh planning dispatch arrives on an issue whose body still carries the pre-implementation
   state, for example an early planning label or stale cited line content, and the session context
   may already hold a prior plan, a plan-review GO, and an open pull request for that issue.
+- An issue asks to restore quarantined or skipped tests: its body lists exact pytest node IDs and a
+  temporary-exception manifest, and a merged repair may already have fixed the fixture and removed
+  the entries.
+- Hosted pass evidence for one restored test node is needed while the aggregate job or workflow
+  conclusion is green but does not name the node.
 
 ## Verified Workflow
 
@@ -75,6 +82,17 @@ git show HEAD:path/to/CMakeLists.txt | grep '<test-name>'
 # the fix commit may reference the issue only in its subject, or not at all.
 git log --oneline origin/main -S '<SymbolOrErrorStringFromTheIssue>' -- <cited/path.ext>
 git show <fix-commit> --stat
+
+# Quarantined-test restoration: find the repair commit by the exact node ID in the
+# temporary-exception manifest, then check current membership with a fixed-string search.
+git log --oneline origin/main -S '<exact pytest node ID>' -- <exception-manifest-path>
+grep -Fn '<exact pytest node ID>' <exception-manifest-path>   # empty = entry already removed
+
+# Exact-node hosted pass: read the JUnit XML artifact of a run at the default-branch
+# commit and find the testcase for the exact node with no failure, error, or skipped
+# child. Affected-node CI logs also print a machine record whose "passed" list names
+# the selected case. A green job or workflow conclusion is not exact-node proof.
+gh api repos/<user>/<repo>/actions/runs/<run-id>/artifacts
 
 # Verify a merged closing PR and the actual main-branch content.
 gh pr list --state all --search '<issue-number> in:body' \
@@ -218,6 +236,32 @@ the sites a reviewer finds first:
 
 Measure each count with a search command and keep the command result as the evidence.
 
+### 4b. Already-repaired test-restoration issues (exception manifests)
+
+A temporary-exception manifest lists exact skipped pytest node IDs next to repair issues. A repair
+issue can stay open after its repair merged and its manifest group was removed. Triage it before any
+plan:
+
+1. Confirm the manifest no longer contains the exact node ID on the default branch. Use a
+   fixed-string search, and keep the parameter suffix of a parameterized node ID in the pattern.
+2. Pickaxe the exact node ID through the manifest history to find the repair commit and its pull
+   request. Read the repair diff: the fixture change and the manifest removal are in the same or
+   adjacent commits.
+3. Prove the exact node passed hosted. For a nightly-selected module, read the JUnit XML artifact of
+   a recent run at the default-branch commit and find the testcase for the exact node; it must
+   exist with no failure, error, or skipped child. For an affected-node or pull-request run, read
+   the job log's machine record and require the node in its `passed` list with empty `failed` and
+   `skipped` lists. A green job or workflow conclusion alone is not exact-node proof, because
+   selection can deselect or skip the node.
+4. Do not let a local failure from an environment-specific prerequisite guard reopen the issue.
+   Read the guard: a hard setup failure for a missing machine-specific test root or an unavailable
+   shared-mount ACL is a host boundary, not a repair failure. Use the hosted exact-node result for
+   the verdict.
+5. When the issue exchange contract accepts a moot-candidate verdict, record it with the repair
+   commit, the manifest-removal evidence, and the exact-node hosted pass link. Publish no plan or
+   review carrier. The remaining bookkeeping, such as posting the run link and closing the issue,
+   is not plan work.
+
 ### 5. Establish provenance before disposing of failures
 
 A failing test is not “someone else's branch” merely because its source file is untracked. Inspect
@@ -273,6 +317,9 @@ If code comments attribute work to an ADR, open the ADR itself; comments are not
 | Re-run a dispatched task from its snapshot prompt | Started the task again after an earlier run had completed it and posted the report | The prompt described stale state, and no run compared the latest report with live state before acting | Bind live state and the latest report first; when they already satisfy the criteria, verify, record the verdict, and add no new report |
 | Stop the plan because the open pull request already holds the change | The issue still cited the defect and carried an early planning label, so a duplicate one-line fix looked likely; stopping would also have left the prior review conditions unbound | An open pull request delivers only its diff, not the planning artifact; the prior plan named a test baseline that later measurement did not reproduce | Separate the deliverables: mark the implementation complete, re-bind every retained review condition at the current tip with a measured baseline, and plan only the residual work |
 | Mark a row `retained` while a retired decision option is still live in it | A row was placed in the retained group because most of its requirements still applied | The owner decision retired a decision option, and that row still offered the option, so the row blocked the requirement | Test retired options separately from retained requirements, and mark each row that still carries a retired option as blocking |
+| Plan a quarantined-test restoration from the issue's node list | The issue cited skipped test nodes and a manifest exception, so a plan cycle started | A prior repair pull request had already fixed the fixture and removed the exact manifest group | Pickaxe the exact node ID through the exception manifest and check current membership before planning |
+| Treat a green job conclusion as exact-node proof | Read the successful workflow conclusion as evidence that the restored node passed | Affected-node selection can deselect or skip the node; the conclusion covers only the selected set | Find the exact node in the JUnit testcase or the machine record `passed` list |
+| Reopen a restored test from a local setup error | A local run failed in fixture setup on the development host | The host lacked a machine-specific prerequisite or shared-mount ACL; the guard was a hard setup failure, not a test defect, and the hosted run passed the node | Read the guard type and use hosted exact-node evidence for the verdict |
 
 ## Results & Parameters
 
@@ -287,6 +334,9 @@ If code comments attribute work to an ADR, open the ADR itself; comments are not
 | Count is authoritative | One runnable command and one recorded result reused throughout |
 | Re-dispatched task is already complete | Live head/base/label/check state plus the latest prior report that matches it; deliver no new report |
 | Implementation already delivered by an open pull request | The pull request diff equals the whole requested change, plus live head, base, merge state, and gate label; the planning artifact is still owed |
+| Quarantined restoration already repaired | Exact node ID absent from the current exception manifest, removed by a repair commit whose diff fixes the fixture, plus the repair pull request |
+| Exact node passed hosted | JUnit testcase for the node with no failure, error, or skipped child, or the CI machine record `passed` list names the node with empty `failed` and `skipped` |
+| Local setup error is environmental | The failing guard is a hard setup failure for a host prerequisite, and hosted exact-node evidence passes |
 | Closeout is ready | All mapped criteria and repository-required checks pass |
 
 ## Verified On
@@ -304,6 +354,10 @@ If code comments attribute work to an ADR, open the ADR itself; comments are not
 - 2026-11-07 amendment: the blocked-row classification for a retired decision option was exercised
   in a read-only plan review; the finding and the corrected classification were recorded, and the
   implementation stayed out of scope (`verified-local`).
+- 2026-12-29 amendment: the quarantine-restoration check, the exact-node hosted evidence branch, and
+  the moot-candidate disposition were exercised on a five-issue plan-and-review batch. Three issues
+  were already repaired with exact-node hosted evidence and produced no plan carrier; two live
+  issues reproduced and published a one-round GO (`verified-local`).
 - Individual case outcomes and limitations are indexed in
   [the notes](./planning-check-already-shipped-before-planning.notes.md).
 

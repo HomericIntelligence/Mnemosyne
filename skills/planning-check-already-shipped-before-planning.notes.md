@@ -16,6 +16,7 @@ The exact prior skill is archived in
 | Placeholder plan while tests ran | [immutable source](https://github.com/HomericIntelligence/Mnemosyne/blob/e7f342098c41f3d5fda1bf7c7fedf754abdaaad2/skills/planning-check-already-shipped-before-planning.md) | verified-local | Kept complete-at-handoff artifact rule |
 | False “foreign WIP” provenance claim | [immutable source](https://github.com/HomericIntelligence/Mnemosyne/blob/e7f342098c41f3d5fda1bf7c7fedf754abdaaad2/skills/planning-check-already-shipped-before-planning.md) | verified-local | Kept independent source/wiring provenance commands |
 | Retired decision option still offered in a retained row | [this session, 2026-11-07](#2026-11-07-retired-decision-option-still-offered) | verified-local | Kept the blocked-row classification rule |
+| Quarantined-test restoration already repaired | [this session, 2026-12-29](#2026-12-29-already-repaired-quarantined-test-restoration-issues) | verified-local | Kept exact-node hosted evidence and moot-candidate disposition |
 
 ## Case Details
 
@@ -150,3 +151,31 @@ build-wiring provenance must be checked separately.
 - Cost: one search per artifact. The grouping error is visible only when the scan covers the issue
   requirements text as well as the procedure text.
 - Verification limit: review was read-only. No plan step was implemented in this session.
+
+## 2026-12-29: Already-repaired quarantined-test restoration issues
+
+- Context: a five-issue plan-and-review batch for next-release restoration of tests that a
+  temporary-exception manifest skipped. Each issue listed exact pytest node IDs, required removal
+  of those exact entries from the manifest, and required hosted passing results.
+- Already-repaired cases: three issues were already complete on the default branch. The manifest
+  history pickaxe on the exact node ID found the repair commit and its pull request; the same
+  commit fixed the test fixture and removed the exact manifest group. The current manifest had no
+  entry for those node IDs.
+- Exact-node hosted evidence: for a nightly-selected module, the JUnit XML artifact of a nightly
+  run at the default-branch commit contained the exact testcase node with a pass and no failure or
+  skip child. For an affected-node pull-request run whose job logs were still readable, the job's
+  machine record listed the node in `passed`, with `failed` and `skipped` empty. The aggregate
+  nightly workflow conclusion was a failure for unrelated environment-sensitive modules; the run
+  conclusion was not used as node evidence.
+- Local boundary: two restored tests failed locally in setup for host-specific reasons (a
+  shared-mount ACL read failure and a missing machine-specific test root). Their fixtures call a
+  hard failure, not a skip, so the guard cannot report a false pass; the hosted exact-node evidence
+  decided the verdict. Local setup failure alone did not show that the repaired node failed.
+- Live cases: two issues still needed repairs against current contracts. Both reproduced with the
+  exception hook disabled and published a one-round plan-review GO; their fixture repairs were
+  test-local and did not change production controls.
+- Disposition taken: the three already-repaired issues were recorded as moot candidates with the
+  repair commit and exact-node hosted evidence, and no plan or review carrier was published.
+  Planning those from the stale issue bodies would have produced three false plans.
+- Verification limit: the checks ran read-only against the repository and hosted artifacts; no
+  repository change was implemented in this session.
