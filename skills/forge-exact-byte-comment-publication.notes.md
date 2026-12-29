@@ -65,3 +65,61 @@ Both held across every write that verified. This equality check is cheap and cat
 
 - The forge did not normalize or alter the body on create; the drift was introduced locally before the write.
 - `-F body=@file` reads the file literally. It was not the source of the newline; `print()` was.
+
+## Wrong-flag literal body and marker-free in-place repair
+
+A second canonical issue comment (a round-1 review) was published through the
+GitHub CLI with this command shape and the exact prepared bytes on standard
+input:
+
+```bash
+gh api repos/<owner>/<repo>/issues/<number>/comments -f body=@- --method POST
+```
+
+The command exited 0 and returned a comment identity and URL, but the live
+body was the two-byte string `@-`. The lowercase `-f` is `--raw-field`, which
+does not expand `@` references; the expansion belongs to `-F`/`--field`. The
+prepared body was 9,519 bytes, so the readback length comparison
+(`len(live) == 2` versus `len(prepared) == 9,519`, first differing byte at
+offset 0) classified the defect in one step.
+
+The exchange publication verifier against a fresh snapshot returned:
+
+```json
+{"status":"unknown_outcome","diagnostics":[{"code":"publication_identity_conflict","message":"The prepared issue-comment outcome was not verified exactly."}]}
+```
+
+The diagnostic is identical to the trailing-newline case. The difference that
+changes recovery is the content: the live body was a literal `@-` token with
+no canonical marker, so the role artifact was verified-absent and the comment
+was a deterministic failed delivery on the identity the create returned.
+Because there was no marker, no carrier-recovery authority or duplicate-marker
+handling applied.
+
+The repair built one JSON payload file from the prepared body and sent it with
+`--input` (no flag expansion and no shell string handling):
+
+```python
+import json
+prepared = json.load(open("prepared.json"))["operation"]["body"]
+json.dump({"body": prepared}, open("payload.json", "w"))
+```
+
+```bash
+gh api repos/<owner>/<repo>/issues/comments/<comment_id> --method PATCH --input payload.json
+```
+
+After the PATCH, a fresh snapshot readback compared the live body bytes with
+the prepared body (equal, same SHA-256), and `verify-publication` against the
+same prepared result returned `verified` with a receipt whose `comment_id` was
+the comment identity from the original create. No second comment was created
+and the comment identity did not change. The re-preparation equality gate held
+across the failed create and the repaired PATCH: same precondition digest and
+identical prepared operation.
+
+Observation on outcome classification: `unknown_outcome` is the verifier's
+status for any un-verified readback, including a deterministic wrong body.
+Read the live bytes before deciding: a definite wrong body on the returned
+comment identity is repairable in place; an uninspectable outcome (no comment
+identity, API error, unreadable readback) is indeterminate and must be
+reported without a retry.
