@@ -1,8 +1,9 @@
 # Notes — PR Review Private-Forge Snapshot Fallback
 
 Supporting evidence for `pr-review-private-forge-snapshot-fallback.md`. Source: one
-live review session on a private automation monorepo, 2026-10. Identifiers are
-generalized. All commands and error strings are public tooling output.
+live review session on a private automation monorepo, 2026-10, and one live
+review session on a public repository, 2026-10. Identifiers are generalized.
+All commands and error strings are public tooling output.
 
 ## Diagnostic chain that identified the root cause
 
@@ -111,3 +112,23 @@ Session execution facts:
 Constraint: use this branch only for a checkout under the caller's control. A
 clone that another process can move keeps the risk that the main workflow
 excludes.
+
+## Public-repository generic-failure case
+
+A later review round on a public repository also got the generic
+materialization message from the strict collector. Credential removal cannot
+cause that failure. The bounded child discards its own diagnostic, so the exact
+host-side cause stayed unverified.
+
+Session execution facts:
+
+| Step | Result |
+| --------- | --------- |
+| Strict collector run from outside any checkout of the target repository | Failed at snapshot materialization with the generic message. |
+| Direct fetch of the base branch and pull request head outside the helper | Succeeded; the reflected base and head object identifiers matched the captured values. |
+| Existing checkout pre-flight | `git rev-parse --is-shallow-repository` printed `false`; both the captured base identifier and the captured head identifier resolved as commits. |
+| Strict collector run from the existing checkout with every `--expected-*` binding | Exit 0; the collector computed the changed-path manifests from the local object database and started no fetch. |
+| Digest check | The requirements digest matched the retained value. The reviewed-scope digest changed after the pull request body edit, so collect the live scope again before a new reduce. |
+
+Constraint: the same no-fetch constraint applies. Use a checkout under the
+caller's control that holds both revisions.
