@@ -49,3 +49,45 @@ condition (do not weaken the gate).
 
 Both nodes pass at one commit under a neutral umask. The reported defect was an
 environment face. The environment trap is recorded separately for the host.
+
+## Pending hosted-run evidence face (v1.5.0 case, 2026-12-29)
+
+### Observed sequence
+
+A local pytest module run on a fresh copy of the default-branch head failed 3 of 378
+nodes. The hosted run for that head was in progress: 41 of 50 jobs were green, 3 were
+skipped, and 6 unit-test shards had stayed `in_progress` for more than 65 minutes. The
+last completed hosted run was green, but at an older head.
+
+### Cause
+
+Two independent facts settled the question:
+
+- The failing test file, the affected template, and the dependency lockfile had the
+  same git blob SHAs at the failing head as at the branch head of the pull request
+  that introduced the last change to that test file. That branch head had passed all
+  32 hosted shards in its own run. Equal blobs prove the green run tested the same
+  content as the failing local tree.
+- The 6 pending shards had never entered the test step. Their job step list showed
+  the package-install step still `in_progress`. The delay was runner provisioning,
+  not test execution.
+
+### Decision value added over v1.4.0
+
+Rule 6 covered a local red only when CI is green at the same commit. The new material
+is the content-identity binding: compare blob SHAs from the remote refs to qualify a
+green run at a different commit when the failing head has no completed run. The
+second addition is the diagnostic: read pending job steps to separate an
+infrastructure hang from a test failure before you report anything as red.
+
+### Disposition
+
+The local failures were an environment face. The head was not reported as red. The
+issue under review was already discharged by merged work: the replacing change had
+removed the issue's test nodes from the promotion manifest and deleted the old
+golden mechanism.
+
+### Limit
+
+The local run was not repeated in a fresh virtual environment. The blob-identity
+comparison and the green run made that step unnecessary for the verdict.
