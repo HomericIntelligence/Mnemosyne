@@ -45,3 +45,7 @@ jq '.key_sync | {state, age, last_success, last_failure}' <live-member-file>
 
 - The original report predates the fix verification window; criterion "no degraded lines for consecutive 300-second windows" closes only after the fixed release deploys to the affected production.
 - PID liveness checks can misread a reused process ID as alive; this is pre-existing and out of scope of the aggregation fix. Binding liveness to process start time would close it.
+
+## Quiet member case (2026-12-29)
+
+A status page for queue lanes used the oldest lane time over a 15-minute window as the cluster's observation time. A replay of one day of stored 5-minute rollups showed many samples that read as down while some lanes still reported. The fix used the newest time, limited sums to fresh rows, and reported the stale count as a degraded reason. The replay covered queue lanes only.
