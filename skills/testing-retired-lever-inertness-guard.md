@@ -1,9 +1,9 @@
 ---
 name: testing-retired-lever-inertness-guard
-description: "Ship executable proof that a retired runtime lever is inert and stays retired. Use when an issue asks to remove an environment variable, flag, or configuration hatch and its branches are already absent from source: deliver a set-the-lever rejection test with a non-vacuity control, a resurrection source scan, and acceptance criteria bound to step-qualified CI evidence instead of fabricated deletions."
+description: "Ship executable proof that a retired runtime lever is inert and stays retired. Use when an issue asks to remove an environment variable, flag, or configuration hatch and its branches are already absent from source: deliver a set-the-lever rejection test with a non-vacuity control, a resurrection source scan, and acceptance criteria bound to step-qualified CI evidence instead of fabricated deletions. When the dispatch is a plan-only step and the proofs already exist, deliver a verification-only plan that keeps them and maps non-code criteria to evidence gates."
 category: testing
 date: 2026-10-27
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 verification: verified-ci
 tags:
@@ -17,6 +17,9 @@ tags:
   - ci-step-qualification
   - overtaken-by-events
   - regression-guard
+  - plan-only
+  - kept-proof-tests
+  - non-code-acceptance
 ---
 
 # Retired Runtime-Lever Inertness Guard
@@ -36,6 +39,11 @@ lever is inert, and nothing stops a future change from resurrecting the
 identifier. The residual deliverable is executable proof, not fabricated
 deletions.
 
+A removal issue can also reach a plan-authoring step after the source is
+already clean and the proof tests already exist. That branch ships a
+verification-only plan: keep the existing guards, add no duplicate guard, and
+gate closure on the remaining non-code criteria.
+
 ## When to Use
 
 - An issue or plan asks to remove a runtime lever (environment variable, flag,
@@ -48,6 +56,12 @@ deletions.
 - The gates the lever used to relax still exist and still reject (mode checks,
   capability checks, policy checks), so an inertness assertion has a concrete
   target.
+- The dispatch is a plan-authoring step with no code change authorized yet,
+  and the base commit already carries set-the-lever rejection tests for the
+  gates the lever used to relax.
+- A remaining acceptance criterion needs a linked-issue runbook step or a live
+  end-to-end run receipt with the lever unset, so no code change or test can
+  satisfy it alone.
 - Do not use this skill for a false-premise issue that names code which never
   existed; that intent belongs to
   [automation-moot-issue-regression-guard-pattern](automation-moot-issue-regression-guard-pattern.md).
@@ -72,6 +86,9 @@ git merge-base --is-ancestor <removal-commit> <ci-head-sha>
 
 # 4. Guards: inertness test + non-vacuity control + resurrection scan
 #    (examples below).
+
+# 5. Plan-only step with existing proofs: sweep for the lever, run the kept
+#    proof tests, and gate closure on non-code evidence instead of edits.
 ```
 
 ### Suggested Approach
@@ -89,11 +106,12 @@ git merge-base --is-ancestor <removal-commit> <ci-head-sha>
      conclusion: a green run whose required step was `skipped` never exercised
      the unset configuration. An earlier candidate run can fail this test; name
      why it does not qualify.
-3. Ship the inertness guard with a non-vacuity control. For each retired
-   lever: set the lever, then require the gate to still reject a violating
-   fixture. Pair every rejection with an acceptance on a clean fixture under
-   the same lever, so the rejection is attributable to the intended mechanism
-   and the guard cannot be vacuous.
+3. When no existing test already sets the lever and requires rejection, ship
+   the inertness guard with a non-vacuity control. For each retired lever: set
+   the lever, then require the gate to still reject a violating fixture. Pair
+   every rejection with an acceptance on a clean fixture under the same lever,
+   so the rejection is attributable to the intended mechanism and the guard
+   cannot be vacuous.
 
 ```python
 import pytest
@@ -143,6 +161,38 @@ def test_retired_levers_are_absent_from_source():
    Do not widen a tier or profile to absorb the new tests without checking the
    tier inventory test.
 
+### Plan-only step when the proofs already exist
+
+A plan-authoring step cannot edit code. If the base commit already carries
+set-the-lever rejection tests, the residue is verification. Do not write a
+deletion plan for branches that history already removed, and do not plan
+duplicate guards.
+
+1. Bind the plan evidence to the recorded base commit. Verify that the commit
+   is an ancestor of the default branch. Cite files and lines from that
+   commit.
+2. Inventory the existing strict-proof tests. List them by node ID and keep
+   them unchanged: a test that sets the removed lever and still requires the
+   gate to reject stays. Plan deletion only for a relaxation-path test that
+   asserted the hatch bypass and still exists at the worktree start commit.
+3. Declare the negative-evidence sweep as a plan validation command. Search
+   the exact lever identifier and a case-insensitive name variant. Permit
+   matches only in kept proof tests and prose records such as a status file.
+   Require zero matches in source, scripts, deployment, schema, and docs
+   directories.
+4. Keep a companion retired lever in its own issue. A parametrized proof test
+   can name levers owned by different issues. Keep the whole test; do not
+   prune its other parametrizations and do not widen scope to the sibling
+   lever.
+5. Map each non-code criterion to its evidence gate. A linked-issue runbook
+   step is a dependency on that issue closure. A live end-to-end run with the
+   lever unset is an operational evidence step. State in the plan that no
+   source change remains, and allow a conditional residue deletion only when
+   the sweep finds new residue at the worktree start commit.
+6. Declare the plan scope over the sweep commands, the kept test nodes and
+   regression modules, the run workflow, and the record paths. Name no source
+   module unless the sweep finds residue.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -150,6 +200,8 @@ def test_retired_levers_are_absent_from_source():
 | Accept the first green CI run as the acceptance proof | The candidate run had a green conclusion, but its required provenance step was `skipped`. | A run that skips the gating step never exercised the unset configuration, so the criterion stayed unmet. | Qualify acceptance runs at step granularity; a later run with the step `success` on a descendant head qualified instead. |
 | Rejection-only guard | Assert only that a dirty fixture raises with the lever set. | A suite-wide environment fault (or a lever that still relaxes a different branch) passes the same assertion; the guard is vacuous. | Pair each rejection with a clean-fixture acceptance under the same lever; the contrast attributes the rejection to the intended branch. |
 | Delete source that is already gone | Prepare a source diff for the removal the issue asked for. | Zero hits in `src/`; the deletion landed in earlier history, so the diff is empty and the issue would close with no resurrection barrier. | Convert the residual ask into executable guards; the guards, not a diff, close the issue. |
+| Re-plan the inertness guards at the plan step | Plan new set-lever rejection tests and a resurrection scan although the base commit already had strict-proof tests for the retired lever. | The plan would duplicate existing guards and add test churn before any code change was authorized. | Inventory the existing proof tests first. Keep and run them; plan a new guard only for a gate with no existing proof. |
+| Write a deletion plan for already-removed branches | Draft a source edit list for deleting hatch branches that the base commit no longer contains. | The diff is empty; the plan fabricates scope and hides the honest issue state. | State at the base commit that no source change remains and convert the residual to verification plus evidence gates. |
 
 ## Results & Parameters
 
@@ -177,11 +229,33 @@ Expected output of a correct delivery:
 - The resurrection scan fails on any reintroduced identifier in source.
 - The issue closes on test-only changes when the branches are already absent.
 
+### Plan-only configuration
+
+```text
+plan_step:
+  base_binding: recorded commit, verified ancestor of the default branch
+  sweep: exact lever identifier + case-insensitive name variant
+  permitted_matches: kept proof tests + prose records
+  kept_proofs: existing set-lever rejection nodes, unchanged
+  non_code_criteria: linked-issue runbook step (dependency) and
+                     end-to-end run receipt with the lever unset (evidence)
+  planned_change: verification-only plan, or residue-only deletion
+```
+
+Expected output of a plan-only delivery:
+
+- The plan states that no source change remains when the sweep returns only
+  kept proof tests and prose records.
+- Every non-code criterion names its evidence gate and blocking dependency.
+- Scope names verification commands, the run workflow, the kept test paths,
+  and record paths only.
+
 ## Verified On
 
 | Project | Context | Details |
 |---------|---------|---------|
 | Python deployment-gate package (privacy-screened) | Lever-removal issue closed by a test-only PR; guards merged and CI green on the default branch. | Delivery record in [notes](testing-retired-lever-inertness-guard.notes.md). |
+| Same package (privacy-screened) | Plan-authoring step for the same lever-removal issue, one wave later. | Base-commit evidence showed the code still absent and the proofs still present; the published plan was verification-only with no source edit. |
 
 ## References
 

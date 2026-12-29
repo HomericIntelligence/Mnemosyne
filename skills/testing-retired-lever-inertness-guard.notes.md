@@ -57,3 +57,22 @@ The same 3 pre-existing failures reproduced identically on a clean worktree
 at the base commit; they belonged to a manifest-policy family tracked by a
 separate issue and were deliberately left untouched (no drive-by fixes).
 Existing inverse guards for the validation layer were left unchanged.
+
+## Plan-stage follow-up session (generalized)
+
+- A later plan-authoring step (no code change authorized) re-checked the same
+  issue against an immutable base commit. The lever branches were still
+  absent; the only identifier matches were the kept strict-proof tests and a
+  tracked status record that names the retirement.
+- Existing proofs at the base commit: set-the-lever rejection tests for mode
+  hygiene and permission bits, under the retired identifier and a companion
+  variable, plus an ACL-availability rejection test under the companion
+  variable. The plan kept all of them unchanged and planned no duplicate
+  guard.
+- Non-code criteria: the runbook repair criterion was tracked by a separate
+  open issue; the end-to-end run criterion awaited a later release. The plan
+  mapped both to evidence gates and kept a sibling retired lever in its own
+  issue.
+- Result: verification-only plan published through the issue-plan exchange;
+  zero source edits; scope targets were the sweep commands, the directly
+  affected test modules, the promotion workflow, and record paths.
