@@ -81,7 +81,9 @@ A release had to pass several gates. The planner asked for one only with no
 waiting request. The scaling controller then also required that no replica was
 starting, that time had passed since the ready count rose and since the last
 retried request and, with a cache target, that the load had fitted on fewer
-replicas for a long window. The planner's own condition was met on a minority of
-passes, so it was not the only gate. Holds were not logged, so the gate that held
-is not proven. A useful first check for this fault is to count up and down steps
+replicas for a long window. Holds were not logged, so the gate that held is not
+proven. The planner log could not settle it: a sampler writes those lines when
+the plan changes or a timer ends, and the controller reads one plan in each pass.
+A logged line does not show what a pass read, and an unlogged state can still
+reach a pass. A useful first check for this fault is to count up and down steps
 over several days. Why requests waited at this low fill was not measured.
