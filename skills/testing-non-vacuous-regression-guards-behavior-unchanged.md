@@ -1,10 +1,10 @@
 ---
 name: testing-non-vacuous-regression-guards-behavior-unchanged
 license: BSD-3-Clause
-description: "Assess whether regression guards distinguish meaningful behavior changes when the implementation stays unchanged; use discriminating inputs and optional mutation checks. When an upstream validation layer rejects the same invalid input first, bind the guard test to the layer that owns the decision. When the guarded branch selects between two derivation rules, choose a fixture where the two rules produce different values."
+description: "Assess whether regression guards distinguish meaningful behavior changes when the implementation stays unchanged; use discriminating inputs and optional mutation checks. When an upstream validation layer rejects the same invalid input first, bind the guard test to the layer that owns the decision. When the guarded branch selects between two derivation rules, choose a fixture where the two rules produce different values. When a review-helper default selects the guarded branch or its root set, verify that the fixture pins the production root explicitly."
 category: testing
 date: 2026-11-24
-version: "1.3.0"
+version: "1.4.0"
 user-invocable: false
 verification: unverified
 tags:
@@ -17,6 +17,7 @@ tags:
   - layered-validation
   - rule-selection-guard
   - coincident-fixture
+  - helper-default-selection
   - test-targeting
   - planning
   - hephaestus
@@ -32,7 +33,8 @@ history-cleanup-date: "2026-09-20"
 > tests were run, no mutations applied, no CI observed.
 > Exception: the "Layered-validation targeting" and "Rule-selection
 > discriminator" branches below were verified in operation with executed
-> removal-and-rerun mutation checks.
+> removal-and-rerun mutation checks. The "Helper-default selection" branch
+> was found by static review of a shipping test and was not executed.
 
 ## Overview
 
@@ -73,6 +75,10 @@ without proving it would fail under a plausible mutation gates nothing.
   fixed-count override, two scheduling or sizing formulas, two pricing tables.
   Your round-trip or end-to-end test passes on a fixture where both rules give
   the SAME value, so deleting the rule-selection guard changes nothing.
+- The guarded branch depends on a root set or context that the shared test
+  helper resolves from a default when the test omits an argument. A review
+  found the test passing only because the default resolved a different store
+  than the production call site, so the new guard never ran.
 
 ## Verified Workflow
 
@@ -120,6 +126,13 @@ For a behavior-UNCHANGED (docstring/doc-only) fix whose tests "guard" the contra
    differ, and ASSERT the guarded computation's value in the test so a later
    change in its semantics fails at the premise. Then run the step-5 spot-check
    with the rule-selection guard removed.
+
+8. HELPER-DEFAULT SELECTION — when the guarded branch or its root set comes
+   from a helper default that the test omits, bind the test to the root the
+   production call site passes. A default that resolves a different root than
+   production keeps the branch dormant, so the test passes with the guard
+   removed. If the unregistered case is itself a supported case, keep one test
+   for it and name the case in the docstring.
 ```
 
 ### Detailed Steps
@@ -166,6 +179,16 @@ For a behavior-UNCHANGED (docstring/doc-only) fix whose tests "guard" the contra
    directly in the test. That assertion also fails loudly if someone later
    changes the rule's semantics, instead of silently re-vacuuming the test.
 
+8. **Pin the branch input to the production value.** A shared helper that
+   resolves a missing argument from a default can select the guarded root set,
+   branch, or registry. When the test omits the argument, the default decides
+   which side of the guard the fixture exercises. Resolve the helper default
+   against the production call site. If they differ, the test can pass while
+   the guard never runs. Pass the production value explicitly, or keep a
+   separate test for the default's own case and say which case the test pins.
+   Do not count the test as coverage for the guarded branch until you know the
+   branch executed.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -175,6 +198,7 @@ For a behavior-UNCHANGED (docstring/doc-only) fix whose tests "guard" the contra
 | "No behavior change so tests encode the contract" | Asserted the regression tests guard the documented behavior without naming what each would catch | Behavior-unchanged tests are green from the start and can pass vacuously; an un-proven "they encode the contract" claim gates nothing → reviewer NOGO | For EACH test, name the exact mutation it would FAIL against, in a Test \| Asserts \| Mutation table, so the reviewer can verify discrimination |
 | Boundary-level guard assertion under layered validation | Asserted only the end-to-end delivery error for an earlier selection guard | An upstream validator rejected the same input first, so the test passed with the guard deleted — mis-targeted, not vacuous | Remove the guard to expose the masking; assert on the layer that owns the decision, then repeat the mutation spot-check against that guard |
 | Round trip on a coincident fixture | Wrote a plan with a fixed count of 2 and ran it through a budget rule whose parameters also produced 2 shards; the comment claimed the budget "would pick one shard" | The two rules agreed on the fixture, so deleting the rule-selection guard left the test green. A reviewer found this after merge, and the guard's removal would have reached production untested | Compute both rules' outputs for the fixture. Choose parameters where they differ (a large budget gives 1, the fixed count is 2) and assert the budget-derived value in the test |
+| Helper-default root in a store-selection test | A test omitted the admin-root argument of the shared authoring helper; the new cross-root selection guard never ran | The helper default resolved the deployment's live root while the fixture staged models under the test root, so the guard's root sets stayed equal and the test passed with the guard removed | Bind the test to the root the production call site passes; when the default's own case is supported, keep a named test for it instead |
 
 ## Results & Parameters
 
@@ -267,6 +291,35 @@ Assert the guarded rule's value as a separate statement, not only as a comment.
 The premise then fails at the fixture when a rule's arithmetic changes, and the
 reviewer can see why the fixture discriminates.
 
+### Helper-default selection (branch found by static review; not executed)
+
+A shared test helper can resolve a missing argument from a default: a root, a
+registry, or a context object. When the guarded branch or its root set depends
+on that value, the default decides which side of the guard the fixture
+exercises.
+
+```python
+# WEAK — the helper default resolves the live deployment root, while the
+# fixture stages models under the test root. The guard's root sets stay equal,
+# so the guard never runs and the test passes with the guard removed.
+updated, authored, notes = _author(draft, runtime, refresh=(model,), ...)
+
+# STRONG — pass the same root the production call site passes.
+updated, authored, notes = _author(
+    draft, runtime, refresh=(model,), admin_root=admin_root, models_root=selected_root,
+)
+```
+
+The failure mode is mis-targeting, not vacuity: the assertions are correct, but
+they pin the wrong case. When the default's own case is a supported case, keep
+one test that passes the default explicitly and name that case in the
+docstring. Do not let a coincidental default make the main guard's test cover
+both cases.
+
+Before trusting such a test, resolve the helper default against the production
+call site. If the values differ, the branch is dormant. Pass the production
+value explicitly, or keep a separate named test for the default's case.
+
 ### Residual risks the reviewer should still watch
 
 - The mutation table is a **reasoning aid, not executed proof.** The plan has not
@@ -289,3 +342,4 @@ reviewer can see why the fixture discriminates.
 |---------|---------|---------|
 | ProjectHephaestus | Issue #1509 re-plan (NOGO → revised) — document the silent `format_type` fallback in `format_output`/`format_system_info` | Planning-only; not executed. Distinct from PR #2853 (which captured the separate "Arm B: document the fallback" learning in `error-message-consistency-optional-dependency-pola` v2.1.0). |
 | Internal CI test-plan runner | Post-merge review finding: a fixed-count round trip did not prove the rule-selection bypass, fixed by a test-only follow-up PR | Executed: with the rule-selection guard removed, the corrected test fails at that guard's error; the guard was restored. The changed test file passed locally; every CI shard passed. |
+| Static review of a cross-root refresh guard | A new strict-store-selection test omitted the helper's admin-root argument while the guard depended on which registered store each pin named | Not executed: static review traced the helper default to a live root while the fixture staged models under the test root, so both root sets stayed equal and the guard never ran. The fix passed the production roots explicitly and named the default's case in a separate docstring. |
