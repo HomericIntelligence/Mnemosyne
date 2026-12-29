@@ -1,15 +1,16 @@
 ---
 name: mkdocs-markdown-doc-site-build-and-pr-workflow
 license: BSD-3-Clause
-description: "Repair MkDocs navigation, Markdown rendering, and documentation drift; use when deleted pages, lint failures, or stale documentation block a requested change."
+description: "Repair MkDocs navigation, Markdown rendering, and documentation drift; use when deleted pages, lint failures, or stale documentation block a requested change, or to classify warning text from a strict build."
 category: documentation
-date: 2026-11-25
-version: "1.3.0"
+date: 2026-12-29
+version: "1.4.0"
 user-invocable: false
 tags:
   - mkdocs
   - markdownlint
   - strict-mode
+  - warning-classification
   - nav-cleanup
   - MD056
   - MD060
@@ -47,6 +48,8 @@ for authority, host permissions, security invariants, and stop conditions.
   "Documentation file 'X.md' specified in nav is not found".
 - **mkdocs `--strict` out-of-tree links** — a relative link like `../../docs/dev/foo.md`
   or `../../scripts/foo.sh` resolves outside the `docs/` root and `--strict` aborts.
+- **Strict-build warning classification** — `mkdocs build --strict` output also contains
+  theme-banner and runner "warning" text; count only mkdocs log records.
 - **markdownlint CI failures** — MD056/table-column-count from `|` inside backtick code
   spans; MD060 compact (unspaced) table separators; MD012/no-multiple-blanks from a
   trailing `\n\n` at EOF; MD040/MD031 from a language-tagged closing code fence;
@@ -73,7 +76,7 @@ PATTERN=$(echo "$FILES_TO_DELETE" | xargs -n1 basename | sed 's/\.md$//' | paste
 grep -rn -E "$PATTERN" docs/ mkdocs.yml --exclude-dir=.git   # any hit MUST be fixed
 
 # --- mkdocs strict local test ---
-pixi run mkdocs build --strict     # must finish with NO WARNING lines
+pixi run mkdocs build --strict     # must finish with NO WARNING lines (mkdocs log records)
 
 # --- MD056 pipe escape: every | inside backticks in a table cell -> \| ---
 # Before: | `pip list | grep x` |     After: | `pip list \| grep x` |
@@ -137,6 +140,16 @@ Decision rule for links from `docs/`: target inside `docs/` → relative link (c
 carefully); target outside `docs/` → absolute GitHub blob URL; external site → absolute
 `https://`. Re-verify with `pixi run mkdocs build --strict` (only WARNING-level entries
 abort; INFO is tolerated).
+
+**Classifying "WARNING" output on strict builds.** `--strict` aborts on mkdocs log records
+(`WARNING -` / `ERROR -`); INFO entries are tolerated. A package runner can print a
+lowercase `warning:` notice (for example, a `VIRTUAL_ENV` mismatch under `uv run`), and
+the Material for MkDocs theme prints a "Warning from the Material for MkDocs team"
+banner. Neither is an mkdocs build warning. Check the exit status, then count log records:
+
+```bash
+uv run --locked --extra dev mkdocs build --strict 2>&1 | grep -E 'WARNING\s+-|ERROR\s+-'
+```
 
 #### 3 — markdownlint build fixes
 
@@ -303,6 +316,7 @@ an unrelated hook; this skill does not authorize bypassing required checks.
 | `sed -i '${/^$/d}'` to clear the trailing blank | Used the canonical one-trailing-blank sed idiom | Deletes only a single trailing blank (leaves runs ≥3); BSD/macOS sed also needs `-i ''` | Use `printf '%s\n' "$(cat file)" > file` — portable, strips all trailing blanks in one pass |
 | `replace_all` on `` ```text `` → `` ``` `` to fix all closing fences | Bulk-replaced every language-tagged fence | Also clobbers legitimate `` ```text `` *opening* fences used for ASCII diagrams | Fix each closing fence individually using surrounding context to distinguish from openers |
 | Trusted a plan/review doc's stated agent count | Used "10 impl + 5 review" from the plan without checking source | Plan was stale; actual files showed 11 + 4, and the orchestrator was miscounted as Level 3 | Always `grep "^level:" .claude/agents/*.md` the source files; orchestrators (Level 2) are not Level 3 specialists |
+| Counted warnings with a bare grep | `mkdocs build --strict 2>&1 \| grep -ci warning` returned 1 on a clean build | Theme banner and `uv run` notice are not mkdocs log records | Check exit status; match mkdocs `WARNING -` / `ERROR -` only |
 
 ## Results & Parameters
 
@@ -357,7 +371,7 @@ repos:
 | ---- | ------- | ------ |
 | markdownlint-cli2 | 0.20.0 (local) / 0.22.1 (CI) | 0 errors after escape |
 | markdownlint | 0.40.0 (CI underlying) | green |
-| mkdocs | `--strict` | builds with no WARNING lines after link fixes |
+| mkdocs | `--strict` | zero `WARNING -` / `ERROR -` log records after link fixes; theme banner and runner notices are not build warnings |
 | tomllib | Python 3.11+ stdlib | drift-check reads pyproject.toml directly |
 
 ### Queue-recovery telemetry (historical authorized exception)
