@@ -4,7 +4,7 @@ license: BSD-3-Clause
 description: "Design bounded worker completion queues with nonblocking publication, coordinator-owned recovery, durable restart state, and deadline-bound shutdown."
 category: architecture
 date: 2026-07-24
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 verification: unverified
 tags:
@@ -101,6 +101,8 @@ if not completion_q.offer((handle, result)):
    Validate the percentage at each entry point that accepts it, and again in the coordinator constructor beside the existing capacity checks. A bad value then fails at startup instead of raising on every health request. Reject `bool` values for depths and capacities, as the existing guards do. Skip a stage whose capacity is absent or invalid in the snapshot rather than inventing a rule for it.
 
    Keep the compatibility alert name and the configuration field name. Only the documented unit changes. Check for drift tests that derive expected documentation from the alert label set, the emitted metric names, and the alert name pattern. A new alert name and a larger label cap then require the documentation and its drift test in the same change.
+
+   Reuse an existing fault event before you add a saturation event. When the failure path already sets a latch and writes a durable event before it raises, do not write a second event. Add the latched state to the observability snapshot for the window between the latch set and the fault raise. Operators then see the saturation, and the event log has one record for one condition.
 
 8. **Give every external shutdown a deadline.** A signal handler and any other caller that requests shutdown must set or preserve a grace deadline and set the coalesced wake latch. Preserve first-signal graceful and second-signal immediate semantics, but do not let a non-signal shutdown enter an unbounded wait.
 
