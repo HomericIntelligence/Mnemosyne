@@ -16,6 +16,7 @@ The exact prior skill is archived in
 | Placeholder plan while tests ran | [immutable source](https://github.com/HomericIntelligence/Mnemosyne/blob/e7f342098c41f3d5fda1bf7c7fedf754abdaaad2/skills/planning-check-already-shipped-before-planning.md) | verified-local | Kept complete-at-handoff artifact rule |
 | False “foreign WIP” provenance claim | [immutable source](https://github.com/HomericIntelligence/Mnemosyne/blob/e7f342098c41f3d5fda1bf7c7fedf754abdaaad2/skills/planning-check-already-shipped-before-planning.md) | verified-local | Kept independent source/wiring provenance commands |
 | Retired decision option still offered in a retained row | [this session, 2026-11-07](#2026-11-07-retired-decision-option-still-offered) | verified-local | Kept the blocked-row classification rule |
+| Governed plan exchange on an issue whose fix already merged | [this session, 2026-12-29](#2026-12-29-governed-plan-exchange-on-an-issue-whose-fix-already-merged) | verified-local | Kept the governed-exchange closeout disposition and head-ancestry attribution |
 
 ## Case Details
 
@@ -150,3 +151,32 @@ build-wiring provenance must be checked separately.
 - Cost: one search per artifact. The grouping error is visible only when the scan covers the issue
   requirements text as well as the procedure text.
 - Verification limit: review was read-only. No plan step was implemented in this session.
+
+## 2026-12-29: Governed plan exchange on an issue whose fix already merged
+
+- Context: a governed plan-exchange authoring task on an open issue whose body reported a
+  deterministic failure in a required PR-tier job. The issue's one comment refined the root cause:
+  an earlier production design decision had made the test assertion stale, the fixture bound its
+  fake at the wrong seam, and the variant only ran when the environment supplied a supplementary
+  group. A CI credential/environment change supplied the group, so the variant moved from
+  always-skip to always-fail.
+- Base check: the default branch was re-fetched and the base commit was its tip. The fix commit
+  was an ancestor of the base commit, its fix pull request referenced the issue without a closing
+  keyword, and it changed only the test module and the CI node list. It renamed the test, bound
+  the fake at the production seam, asserted the shared-GID plan binding, and converted the apply
+  half to the negative identity-gate assertion.
+- Evidence chain published in the closeout plan: the old test name was absent at base; a worktree
+  at the base commit passed the affected module (30 passed, including the exact renamed node)
+  with a local ext4 temp root because the shared filesystem lacks xattr support; the most recent
+  completed run of the affected required job had a head that contained the fix commit and its
+  per-test JUnit record showed 640 tests, 0 failures, and the renamed node passing in 1.9 s; the
+  latest nightly record listed the module green; one post-fix red run was explained because its
+  pull-request head did not contain the fix commit and the workflow checks out the pull-request
+  head, not the merge ref.
+- Disposition: one canonical plan comment published through the exchange helpers with zero code
+  change, verified by exact readback, and stopped for reviewer assessment. Closeout stayed with an
+  authorized person.
+- Cost: one base-source check, one affected-module run, one run artifact read, and one ancestry
+  check per red run.
+- Verification limit: verified-local; the hosted run was read, not rerun. The fix's own test is
+  the regression guard.

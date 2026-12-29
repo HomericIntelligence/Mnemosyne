@@ -1,13 +1,13 @@
 ---
 name: planning-check-already-shipped-before-planning
-description: "Check whether follow-up work already exists before planning or re-running it. Use for stale issue paths, counts, uncommitted work, partial delivery, closeout evidence, multi-item issues with a recorded remainder, re-dispatched task runs, and a fresh planning dispatch on an issue that already has an open pull request."
+description: "Check whether follow-up work already exists before planning or re-running it. Use for stale issue paths, counts, uncommitted work, partial delivery, closeout evidence, multi-item issues with a recorded remainder, re-dispatched task runs, a fresh planning dispatch on an issue that already has an open pull request, and a governed plan exchange on an issue whose merged fix already satisfies the corrected requirements."
 category: architecture
 date: 2026-11-07
-version: "2.6.0"
+version: "2.7.0"
 user-invocable: false
 license: BSD-3-Clause
 verification: verified-local
-tags: [planning, already-shipped, stale-premise, extraction, migration, provenance, closeout, partial-delivery, remainder-list, class-conversion, cross-repo, acceptance-criteria, replan, redispatched-task, duplicate-report, open-pr-delivers-diff-only, plan-artifact-separate, rebind-review-conditions]
+tags: [planning, already-shipped, stale-premise, extraction, migration, provenance, closeout, partial-delivery, remainder-list, class-conversion, cross-repo, acceptance-criteria, replan, redispatched-task, duplicate-report, open-pr-delivers-diff-only, plan-artifact-separate, rebind-review-conditions, governed-plan-exchange, closeout-evidence-plan, stale-head-attribution]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/planning-check-already-shipped-before-planning.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -49,6 +49,11 @@ plans and sibling-repository CI retain their documented evidence limits.
 - A fresh planning dispatch arrives on an issue whose body still carries the pre-implementation
   state, for example an early planning label or stale cited line content, and the session context
   may already hold a prior plan, a plan-review GO, and an open pull request for that issue.
+- A governed plan-exchange authoring task runs on an open issue, base verification shows that a
+  merged fix already implements the corrected requirements, and the exchange forbids issue-state,
+  label, and body changes.
+- A required job is red after a fix merged, and you must decide whether the fix failed or the run
+  evaluated a tree without the fix commit.
 
 ## Verified Workflow
 
@@ -244,6 +249,36 @@ Use the authorized validation path, including delegation where the host requires
 from the evidence available at the deadline. If a long job is pending, mark that row pending and
 provide the rest; an empty placeholder is not a plan.
 
+### 6a. Governed plan exchange on an already-satisfied issue
+
+A two-sided plan exchange requires one canonical plan carrier from the author and forbids issue
+state, label, body, and workflow changes. In that mode, the claim-time disposition "start no plan
+cycle and close" is not available. Publish one canonical plan through the exchange helpers. Its
+content is the closeout-evidence disposition with zero code change: each requirement maps to the
+landed fix and its covering test, the plan declares the affected scope targets, and it stops for
+reviewer assessment after exact readback verification. An authorized person closes the issue.
+
+Build the evidence chain at the base commit before publishing:
+
+- **Source at base.** The issue's old identifier is absent and the corrected assertion exists at the
+  cited locations. The fix commit is an ancestor of the base commit.
+- **Local run at base.** Run the exact renamed node and the affected module in a worktree at the
+  base commit, not in the working checkout. Select exact node identifiers.
+- **Hosted post-fix run.** Read the most recent completed run of the affected required job
+  yourself. Confirm that the checked-out run head contains the fix commit
+  (`git merge-base --is-ancestor <fix> <run-head>`) and cite the per-test record for the renamed
+  node, for example the job's JUnit artifact. A green summary line alone does not prove the node
+  ran.
+- **Post-fix red run.** Check the same ancestry and the workflow checkout ref before you call the
+  fix ineffective. A workflow that checks out the pull-request head (`pull_request.head.sha`),
+  not the merge ref, keeps a branch cut before the fix red until the branch merges the default
+  branch. Classify it as a stale head, not a residual, and re-read a newer run whose head contains
+  the fix.
+- **Scheduled record.** A nightly or periodic record that lists the module is supporting evidence.
+  Name unrelated red families as out of scope. Do not fold them into the plan.
+
+Do not add a duplicate guard or another code change. The landed fix's own test is the guard.
+
 ### 7. Preserve repository and PR boundaries
 
 A change in `../OtherRepo/` requires a branch and PR in that repository. A local build of the sibling
@@ -273,6 +308,8 @@ If code comments attribute work to an ADR, open the ADR itself; comments are not
 | Re-run a dispatched task from its snapshot prompt | Started the task again after an earlier run had completed it and posted the report | The prompt described stale state, and no run compared the latest report with live state before acting | Bind live state and the latest report first; when they already satisfy the criteria, verify, record the verdict, and add no new report |
 | Stop the plan because the open pull request already holds the change | The issue still cited the defect and carried an early planning label, so a duplicate one-line fix looked likely; stopping would also have left the prior review conditions unbound | An open pull request delivers only its diff, not the planning artifact; the prior plan named a test baseline that later measurement did not reproduce | Separate the deliverables: mark the implementation complete, re-bind every retained review condition at the current tip with a measured baseline, and plan only the residual work |
 | Mark a row `retained` while a retired decision option is still live in it | A row was placed in the retained group because most of its requirements still applied | The owner decision retired a decision option, and that row still offered the option, so the row blocked the requirement | Test retired options separately from retained requirements, and mark each row that still carries a retired option as blocking |
+| Apply the claim-time settled-fix disposition inside a governed plan exchange | Considered skipping the plan cycle and reporting only the merged fix, as the claim-time rule directs | The governed exchange requires one canonical plan carrier and forbids issue-state, label, and body changes; skipping leaves the exchange without its artifact | Select the disposition by workflow mode: claim-time close, or a closeout-evidence canonical plan that stops for review |
+| Report a post-fix red required job as a residual of the landed fix | Treated a run that failed after the fix merged as proof that the fix did not work | The run checked out a pull-request head that predated the fix commit; the workflow used the head SHA, not the merge ref | Check fix-commit ancestry of the failing run head and the workflow checkout ref before attributing a post-fix failure |
 
 ## Results & Parameters
 
@@ -287,6 +324,8 @@ If code comments attribute work to an ADR, open the ADR itself; comments are not
 | Count is authoritative | One runnable command and one recorded result reused throughout |
 | Re-dispatched task is already complete | Live head/base/label/check state plus the latest prior report that matches it; deliver no new report |
 | Implementation already delivered by an open pull request | The pull request diff equals the whole requested change, plus live head, base, merge state, and gate label; the planning artifact is still owed |
+| Governed plan exchange, issue already satisfied | One canonical plan carrier that maps each requirement to base source, a base-commit local run, and a hosted post-fix run whose head contains the fix; zero code change; stop at reviewer assessment; closeout by the authorized person |
+| Red required job after a fix merged | Run head lacks the fix commit because the workflow checks out the pull-request head, or the run head contains the fix and the failure is real; check ancestry and checkout ref |
 | Closeout is ready | All mapped criteria and repository-required checks pass |
 
 ## Verified On
@@ -304,6 +343,9 @@ If code comments attribute work to an ADR, open the ADR itself; comments are not
 - 2026-11-07 amendment: the blocked-row classification for a retired decision option was exercised
   in a read-only plan review; the finding and the corrected classification were recorded, and the
   implementation stayed out of scope (`verified-local`).
+- 2026-12-29 amendment: the governed plan-exchange closeout disposition and the head-ancestry
+  attribution of a post-fix stale-head failure were exercised on a live plan-exchange authoring
+  task whose fix had merged with a reference keyword only (`verified-local`).
 - Individual case outcomes and limitations are indexed in
   [the notes](./planning-check-already-shipped-before-planning.notes.md).
 
