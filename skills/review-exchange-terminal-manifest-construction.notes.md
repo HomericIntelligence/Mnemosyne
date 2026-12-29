@@ -393,3 +393,34 @@ Findings from this delivery:
    label existed, and both had a passing re-run at the same head. Auto-merge
    with the squash method merged the pull request when the required checks
    passed.
+
+## Terminal-introduced partition rejection (2026-10-31)
+
+1. A round-1 source review closed with a complete GO state and no required
+   findings. The terminal round itself raised two nonblocking findings. Both
+   locations were inside changed hunks, so the anchor proof classified both as
+   `inline`.
+2. The terminal visible content was the deterministic ledger for the empty
+   closure entry set, followed by one empty line, the annex marker line, and
+   the anchor annex. The combined bytes were hashed into the reduce event and
+   bound in the state and manifest.
+3. Three pre-publication rejections occurred before acceptance, and a forge
+   readback after each confirmed nothing was published, so every retry was
+   safe. The rejection reasons: the filled manifest was pretty-printed rather
+   than canonical JSON (known class); the two anchorable findings were placed
+   in `summary_finding_ids` with an empty `comments` list, and the helper
+   returned `The terminal inline and summary findings do not match their
+   carrier locations.` (new class); the visible content carried the review
+   prose before the ledger (known class).
+4. The accepted manifest classified each terminal-introduced finding with the
+   anchor proof first, placed both in the `comments` partition with their
+   exact path, side, line, and finding marker, and left `summary_finding_ids`
+   empty. The helper published the terminal carrier at the exact head,
+   generated the responses to both threads from the comments partition,
+   resolved both threads, and applied the exclusive terminal label. An
+   independent forge readback confirmed the published review identity, the
+   two responded and resolved thread identities, and the label set.
+5. Cost: three pre-publication rejections, zero forge mutations, and one
+   rebuilt manifest. The partition criterion is the anchor proof's
+   classification, not the finding severity: a nonblocking finding in a
+   changed hunk is still an inline finding.
