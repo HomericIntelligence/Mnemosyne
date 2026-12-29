@@ -16,6 +16,7 @@ The exact prior skill is archived in
 | Placeholder plan while tests ran | [immutable source](https://github.com/HomericIntelligence/Mnemosyne/blob/e7f342098c41f3d5fda1bf7c7fedf754abdaaad2/skills/planning-check-already-shipped-before-planning.md) | verified-local | Kept complete-at-handoff artifact rule |
 | False “foreign WIP” provenance claim | [immutable source](https://github.com/HomericIntelligence/Mnemosyne/blob/e7f342098c41f3d5fda1bf7c7fedf754abdaaad2/skills/planning-check-already-shipped-before-planning.md) | verified-local | Kept independent source/wiring provenance commands |
 | Retired decision option still offered in a retained row | [this session, 2026-11-07](#2026-11-07-retired-decision-option-still-offered) | verified-local | Kept the blocked-row classification rule |
+| Plan bound to a historical evidence-base commit | [this session, 2026-12-29](#2026-12-29-plan-bound-to-a-historical-evidence-base-commit) | verified-local | Kept the bound-base verification rule; tip checks avoid false drift |
 
 ## Case Details
 
@@ -150,3 +151,28 @@ build-wiring provenance must be checked separately.
 - Cost: one search per artifact. The grouping error is visible only when the scan covers the issue
   requirements text as well as the procedure text.
 - Verification limit: review was read-only. No plan step was implemented in this session.
+
+## 2026-12-29: Plan bound to a historical evidence-base commit
+
+- Context: an independent read-only review of an issue plan whose resolution claim was that the
+  requirements were already satisfied. The plan bound an evidence-base commit that was an ancestor
+  of the default branch, cited six mechanism files with line ranges, compared a test-exception
+  manifest at two boundaries (17 groups / 192 entries at the delivery merge commit, 8 groups / 64
+  entries at the base), listed the linked repair items with their open or closed states, and stated
+  that later default-branch entry removals do not invalidate the mapping.
+- Provenance checks: the forge pull-request record bound the merge commit and the reviewed head
+  separately; the forge commit verification record for the merge commit was valid with a matching
+  final DCO trailer; one check-run name appeared as both a failure and a later success, so the
+  latest run and the merge-authorization record decided hosted status; the delivery commit
+  introduced the manifest (absent at its parent) and changed only the mechanism files; commits
+  between the delivery merge and the base were the repair pulls that drained entries; every linked
+  repair item existed and its state matched the remaining groups; every cited line range verified
+  exactly at the base.
+- Tip check: at the default-branch tip months later, the manifest was empty and a cited policy path
+  was gone. Verifying the citations at the tip would have reported missing files and zero counts
+  and produced a false drift finding. The bound base was the correct comparison surface.
+- Local signature check: local `%G?` returned `E` ("cannot check signature: no public key") for the
+  forge-signed merge commit; the forge verification record supplied `verified: true` and
+  `reason: valid`.
+- Verification limit: review was read-only; the plan explicitly deferred its re-validation command
+  to the closure actor and claimed no test result, and none was run.
