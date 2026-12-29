@@ -74,3 +74,41 @@ from. Do not compare against the author's memory of the domain.
 This case is not a duplicate of the absent-identifier case. The absent case
 needs removal plus a coverage-limit sentence. The real-but-wrong case needs
 explicit revocation with both terms named.
+
+## Installed dependency API case (generalized)
+
+A plan review for a durable-delivery design checked the API facts that drove
+its approach against the source of the locked dependency version, not against
+the repository tree.
+
+The worktree had no visible virtual environment directory. The package source
+was resolved by running the project's locked interpreter and printing the
+package directory:
+
+```bash
+uv run --locked python -c "import pkg, os; print(os.path.dirname(pkg.__file__))"
+```
+
+Reads in that directory confirmed each fact the plan depended on:
+
+- the subject-scoped expected-last-sequence guard constant, next to a
+  stream-scoped sequence constant and a message-identifier constant with the
+  same prefix;
+- the file-storage enum member;
+- the by-start-sequence deliver-policy member and the consumer start-sequence
+  option;
+- the duplicate-window stream field and the duplicate flag on the publish
+  acknowledgement;
+- the consumer lifecycle calls (info, add, delete), with no add-or-update
+  call;
+- the subscribe path takes the consumer configuration as a config parameter;
+- the errors module defines one API error class and no separate API exception
+  class.
+
+The prior plan revision cited the stream-scoped sequence constant for a
+per-subject compare-and-swap. The correction replaced it at every place that
+described the mechanism, and set the storage type explicitly instead of
+depending on the server default. A check that only proves a cited dependency
+constant name exists accepts the wrong scope. The dependency source also
+proved negative claims, such as the absence of an add-or-update method and of
+a separate exception class, which a one-file grep or memory cannot establish.
