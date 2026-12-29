@@ -1,10 +1,10 @@
 ---
 name: testing-verification-gate-zero-test-false-pass
 license: BSD-3-Clause
-description: "Prevent zero-test verification from becoming a false pass. Use when: (1) a wrapper invokes pytest and interprets subprocess return codes, especially code 5, (2) a gate uses name-filtered selection such as `pytest -k`, `ctest -R`, or `go test -run`, (3) CI-log parsing can produce no runnable targets, (4) a test source may be orphaned from its build target, (5) push or merge safety depends on the test gate, or (6) an approved plan or task contract names a verification command that selects zero tests and the guarded invariant still needs disclosed evidence."
+description: "Prevent zero-test verification from becoming a false pass. Use when: (1) a wrapper invokes pytest and interprets subprocess return codes, especially code 5, (2) a gate uses name-filtered selection such as `pytest -k`, `ctest -R`, or `go test -run`, (3) CI-log parsing can produce no runnable targets, (4) a test source may be orphaned from its build target, (5) push or merge safety depends on the test gate, or (6) an approved plan or task contract names a verification command that selects zero tests and the guarded invariant still needs disclosed evidence. Also use when a passing CI job with many tests is cited for a change that its selection may not include."
 category: testing
-date: 2026-10-25
-version: "1.3.0"
+date: 2026-12-29
+version: "1.4.0"
 user-invocable: false
 verification: unverified
 tags: [testing, pytest, ctest, cmake, gtest, verification-gate, false-pass, exit-code-5, no-tests-collected, subprocess, fail-closed, pre-push, signal, timeout, test-count, collect-only, show-only, orphaned-test, planning, plan-review, zero-selection-triage, substitution-disclosure]
@@ -18,7 +18,7 @@ history-cleanup-date: "2026-09-20"
 
 | Field | Value |
 |-------|-------|
-| Date | 2026-08-06 |
+| Date | 2026-12-29 |
 | Objective | Ensure a verification wrapper cannot treat an invoked test process that ran no tests as evidence that a change is safe |
 | Outcome | Proposed fail-closed boundary: decide any intentionally inapplicable gate before invocation; after pytest starts, only return code 0 succeeds. Code 5 means no tests were collected and must block the guarded push or merge. Name-filtered and orphaned-target gates still need an explicit non-empty-selection proof when their runner can otherwise report success. In agent-executed plan verification, a zero-selection command gets neither silent acceptance nor silent blocking: classify the cause, then produce disclosed bounded evidence for the named invariant. |
 | Verification | unverified — the Hephaestus fix and regression matrix were planned but not implemented or run; the unsafe pre-fix code-5 acceptance and pytest 9.1.1 code-5 behavior were reproduced locally |
@@ -35,6 +35,7 @@ history-cleanup-date: "2026-09-20"
 - You need regression coverage proving the outer guarded action is never called when verification is empty, interrupted, timed out, or otherwise unsuccessful.
 - An approved plan or task contract names a verification command that selects zero tests, and the delivery still needs evidence for the invariant that command guarded.
 - You must choose between a fixed selector, a bounded substitution, and a disclosed evidence gap.
+- You are about to cite a passing CI job as evidence for a change, and that job selects a marker or path subset.
 
 ## Verified Workflow
 
@@ -116,6 +117,15 @@ This branch applies when a person or an agent executes an approved plan command 
 3. **Verify the invariant with the smallest bounded alternative.** A diff-shape inspection can prove a no-line-moved claim. A directly named existing test can prove a behavior claim. Do not widen the search into new unapproved checks.
 4. **Disclose the substitution.** In the delivery record, write the original command, its exit 5 result, the token search result, the alternative evidence, and its limits. A substitution is evidence about the invariant; it is not a test pass. Leave the missing check as a recorded gap.
 
+### Passing Job That Did Not Run the Covering Test
+
+A job can pass hundreds of tests and run none that cover the change. A zero-test check does not catch this, because the count is not zero. This branch was observed directly; it does not depend on the proposed wrapper fix above.
+
+1. Name the test files that cover the changed code.
+2. Read the job log and find those files. A passed total alone is not evidence.
+3. If they are absent, run them yourself, or state in the delivery record that they did not run.
+4. If the job is used as a merge condition, check which subset it selects before you wait for it.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -129,6 +139,7 @@ This branch applies when a person or an agent executes an approved plan command 
 | 7 | Hard-coded a built binary's relative path in a test | Build output directories and working directories vary | Inject the path through the build system's target-location primitive, such as CMake `$<TARGET_FILE:...>` |
 | 8 | Treated a plan command's exit 5 as satisfied because the same area had other tests | A suite-wide search for both selector tokens returned no test; the check existed only as a name in the plan | Zero collection has two different causes; classify by token search before any recovery |
 | 9 | Replaced a zero-selection check with manual inspection but did not record the substitution | Review could not tell whether the invariant had evidence at all | Write the original command, exit 5, and the substitute evidence into the delivery record |
+| 10 | Waited for a passing integration job as database-test evidence for a change | The job passed 308 tests from a quick subset and did not run the file that covers the changed module | Find the covering test file in the job log before you cite the job |
 
 ## Results & Parameters
 
