@@ -471,3 +471,24 @@ suites, lint, format, and type check were green on the same head.
   unlinking it breaks mutual exclusion. A different clone has a different Git
   common directory and its own lease; the clone-scoped launch guard in
   `hephaestus-random-model-draw-launch-safety` applies that boundary.
+
+## Advise binding evidence (dirty shared knowledge checkout, row 27)
+
+- An explicit 8-issue selection was launched on the Hephaestus automation
+  loop with pinned role models, default advise enabled, and a fresh intake
+  clone. Every admitted item finished in about 100 to 120 seconds with
+  `FAIL:athena_advise_failed:mnemosyne_binding`; the warning read
+  `advise failed: mnemosyne_binding: dirty Mnemosyne checkout`; `agent jobs: 0`.
+  Items already at `state:needs-plan` kept it; entries without a state label
+  gained `state:needs-plan`. The implementation-routed item kept a preserved
+  lane worktree.
+- `git status --porcelain` in the shared knowledge checkout listed two
+  modified tracked files (one main skill and its notes companion) from another
+  session's unfinished amend. The checkout was clean earlier the same day.
+  The binding fails closed on a dirty checkout, and an advise failure is
+  item-fatal instead of a skip.
+- Recovery used: keep the foreign edits (no reset, stash, or discard); remove
+  the preserved lane worktree whose branch had zero unpublished commits and
+  zero dirty paths; relaunch with `--no-advise` and the same issue list.
+  A later run the same day with `--no-advise` reached planning and
+  implementation agent jobs. Re-enable advise after the checkout is clean.
