@@ -490,9 +490,31 @@ satisfy it.
 ### Reusable outcome
 
 The repair content and its scope were preserved and handed forward for a fresh
-artifact with a clean round-1 exchange. A dead exchange is a supersession
-decision for the owner of the artifact, so the branch ends with a decision
-request rather than a unilateral replacement.
+artifact with a clean round-1 exchange. A dead exchange is an owner decision
+between two artifact continuations, so the branch ends with a decision request
+rather than a unilateral replacement.
+
+### Outcome after the stop (same artifact)
+
+The stop was correct for the exchange and stays the rule. It did not make the
+artifact undeliverable:
+
+- The delivery helper's read-only preparation returned no state and zero
+  carriers, while the forge listing still showed the carrier review and the
+  open finding threads carried exchange-identity markers. That is the
+  read-blind carrier shape of the terminal-carrier sole-publisher entry.
+- The owner selected the owner-override continuation. A later head carried the
+  remaining source fix. The terminal GO review was pinned to that exact head
+  with a ledger whose evidence was re-verified at that head, every finding
+  thread received an evidence-naming reply and read resolved, and exactly one
+  state label remained (the exclusive terminal label).
+- Required checks ran on the labeled head and the artifact merged by squash.
+
+The exchange stayed dead throughout: no carrier was repaired, and no further
+exchange event was derived. Only the artifact completed, through the documented
+owner-override path. A future dead-exchange diagnosis must present both
+continuations (owner override on this artifact, or supersede and recompose on a
+fresh artifact) and must not report the artifact as permanently blocked.
 
 ## Source case (2026-10-31): undeliverable terminal binding and fresh-genesis recovery
 
