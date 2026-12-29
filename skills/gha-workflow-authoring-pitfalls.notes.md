@@ -56,4 +56,3 @@ Later, three live deployments ran the changed job. In each one, the capture, dep
 steps succeeded with no warning annotation. One of the three runs still listed the build artifact
 hours later. Thus a deployment does not always remove it, and these runs do not show that a removal
 happened before the evidence step. They show that the evidence step no longer depends on it.
-
