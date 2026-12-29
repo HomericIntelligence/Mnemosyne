@@ -26,6 +26,8 @@ repository, path, and issue identifiers are withheld.
 - The review confirmed the gaps at line 42 and line 57 of the second source are blank
   separator lines only, and that neither source holds legacy-seam prose, so every range
   can be absorbed with zero intentional drops at the map level.
+- A heading census at the planning base matched each claimed range boundary, and the
+  claimed ranges covered both sources through their final lines.
 
 ## Reference repair inventory
 
@@ -36,6 +38,10 @@ repository, path, and issue identifiers are withheld.
   user-approval fallback for direct modification of immutable content.
 - 2 navigation entries named the removed pages; 2 rows in a root-consumer inventory table
   named them. The inventory checker fails when a row names a file that no longer matches.
+- A raw basename search also matched rows that point to a surviving decision record whose
+  filename embeds the removed basename (its index row and its navigation entry), plus one
+  self-reference inside a removed file. These hits resolve to a surviving path or to the
+  deleted file itself; they are not dangling references and stay unchanged.
 - The inventory checker script and the service-path renderer referenced neither removed
   file at the planning base; the inventory rows are data, not script constants.
 

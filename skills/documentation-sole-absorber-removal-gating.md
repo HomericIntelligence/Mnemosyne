@@ -3,7 +3,7 @@ name: documentation-sole-absorber-removal-gating
 description: "Plan and gate the removal of absorbed documentation sources in a multi-issue consolidation: build the section-to-absorber map from live issue bodies, wait for the absorber pages to merge, verify a complete line-level map before deletion, and repair inbound references in the removal change. Use when a facet issue is the sole absorber that deletes shared source files after sibling issues absorb their sections."
 category: documentation
 date: 2026-12-29
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 tags:
   - documentation
@@ -84,21 +84,30 @@ git ls-files '*.md' | xargs grep -n '<removed-basename>' || true
    under the sole-absorber issue: one adds the page, one removes the sources. Verify the
    merged tree; do not trust plan status.
 4. **Require a complete, disjoint line map before deletion.** Rebuild the map against the
-   source files of the merge-day tree. Every content line maps to exactly one absorbing
+   source files of the merge-day tree. Enumerate the source headings and confirm that each
+   claimed range starts at a heading and the ranges cover the file through its final line.
+   Classify an uncovered line by content: a gap that holds only blank separator lines
+   between two ranges is not an orphan. Every content line maps to exactly one absorbing
    page and heading, or is a recorded intentional drop with a reason. Put the map and a
    per-range comparison (method and result) in the removal pull request description. Use
    a structural line map, not a prose-wording test.
 5. **Repair every inbound reference in the removal change.** Search each removed file's
    basename across the site, the navigation file, and data inventories or checkers.
-   Repoint or drop each hit. A strict documentation build fails on a dangling link, and an
-   inventory checker fails on a row that names a removed file. The pre-deletion audit in
+   Classify each hit before you edit: it is a repair target only when it resolves to the
+   removed path. Exclude the removed files' own cross-links and references to a surviving
+   file whose name contains the removed basename (for example a decision record named
+   after the removed page, its index row, and its navigation entry). Repoint or drop each
+   real hit. A strict documentation build fails on a dangling link, and an inventory
+   checker fails on a row that names a removed file. The pre-deletion audit in
    [mkdocs-markdown-doc-site-build-and-pr-workflow](mkdocs-markdown-doc-site-build-and-pr-workflow.md)
    covers the reference sweep.
-6. **Treat a link target in an accepted record as reference maintenance.** When an
-   accepted or draft decision record links a removed file, change only the link target.
-   Leave the decision content, wording, and status untouched. Cite the repository policy
-   that sanctions reference repair of removed files. If review rules that the edit needs
-   approval, record the approval fallback for that line and continue the remaining work.
+6. **Treat a link target in a record as reference maintenance.** Check the record status.
+   A draft record changes through the reviewed pull request. For an accepted record,
+   change only the link target and leave the decision content, wording, and status
+   untouched. Do not write a superseding record to repair a link; the superseding path
+   changes a decision, not a reference. Cite the repository policy that sanctions
+   reference repair of removed files. If review rules that the edit needs approval, record
+   the approval fallback for that line and continue the remaining work.
 7. **Account for module-level rewrites.** Absorbed ranges can hold commands and
    procedures that architecture prose forbids. Record each rewritten or dropped line with
    a reason in the map instead of hiding the gap.
