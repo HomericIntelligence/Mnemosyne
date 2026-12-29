@@ -16,6 +16,7 @@ The exact prior skill is archived in
 | Placeholder plan while tests ran | [immutable source](https://github.com/HomericIntelligence/Mnemosyne/blob/e7f342098c41f3d5fda1bf7c7fedf754abdaaad2/skills/planning-check-already-shipped-before-planning.md) | verified-local | Kept complete-at-handoff artifact rule |
 | False “foreign WIP” provenance claim | [immutable source](https://github.com/HomericIntelligence/Mnemosyne/blob/e7f342098c41f3d5fda1bf7c7fedf754abdaaad2/skills/planning-check-already-shipped-before-planning.md) | verified-local | Kept independent source/wiring provenance commands |
 | Retired decision option still offered in a retained row | [this session, 2026-11-07](#2026-11-07-retired-decision-option-still-offered) | verified-local | Kept the blocked-row classification rule |
+| Moot issue under a prepared-operation write boundary | [this session, 2026-12-29](#2026-12-29-moot-issue-under-a-prepared-operation-write-boundary) | verified-local | Kept the moot disposition and no-write boundary for a pinned-evidence exchange |
 
 ## Case Details
 
@@ -150,3 +151,30 @@ build-wiring provenance must be checked separately.
 - Cost: one search per artifact. The grouping error is visible only when the scan covers the issue
   requirements text as well as the procedure text.
 - Verification limit: review was read-only. No plan step was implemented in this session.
+
+## 2026-12-29: Moot issue under a prepared-operation write boundary
+
+- Context: a swarm batch of five issue plan-and-review exchanges. The batch pinned one evidence
+  commit while the default branch had advanced by later merged pull requests. The per-issue
+  snapshots and the exchange inspection returned the plan-preparation transition for all five.
+- Live check: for each issue, the described files and symbols were read at the live default-branch
+  head before any plan was drafted. Two issues were already delivered on the head: one
+  configuration profile already carried the required account and quality-of-service values in both
+  blocks, and one test service already submitted with the required identity and its documentation
+  and test recorded the new values. Both landed through post-pin merges whose pull-request bodies
+  did not reference the issue numbers. The other three still showed the defect at the head and
+  completed the exchange to a GO: one in round 1 after two non-required suggestions, and two in
+  round 2 after one required finding each was fixed.
+- Write-boundary consequence: the protocol write boundary allowed only exact operation bodies the
+  helper prepared for plan and review comments. A moot issue produced no prepared operation. The
+  batch report recorded each moot candidate with its merge commit and current file:line evidence,
+  and no comment or state change was published for those issues. Closure stayed with the
+  coordinator.
+- Line drift: the issue tables cited pinned-base line numbers. At the live head, the same exact
+  comparisons had shifted (for example 852 to 857, 170 to 214, and 1479 to 1500). Planned citations
+  used live-head line numbers, and the pinned commit was read with `git show` only for pinned-base
+  evidence.
+- Cost: one configuration-profile read and one merge-history query per issue. Without the check,
+  two full plan-and-review cycles would have described settled work.
+- Verification limit: the batch ran read-only against the repository. Two of the plans kept
+  host-side rollout proof steps for an operator. No repository edit was made for the issues.

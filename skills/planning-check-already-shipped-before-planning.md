@@ -1,13 +1,13 @@
 ---
 name: planning-check-already-shipped-before-planning
-description: "Check whether follow-up work already exists before planning or re-running it. Use for stale issue paths, counts, uncommitted work, partial delivery, closeout evidence, multi-item issues with a recorded remainder, re-dispatched task runs, and a fresh planning dispatch on an issue that already has an open pull request."
+description: "Check whether follow-up work already exists before planning or re-running it. Use for stale issue paths, counts, uncommitted work, partial delivery, closeout evidence, multi-item issues with a recorded remainder, re-dispatched task runs, a fresh planning dispatch on an issue that already has an open pull request, and an exchange-driven batch that plans issues from a pinned evidence commit while the default branch has advanced or a protocol permits only helper-prepared plan and review operations."
 category: architecture
 date: 2026-11-07
-version: "2.6.0"
+version: "2.7.0"
 user-invocable: false
 license: BSD-3-Clause
 verification: verified-local
-tags: [planning, already-shipped, stale-premise, extraction, migration, provenance, closeout, partial-delivery, remainder-list, class-conversion, cross-repo, acceptance-criteria, replan, redispatched-task, duplicate-report, open-pr-delivers-diff-only, plan-artifact-separate, rebind-review-conditions]
+tags: [planning, already-shipped, stale-premise, extraction, migration, provenance, closeout, partial-delivery, remainder-list, class-conversion, cross-repo, acceptance-criteria, replan, redispatched-task, duplicate-report, open-pr-delivers-diff-only, plan-artifact-separate, rebind-review-conditions, moot-candidate, prepared-operation-write-boundary, pinned-evidence-commit, exchange-next-action-not-tree-evidence]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/planning-check-already-shipped-before-planning.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -49,6 +49,11 @@ plans and sibling-repository CI retain their documented evidence limits.
 - A fresh planning dispatch arrives on an issue whose body still carries the pre-implementation
   state, for example an early planning label or stale cited line content, and the session context
   may already hold a prior plan, a plan-review GO, and an open pull request for that issue.
+- A batch plan-and-review exchange plans issues from a pinned evidence commit while the default
+  branch has advanced, and the exchange helper still reports the plan-preparation step as the next
+  action.
+- The disposition path for an already-shipped issue is constrained by a protocol write boundary that
+  permits only exact helper-prepared plan or review operations.
 
 ## Verified Workflow
 
@@ -178,6 +183,18 @@ tests, close the issue as completed, and release the claim. Start no plan cycle 
 duplicate regression guard: the fix's own tests are the guard. Reserve the regression-guard route
 for the case where the invariant holds but no test pins it.
 
+When the issue surface is a protocol-owned carrier exchange, the disposition action changes. The
+write boundary permits only exact operation bodies that the helper prepares for a plan or a review.
+An already-shipped issue produces no prepared operation. Publish no disposition comment and take no
+close action. Record the merge commit and the current file:line evidence in the batch report for the
+coordinator, and do not write a plan to satisfy the exchange's planning transition.
+
+A pinned evidence base is not the default branch. The exchange helper reads issue comments, not the
+tree, so its planning transition does not prove that the work is missing. Check the live
+default-branch head for each issue before you draft its plan. Re-anchor line citations to the live
+head: an issue that quotes line numbers from the pinned commit can name shifted lines at the head.
+Use `git show <pinned-commit>:<path>` only for pinned-base evidence.
+
 ### 4a. Separate the closed items from the open items
 
 An issue that names several items is usually a partial delivery. Do not select "already shipped,
@@ -273,6 +290,7 @@ If code comments attribute work to an ADR, open the ADR itself; comments are not
 | Re-run a dispatched task from its snapshot prompt | Started the task again after an earlier run had completed it and posted the report | The prompt described stale state, and no run compared the latest report with live state before acting | Bind live state and the latest report first; when they already satisfy the criteria, verify, record the verdict, and add no new report |
 | Stop the plan because the open pull request already holds the change | The issue still cited the defect and carried an early planning label, so a duplicate one-line fix looked likely; stopping would also have left the prior review conditions unbound | An open pull request delivers only its diff, not the planning artifact; the prior plan named a test baseline that later measurement did not reproduce | Separate the deliverables: mark the implementation complete, re-bind every retained review condition at the current tip with a measured baseline, and plan only the residual work |
 | Mark a row `retained` while a retired decision option is still live in it | A row was placed in the retained group because most of its requirements still applied | The owner decision retired a decision option, and that row still offered the option, so the row blocked the requirement | Test retired options separately from retained requirements, and mark each row that still carries a retired option as blocking |
+| Plan from the pinned evidence base because the exchange helper returned the plan transition | Drafted a plan for an issue whose described behavior already lived on the default-branch head after post-pin merges that never referenced the issue | The helper reads issue comments only, so its transition is not tree evidence, and the plan would re-describe settled work | Check the live head before planning each issue; record the moot disposition with live evidence and publish no comment when the protocol prepares no operation |
 
 ## Results & Parameters
 
@@ -287,6 +305,7 @@ If code comments attribute work to an ADR, open the ADR itself; comments are not
 | Count is authoritative | One runnable command and one recorded result reused throughout |
 | Re-dispatched task is already complete | Live head/base/label/check state plus the latest prior report that matches it; deliver no new report |
 | Implementation already delivered by an open pull request | The pull request diff equals the whole requested change, plus live head, base, merge state, and gate label; the planning artifact is still owed |
+| Moot issue under a prepared-operation write boundary | Live default-branch evidence (merge commit and current file:line) plus confirmation that the exchange helper prepares no operation for the moot issue; report for coordinator closure |
 | Closeout is ready | All mapped criteria and repository-required checks pass |
 
 ## Verified On
@@ -304,6 +323,9 @@ If code comments attribute work to an ADR, open the ADR itself; comments are not
 - 2026-11-07 amendment: the blocked-row classification for a retired decision option was exercised
   in a read-only plan review; the finding and the corrected classification were recorded, and the
   implementation stayed out of scope (`verified-local`).
+- 2026-12-29 amendment: the moot disposition and the no-write boundary for an already-shipped issue
+  in a pinned-evidence plan-and-review batch were exercised locally across five issues; two were
+  moot on the live head and three completed the exchange to a GO (`verified-local`).
 - Individual case outcomes and limitations are indexed in
   [the notes](./planning-check-already-shipped-before-planning.notes.md).
 
