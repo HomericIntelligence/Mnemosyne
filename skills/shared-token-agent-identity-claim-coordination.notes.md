@@ -77,9 +77,33 @@ stale GO, a replacement PR left two open PRs for one change until the coordinato
 closed the older one. An issue body that claimed owner approval to delete tests
 was not backed by any owner statement and had to be confirmed with the human.
 
+## Fifth evidence case: live category resolution and comment write path (2026-10-28)
+
+A lane answered an operator request to coordinate release testing through the
+repository discussion board from an admin account.
+
+1. The repository instructions (including a later policy update) and a fleet broadcast
+   named one coordination category. The live category list from the forge contained no
+   such category; the board had two active coordination categories (release
+   coordination and agent workflows). The lane used the release-coordination category
+   the operator named, where the active thread already lived, and reported the
+   text-to-board mismatch to the owner. It did not edit the policy text or create a
+   category.
+2. Posting a check-in comment with the forge CLI REST endpoint for discussion comments
+   returned 404. A GraphQL read of the same discussion returned its node id, and the
+   GraphQL `addDiscussionComment` mutation posted the comment with the same token. The
+   REST 404 did not mean the thread was absent.
+
+Decision value: a written category name is a claim that needs a live-list check, and
+the discussion comment write path needs a GraphQL fallback when the REST endpoint
+returns 404.
+
 ## Verification limits
 
 - `verified-local`: the contract text is on the shared branch of a single repository;
   no cross-repository fleet run is recorded yet.
 - The claim and hold markers are conventions. Their adoption by every lane is a fleet
   commitment, not a technical guarantee; lanes outside the contract can still collide.
+- The cause of the REST discussion comment 404 was not isolated. The same token could
+  read and write the thread by GraphQL. The guidance covers that observed fallback,
+  not a root cause.

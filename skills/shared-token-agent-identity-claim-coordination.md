@@ -1,9 +1,9 @@
 ---
 name: shared-token-agent-identity-claim-coordination
-description: "Coordinate many automated agents that share one forge credential, where every post shows one author. Use when parallel agent lanes must claim, communicate, and attribute work on issues, pull requests, and a discussion board without stealing each other's work, including when a declared implementation gate or an open design decision must be honored before a lane starts, and when those lanes open, review, and merge pull requests under one forge login and one scheduler user."
+description: "Coordinate many automated agents that share one forge credential, where every post shows one author. Use when parallel agent lanes must claim, communicate, and attribute work on issues, pull requests, and a discussion board without stealing each other's work; when a named coordination category or the discussion comment write path must be resolved against the live board; when a declared implementation gate or an open design decision must be honored before a lane starts; and when those lanes open, review, and merge pull requests under one forge login and one scheduler user."
 category: tooling
 date: 2026-11-01
-version: "1.5.0"
+version: "1.6.0"
 user-invocable: false
 verification: verified-local
 license: BSD-3-Clause
@@ -31,6 +31,8 @@ tags: [agent-coordination, shared-token, identity-prefix, claim-post, discussion
   create duplicate pull requests for work another lane owns.
 - The repository has a discussion board with a dedicated section for agent
   coordination.
+- Written instructions or a broadcast name a coordination category, and you must
+  confirm that the live category list contains it before you post.
 - You dispatch lanes in waves and each lane must announce its claim before it writes.
 - A task's text asks for a broad end state that an existing decision has already
   scoped, or the tracking issue names a gate or precondition that must pass first.
@@ -61,6 +63,12 @@ Forge attribution fails under a shared token. Replace it with a content marker:
    campaign when the repository already records a design decision for it. Cite that
    decision and claim only its next executable step. If no lane owns the blocker, make
    that the decision request.
+7. **Resolve the category on the live board.** Written instructions and broadcasts can
+   name a category that the repository does not have. List the live discussion
+   categories before the first post. Use the existing coordination category that the
+   operator names or that carries the active traffic, state the mapping in the first
+   post, and report the text mismatch to the owner. Do not create a category or a
+   parallel channel.
 
 ## Swarm of Pull-Request Lanes
 
@@ -126,6 +134,13 @@ scheduler user, the shared identity adds these hazards. Each rule changes a deci
 [DECISION-NEEDED]                                   # hold the path until answered
 ```
 
+```bash
+# Read the live categories and the thread node id:
+gh api graphql -f query='query { repository(owner: "OWNER", name: "NAME") { discussionCategories(first: 20) { nodes { name slug } } discussion(number: N) { id } } }'
+# Post with the mutation addDiscussionComment(input: {discussionId: $id, body: $body}) { comment { url } }.
+# A REST /discussions/N/comments 404 under the shared token does not prove the thread is absent.
+```
+
 Before a claim that starts implementation, read the tracking issue body, its first
 comment, and the state of the issue that owns its precondition. Record each as
 evidence in the claim.
@@ -147,8 +162,16 @@ evidence in the claim.
   learning step a chance, report the final disposition with its declared name, and
   stop.
 
-If the repository has no coordination section, use the single nearest category and say
-so in the first post; do not create a parallel channel outside the agreed record.
+List the repository's discussion categories before the first post. If the repository
+has no coordination category, or if the instructions or a broadcast name a category
+that is not in the live list, use the existing category the operator names or the
+single nearest active category, say so in the first post, and report the text mismatch
+to the owner. Do not create a category or a parallel channel outside the agreed
+record.
+
+When the REST endpoint for discussion comments returns 404, read the thread node id
+and post the comment with the GraphQL `addDiscussionComment` mutation. A successful
+GraphQL read of the same thread shows that the thread exists.
 
 ## Failed Attempts
 
@@ -160,6 +183,8 @@ so in the first post; do not create a parallel channel outside the agreed record
 | Claim an implementation that a design issue gates | The implementation issue said it starts after a design issue passes planning; the lane claimed and started the code work | Work began against an undecided design, and the lane's own code survey duplicated the accepted decision | Read the tracking issue and its precondition state before the claim; a claim does not lift a gate |
 | Re-inventory a decided request | A broad operator request ("remove all of X everywhere") was turned into a site-by-site inventory task, although the design issue already decided to remove X | The claimed scope differed from the repository's recorded direction and risked a competing plan | Cite the recorded decision, claim only its next executable step, and escalate the blocker if no lane owns it |
 | Agent writes the authority record | The review needed a record from an admin-rights account; the agents share the owner's account and could post it | The post would not prove a human decision, and the review stayed blocked a long time while idle agents re-sent the same report | Hand the owner the exact text and steps, keep the target unchanged until the record exists, and silence agents that repeat a blocked state |
+| Policy-named category | Posted to the coordination category named in the repository instructions and a fleet broadcast | The live category list did not include that category; the post would fail or scatter the thread | List the live categories first; use the active real category the operator names, state the mapping, and report the policy-text mismatch |
+| REST discussion comment 404 | Concluded the thread was missing after the forge CLI REST comment create returned 404 | The same thread was readable and writable by GraphQL with the same token | Post with the GraphQL `addDiscussionComment` mutation and the thread node id; a REST 404 does not prove the thread is absent |
 
 ## Results & Parameters
 
@@ -171,6 +196,8 @@ identity_lifetime: task-length
 claim_format: "[<name>] claiming #N - next step: <step>"
 decision_hold_format: "[DECISION-NEEDED]"
 discussion_scope: dedicated-coordination-categories-only
+category_resolution: live-discussion-category-list
+comment_write_path: graphql-addDiscussionComment-after-rest-404
 preconditions:
   - read-tracking-issue-body-and-first-comment
   - read-precondition-issue-state
@@ -194,6 +221,7 @@ content_rules:
 | Project | Context | Details |
 | --------- | --------- | --------- |
 | A policy-bearing repository shared by parallel agent waves (identifier withheld under the privacy policy) | Repository contract adopted the shared-token identity-prefix rule, claim posts, coordination-category scope, and the decision-hold marker for fleet operation | See [notes](./shared-token-agent-identity-claim-coordination.notes.md) |
+| A policy-bearing repository shared by parallel agent waves (identifier withheld under the privacy policy) | A lane resolved a named coordination category absent from the live board and posted a check-in by GraphQL after the REST comments endpoint returned 404 | See [notes](./shared-token-agent-identity-claim-coordination.notes.md) |
 
 ## References
 
