@@ -4,7 +4,7 @@ license: BSD-3-Clause
 description: "Repair documentation whose prose claims drifted from forge state or from its own rules while structure gates stayed green. Use when a docs review finds stale status markers, citations to deleted stores, closed-issue references, false counts, or a template rule that no test enforces."
 category: documentation
 date: 2026-11-01
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 verification: verified-local
 tags:
@@ -108,7 +108,11 @@ git grep -hoE '(is not active|are not active|is Planned\.|no implementing issue)
    not prove coverage. A class with no pattern stays unrotated or unbounded, and no gate fails,
    because a pattern set with a missing entry is still valid syntax. When a range is wider than a
    constant (`{digits}` followed by a `*` tail), also confirm that the narrow reject case is a
-   different length from the minimum. If the tail absorbs the case, the minimum is untested.
+   different length from the minimum. If the tail absorbs the case, the minimum is untested. Also
+   test each reject candidate against every accepted pattern in the same family. A lower date
+   precision or a sibling pattern with a wildcard segment can accept the candidate as a valid name.
+   A candidate that an accepted pattern produces is a wrong test expectation, not a code defect.
+   Select a value that the accepted grammar cannot produce.
 
 6. **Separate "owner missing" from "status wrong".** These are different repairs with different
    risk. An ownership repair re-points a link. A status repair changes a claim about the product.
@@ -174,7 +178,7 @@ Captured receipts at one bound revision of a large documentation tree:
 | Project / Issue | What was observed (locally, this session) |
 | --------------- | ----------------------------------------- |
 | LLM360/comet, docs alignment review and issue #3866 | Full review at a bound SHA found 11 findings behind green gates. The plan was corrected three times before review: the non-link form was invalid, the trackers were closed, and the status words were mostly correct. The per-page procedure in step 4 made the work decidable. |
-| LLM360/comet, review of PR #3863 | A log-rotation config claimed to cover every production log family. The pattern set was valid and the dry run passed, but one writer class had no pattern and grew without bound. Step 5 converted the claim into a check on the writers. |
+| LLM360/comet, review of PR #3863 | A log-rotation config claimed to cover every production log family. The pattern set was valid and the dry run passed, but one writer class had no pattern and grew without bound. Step 5 converted the claim into a check on the writers. A reject candidate that a valid lower date precision accepted showed that each reject fixture must also fail every accepted pattern in the family. |
 
 ## Related Skills
 
