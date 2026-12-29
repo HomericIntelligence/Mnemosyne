@@ -1,9 +1,9 @@
 ---
 name: agent-session-broadcast-delivery-verification
-description: "Resume many stopped or completed agent sessions with a continuation prompt — one blanket prompt or a per-session tailored prompt — and prove each session accepted it. Use when a directive requires a batch continuation, a batch send reports success but delivery is unproven, or a repeated coordinator must gate readiness, bound concurrency, and stop on a failing host."
+description: "Resume many stopped or completed agent sessions with a continuation prompt — one blanket prompt or a per-session tailored prompt — and prove each session accepted it. Use when a directive requires a batch continuation, a batch send reports success but delivery is unproven, a repeated coordinator must gate readiness, bound concurrency, and stop on a failing host, or a completion check reports success while a host is circuit-blocked."
 category: tooling
 date: 2026-12-18
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 tags: [agent-sessions, broadcast, resume, delivery, verification, batch, orchestration, targeted, readiness-gate, queue-control]
 ---
@@ -51,6 +51,8 @@ Use this skill for these conditions:
 | Harvest outstanding sends before you apply the concurrency cap | A stale `sent` entry keeps the cap full and stops all progress |
 | Open a per-host circuit after three consecutive send failures | A broken store fails every queued target in a loop and spends each target retry budget |
 | Serialize the ledger and reload it inside the lock | A scheduled pass that loaded old state can overwrite a manual unblock when it saves |
+| Verify the host-local service on the node that owns its listener | A loopback URL in a shared service record can belong to a server inside a scheduler allocation on a compute node; a login-node check finds no process or listener |
+| Treat a circuit-blocked item as resumable, not terminal | An infrastructure outage blocks queued items; a completion check that counts `blocked` as terminal sends a false all-done notice |
 
 ### Suggested Approach
 
@@ -60,7 +62,7 @@ Use this skill for these conditions:
 4. Exclude terminal work before any send. A target whose recorded task is already merged, closed, or otherwise terminal is not a resumable session. Verify this with the forge or the authoritative record, not with the send path.
 5. Gate the batch on live completions before any send. Run one end-to-end completion probe for each provider and model the batch needs, and require three consecutive successes at least two minutes apart. A service status field or model list is not proof: a gateway status reported available with a live replica while completions returned `serving_set_unavailable`, and a good poll followed by a 503 poll showed a flap. If the target model is not served on a host, do not switch to it; choose a live model on that host and record the substitution. Do not send a prompt after a failed model switch.
 6. For each target, confirm the request can be delivered: the dispatcher must accept the target and the working directory must exist. Do not send into a missing directory.
-7. Probe one target for each host. Send a real continuation prompt to one session, then confirm the result in that session's store before you continue.
+7. Probe one target for each host. Resolve the host-local service before the probe. A service record with a loopback URL can describe a server that runs inside a scheduler allocation on a compute node. Confirm the server process and listener on the node that owns the allocation, not on the login host: the same PID is absent and the port is closed there. Run the API helper inside that allocation (for example with a scheduler step that targets the job, such as `srun --jobid=<job> --overlap`) or use an address that reaches the owning node. An interactive client can replace the service registration; check the live process on the owning node and the current registration before you treat the record as dead. Then send a real continuation prompt to one session and confirm the result in that session's store before you continue.
 8. Send with the durable path for each host. These path types are known to work:
    - a local server prompt endpoint that durably admits the input and schedules agent-loop execution;
    - a queue command that stores the message and resumes the thread;
@@ -83,6 +85,7 @@ Use this skill for these conditions:
 17. Do not change another tool's configuration to repair an authentication failure. Report the failure and the exact recovery step for the owner.
 18. Run the batch as a bounded queue. Cap concurrent turns for each host. Harvest outstanding sends and update their outcomes before you compare the running count with the cap; a cap check before harvest leaves finished sessions marked `sent` and stops all progress. Refill freed slots. After three consecutive send failures on one host, stop that host and continue the other hosts; use a longer block when the failure names storage damage. Do not spend a target's retry budget on a pre-send failure such as a model-switch error; reset the retry count after the host is repaired. Retry only outage-shaped turn failures; stop on a non-outage failure.
 19. Serialize the shared ledger. Hold an exclusive lock around each coordinator pass and reload the state after you acquire it. A scheduled pass that loads state before a manual unblock can save the old state at the end and restore the block. Send an owner notification only for a durable milestone: ready, all terminal, or a new blocker class.
+20. Define the completion condition from explicit terminal outcomes only. Completed turns, intentional skips, and failures that cannot be retried are terminal. `pending`, `sent`, `running`, and circuit-blocked or outage-blocked items are not terminal. A completion check that includes `blocked` sends a false all-done notice while a repaired host can still resume work. If a host is repaired, reset the blocked items to pending, reset their attempt counts, remove the completion marker, and resume the coordinator. Send the all-done notification only when no item remains in a non-terminal state and the counts agree with the ledger.
 
 ## Failed Attempts
 
@@ -98,6 +101,8 @@ Use this skill for these conditions:
 | 8 | Required a new transcript row as delivery proof | A delivered session ran with zero message rows because its transcript was compacted, so the coordinator marked it undelivered and queued a resend | Use the session lifecycle row together with the inbox or message ID |
 | 9 | Trusted the service status field as readiness | Status reported available with a live replica while completions returned HTTP 503 `serving_set_unavailable`; one good poll was a flap | Gate the batch on three consecutive completion probes |
 | 10 | Let a scheduled pass and a manual run share state without a lock | The scheduled pass loaded the old blocked state, then restored the block when it saved after the manual unblock | Hold an exclusive lock and reload the state inside it |
+| 11 | Called the loopback prompt API through SSH to the login host | The server ran inside a scheduler allocation on a compute node; the login host had no process or listener, so every call returned connection refused and the host circuit opened | Confirm the process and listener on the node that owns the allocation; execute the API call inside that allocation |
+| 12 | Counted circuit-blocked targets as terminal in the all-done check | The unreachable API marked 142 targets as blocked and the coordinator sent a false completion notice | Keep blocked states resumable; exclude them from the completion check and reset them after the host repair |
 
 ## Results & Parameters
 
@@ -125,6 +130,10 @@ batch_rules:
     host_circuit_failures: 3
     storage_damage_block: longer
     state_lock: exclusive
+  service_locality: check_listener_on_owning_allocation_node
+  completion_states:
+    terminal: [completed, skipped, permanent_failure]
+    non_terminal: [pending, sent, running, blocked]
 ```
 
 ### Expected Output
@@ -138,6 +147,7 @@ A per-host table with the candidate count, the delivered count, and the count fo
 | Session batch | 73 top-level sessions in a 24-hour window across three agent hosts | 65 accepted and proved; 8 discarded by authentication expiry. See [notes](agent-session-broadcast-delivery-verification.notes.md). |
 | Session batch | 22 interrupted sessions in a 48-hour window | 8 delivered and proved; 8 rejected because the recorded directory was missing and the work was already merged; 6 blocked by a project-scope boundary. See [notes](agent-session-broadcast-delivery-verification.notes.md). |
 | Session batch (outage recovery) | About 160 queued sessions across five stores and three hosts after a multi-cluster outage | One host store was corrupt and repaired; readiness waited for three consecutive completion probes; the bounded queue used per-host caps, a three-failure circuit, and session-row delivery proof. See [notes](agent-session-broadcast-delivery-verification.notes.md). |
+| Session batch (outage recovery continuation) | About 140 queued sessions on one host after the same outage batch | The service ran in a scheduler allocation on a compute node; the login-node API path returned connection refused and blocked the host. The completion check treated blocked as terminal. After the API path moved into the owning allocation and 141 items were reset to pending, the queue resumed. See [notes](agent-session-broadcast-delivery-verification.notes.md). |
 
 ## References
 

@@ -49,3 +49,11 @@ A resume of a session that the host still considered running started a copy with
 - Model substitution: one host could not serve the target model. Its single queued session used a live host-local model, and the queue recorded the substitution. The send path did not prompt after a failed model switch.
 - Store recovery: two hosts had corrupt SQLite stores. The repair path is in [tooling-opencode-v2-corrupt-db-recovery](tooling-opencode-v2-corrupt-db-recovery.md). After the repair, the blocked host resumed with four concurrent turns. A session that was already active after the restore was tracked instead of prompted again.
 - External coordinator overlap: the user and another coordinator had already continued several local sessions. The remaining local queue items were marked skipped to prevent duplicate prompts; the ordered session rows and the store state showed recent user continuation messages.
+
+## Evidence from the outage batch recovery continuation (2026-12-19)
+
+- One host's managed service registration was replaced when an interactive client started. The live server stayed healthy inside a long-lived scheduler allocation on a compute node and listened only on loopback there. The host's login node had no such process and no listener on the port.
+- The coordinator called the loopback URL through SSH to the login node. Each call failed with connection refused. After the host circuit opened, the queued targets spent their attempts and were marked blocked.
+- The completion check treated blocked as a terminal state. It wrote a done record and sent an all-done notification while 142 targets were still resumable. The server did not restart; only the API transport changed to run a scheduler step inside the owning allocation.
+- After the transport fix, 141 targets were reset to pending (one was skipped because the user already continued it), the false done record was removed, and four targets were sent. The remaining targets continued on later passes.
+- A pass that fails before the target receives the prompt (connection refused, model-switch failure) must not consume the target retry budget or make the target terminal.
