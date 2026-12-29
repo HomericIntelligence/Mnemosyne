@@ -1,9 +1,9 @@
 ---
 name: pr-rebase-conflict-resolution-patterns
-description: "Use when a pull request reports DIRTY or CONFLICTING, an active task needs a main artifact to continue, a permitted stacked or same-file rebase needs serialization, conflict status is ambiguous (AA/UU/modify-delete), or a textually clean rebase may hide semantic, test, lint, policy, or inventory drift, or the resolution keeps both sides' guards for one failure mode, or a delete-side commit conflicts with trunk entries added inside the deleted block, or trunk deleted a file that the replayed commit modified, or the conflict carries test-pinned values derived from source content that neither side can supply correctly, or the target pull request merged, closed, or lost its source ref between resolution work and the delivery mutation, or two lanes independently created the same file for one issue and the second to merge sees it as `AA` while either copy may be the narrower one, or every conflict resolves to the current target side because a sibling pull request already delivered the same intent and the reviewed head carries a delivered approval state, or an already-armed auto-merge on the same pull request can fire on the new head as soon as your rebase push turns its checks green, or a scripted resolution keeps only part of one conflict side and silently drops adjacent numbered steps, or a conflict was resolved by copying one side's whole file and the replayed commit's planned hunks are missing while its message still claims them, or a conflicted merge or rebase on a shared or slow filesystem produced a result that misses plain upstream files because the checkout had not finished when the paths were staged, or the branch being linearly rebased carries merge commits from the trunk whose conflict resolutions hold content that the replayed non-merge commits do not reproduce."
+description: "Use when a pull request reports DIRTY or CONFLICTING, an active task needs a main artifact to continue, a permitted stacked or same-file rebase needs serialization, conflict status is ambiguous (AA/UU/modify-delete), or a textually clean rebase may hide semantic, test, lint, policy, or inventory drift, or the resolution keeps both sides' guards for one failure mode, or a delete-side commit conflicts with trunk entries added inside the deleted block, or trunk deleted a file that the replayed commit modified, or the conflict carries test-pinned values derived from source content that neither side can supply correctly, or the target pull request merged, closed, or lost its source ref between resolution work and the delivery mutation, or two lanes independently created the same file for one issue and the second to merge sees it as `AA` while either copy may be the narrower one, or every conflict resolves to the current target side because a sibling pull request already delivered the same intent and the reviewed head carries a delivered approval state, or an already-armed auto-merge on the same pull request can fire on the new head as soon as your rebase push turns its checks green, or a scripted resolution keeps only part of one conflict side and silently drops adjacent numbered steps, or a conflict was resolved by copying one side's whole file and the replayed commit's planned hunks are missing while its message still claims them, or a conflicted merge or rebase on a shared or slow filesystem produced a result that misses plain upstream files because the checkout had not finished when the paths were staged, or the branch being linearly rebased carries merge commits from the trunk whose conflict resolutions hold content that the replayed non-merge commits do not reproduce, or the replayed commit relocated a mapping's construction while the base added an update keyed to the original construction so keeping both literal assignments shadows the update, or a clean auto-merge leaves a base-added exact-equality assertion over a mapping that lacks the keys the merged mapping adds."
 category: ci-cd
 date: 2026-07-12
-version: "2.11.0"
+version: "2.12.0"
 license: BSD-3-Clause
 user-invocable: false
 tags: [git, rebase, merge-conflict, pull-request, worktree, force-with-lease, semantic-conflict, stacked-pr, ci]
@@ -62,6 +62,11 @@ runtime behavior, tests, policy prose, generated state, and inventories.
   merges), and the rebase is linear. Git drops the merge commits, so content
   introduced only in their conflict resolutions can vanish even when every
   replayed commit applies cleanly.
+- The replayed commit relocated a mapping's construction, for example to add a
+  key from a later-resolved input, and the base added an update keyed to the
+  original construction. Two literal assignments shadow the base update.
+- A clean text auto-merge leaves a base-added exact-equality assertion over a
+  mapping whose key set the replayed commit extended at runtime.
 
 ## Verified Workflow
 
@@ -165,6 +170,8 @@ Resolve according to intent:
 | Parallel test addition | Union materially distinct tests | Test collection and run |
 | Test-pinned content-derived values (digests, computed IDs) | Resolve the source content first; then recompute the pins from the merged content through the repository's own derivation; never copy either side's value | The focused consumer test passes on the recomputed values |
 | Additive build/config blocks | Keep both valid blocks | Parser/configure step |
+| Relocated mapping construction versus base update | Keep one construction site: keep the base construction and its update call, then convert the replayed later assignment into an in-place key assignment after the derived input resolves | Every construction and mutation site is enumerated; the final mapping contains keys from both sides; no later assignment replaces the object |
+| Base-added exact-equality assertion over a mapping the replayed commit extended | Update the expected mapping to the merged key set; compute each new value from the merged derivation | Focused assertion test passes on the merged head |
 | Table, map, or block deleted by the replayed commit, with trunk entries added inside it | Take the deletion when the commit retires the whole artifact; take the trunk delta when the commit keeps the artifact | Grep the final tree for the deleted name; any surviving reference is a resolution defect |
 | Whole file deleted by trunk (modify/delete, branch side modifies) | Take the trunk deletion; do not re-create the file or re-home its delta into a chosen successor | Trunk's retirement commit names the owner or reason; the whole-tree inventory, registry, or docs test passes; the dropped delta is reported |
 | Policy prose | Pick the chronologically current contract, then update every restatement | Whole-file search and backing test |
@@ -197,6 +204,31 @@ Stage paths explicitly. Do not use `git add .` or `git add -A` in a conflict loo
 If a safety policy blocks checkout/restore shortcuts, reconstruct from read-only
 objects and apply the desired content through an approved editor; do not bypass
 the policy or use destructive reset commands.
+
+When a conflict or clean auto-merge combines a replayed commit that moved a
+mapping's construction later with a base that added an update keyed to the
+original construction, keep one construction site. Enumerate every construction
+and mutation site of the mapping in the resolved function. One shape is a
+replayed commit that deleted the original `policy = {...}` block and re-added it
+later to include a key from a later-resolved requirement, while the base kept the
+original block and added `policy.update(base_settings)` next to it. Resolving
+the conflict by keeping the base block still leaves the replayed later
+assignment in place; that assignment makes a fresh object and silently discards
+the base update. Keep the base construction and its update call at the original
+lifecycle point, and change the replayed later assignment into an in-place delta
+mutation (`policy["key"] = ...`) placed after the derived input resolves. If you
+move the construction instead, move the base update into the same single site.
+In both forms, confirm that no mutation targets an object that a later
+assignment replaces and that the final mapping contains keys from both sides.
+
+A clean textual auto-merge can also leave a base-added test that asserts exact
+equality on a mapping or identity whose key set the replayed commit extended at
+runtime. Git does not conflict on the expected value because the base added the
+assertion independently of the new key. Search base-added tests for
+exact-equality assertions over each mapping whose keys the replayed commit
+changed, and update the expected value to the merged key set. Compute each new
+value from the merged derivation or the focused test result, not by symmetry.
+Run the focused assertion tests on the merged head.
 
 A conflicted merge or rebase on a shared or slow filesystem can report success
 while the working tree is still incomplete. Upstream-added files then have no
@@ -370,6 +402,8 @@ Audit every decision-changing layer touched by either side:
   formatter over CMake or another build DSL);
 - complexity after two individually valid changes combine;
 - all repetitions of changed policy values, not only conflicted hunks;
+- every assignment and mutation site of a relocated mapping, so no second
+  literal replaces an object that an earlier update changed;
 - inventory/index rows after file deletion;
 - the edited document's own structure: compare the heading list, numbered-step
   sequence, and table-row count in the result with each conflict stage. A
@@ -590,6 +624,8 @@ rebase again.
 | Wholesale side copy dropped the replayed commit's planned hunks | Resolved a workflow-file conflict by taking the trunk side's whole file, then re-applying planned edits from memory | Two planned hunks were silently lost; the commit message and PR body still claimed them, and a review found the gap against the plan | After each replayed commit, diff each resolved path against the original head (`git diff "$trunk"...<original-head> -- <path>` versus `HEAD`); every planned hunk must still appear |
 | Broad stage after a conflicted merge on shared storage | Merged the trunk into a PR branch in a worktree, resolved conflicts, and staged everything with `git add -A` | The conflicted merge's working-tree checkout was still incomplete, so upstream-added files (a vendored patch stack and CI workflows) had no checkout; the stage recorded them as deletions and the result looked clean | Before the commit, compare the index against the trunk (`git diff --cached --stat "$trunk"` shows only the PR's paths) after every conflicted merge or rebase; on a mismatch, abort and redo the merge instead of repairing individual paths |
 | Linear replay of a branch that carries reconcile merges | Rebased a reviewed branch onto newer trunk; every non-merge commit replayed cleanly with per-hunk semantic resolutions | The linear replay dropped the merge commits, so constructor fields and documentation added only during earlier reconcile-merge conflict resolutions vanished from the new head; `git log -S` found no introducing commit because it skips merges | After any linear rebase of merged history, diff the original head against the rebased head and classify every old-head-only line; restore resolution-only content in an explicit signed commit and re-run the diff |
+| First assignment kept from a relocated construction | Kept both the base's early `policy = {...}` literal and the replayed side's later literal that added a new key | The later assignment replaced the mapping object, so the base's `.update(...)` settings vanished; the new-key assertion still passed and hid the drop | Enumerate construction and mutation sites; keep the base construction and update, and turn the replayed literal into an in-place delta assignment after the derived input |
+| Base-added exact-equality assertion left stale after auto-merge | Treated the clean textual merge of a base-added test as final | The expected mapping lacked the key the replayed commit adds at runtime; no conflict marker appeared | Search base-added exact-equality assertions on mappings whose keys changed; add the merged keys from the merged derivation and run the focused test |
 
 ## Results & Parameters
 

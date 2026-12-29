@@ -33,6 +33,7 @@ version 1.15.0. The complete v1.15.0 retrievable content is archived once in the
 | Incomplete merge materialization staged upstream files as deletions | Anonymized hosted monorepo PR merge on shared network storage, 2026-11 (see below) | verified-local | Verify the whole merge result against the trunk before the commit; abort and redo when upstream files are missing |
 | Linear replay dropped reconcile-merge resolutions | Anonymized hosted monorepo PR rebase with reconcile merges, 2026-12 (see below) | verified-local | Compare old and new head trees after a linear rebase; restore content that existed only in dropped merge resolutions |
 | Trunk deleted the docs file the branch edited | Anonymized hosted monorepo PR, 2026-10 (see below) | verified-ci | Take the trunk deletion; do not re-create the page or re-home the delta; report the drop |
+| Relocated mapping construction shadowed a base update | Anonymized hosted monorepo PR rebase, 2026-12 (see below) | verified-local | Keep one construction site; turn the replayed literal into an in-place delta assignment after the derived input resolves |
 
 ## Stale Import Found Only by Lint
 
@@ -372,3 +373,33 @@ The durable rule: when the pre-rebase branch contains merge commits from the
 trunk, a linear rebase silently drops their conflict resolutions. Compare the
 old and new head trees, classify every old-head-only line as trunk-superseded
 or lost resolution content, and restore the loss explicitly.
+
+## v2.12.0 — relocated mapping construction shadowed a base update
+
+Evidence from an anonymized hosted monorepo rebase of one commit onto the head
+of its stacked base, 2026-12. Both sides edited one function:
+
+- The replayed commit deleted an execution-configuration mapping literal near
+  the top of the function and re-added it later with a new key derived from a
+  requirement that the function resolves only after its main setup block.
+- The base kept the original literal and added an update call with two fixed
+  settings next to a validation guard for those settings.
+- The conflict sat where the replayed deletion met the base-added guard.
+  Keeping the base side resolved the conflict, but the replayed later literal
+  still auto-merged and replaced the mapping object, so the base update was
+  lost. An assertion on only the new key does not detect that drop. A base-added
+  exact-equality assertion listed only the base keys and needed the merged key
+  added.
+
+Resolution: keep the base literal and its update call. Replace the replayed
+literal with an in-place key assignment after the final requirement resolution.
+Add the merged key to the base-added exact-equality expectation, with the value
+from the merged requirements branch (the default preflight budget was selected
+because that grader type does not require choice scoring). The replay then kept
+both intents: the base settings and the new derived key.
+
+Focused smoke on the test host: two tests that exercise the full prepared-run
+path stopped at a run-directory trust guard (the printed error reported a run
+directory nested beneath an untrusted parent) before they reached the merged
+assertions; the other focused tests passed. The guard failure came from the host
+temporary-directory location, not from the merge.
