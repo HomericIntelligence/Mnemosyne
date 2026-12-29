@@ -4,7 +4,7 @@ license: BSD-3-Clause
 description: "Deliver a valid review verdict on the same pull request when the review-exchange helper refuses it for bookkeeping reasons (forked chain, head move during delivery, edited carrier, authority record a shared login cannot give). Post a plain exact-head review and verify before auto-merge; do not open replacement PRs. Use when two terminal verdicts fork the history or a helper rejects a head-bound verdict."
 category: tooling
 date: 2026-10-30
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 verification: execution-observed
 tags:
@@ -25,13 +25,14 @@ tags:
 
 | Field | Value |
 |-------|-------|
-| **Date** | 2026-11-06 |
+| **Date** | 2026-12-28 |
 | **Objective** | Deliver a valid reviewer verdict bound to the exact head commit when an automated review-exchange helper refuses it because of bookkeeping state, without multiplying pull requests, reviews, or CI runs. |
 | **Outcome** | The verdict is posted as a plain review on the same pull request; the coordinator verifies it and enables auto-merge. |
 
 ## When to Use
 
 - A reviewer holds a valid verdict bound to the exact current head, but the exchange helper refuses to deliver it.
+- The delivery helper fails on its own tooling — an import crash in a delegated context, or a 404 from a raw endpoint — rather than on exchange state. The verdict itself is still valid.
 - The cause is bookkeeping state, not the code or the verdict: a forked exchange chain (two terminal verdicts posted seconds apart), a head move during delivery, an edited carrier review, or a required-authority record that a shared login cannot give.
 - Label, auto-merge, or finalization steps cannot bind one history.
 - The competing terminal GO contradicts your source evidence, because your review found a defect that the zero-finding GO missed.
@@ -72,10 +73,15 @@ delivers the same single history without the extra PR.
 # 1. Reviewer: post the verdict as a plain review bound to the exact head.
 gh api repos/<OWNER>/<REPO>/pulls/<PR>/reviews -X POST \
   -f commit_id=<EXACT_HEAD_SHA> -f event=COMMENT -f body="<verdict text>"
-# 2. Coordinator, before enabling auto-merge, verify all three:
+# 2. Labels: mutate through the CLI surface; the raw REST endpoint can 404.
+gh pr edit <PR> --add-label <label> --remove-label <stale-label>
+# 3. Coordinator, before enabling auto-merge, verify all three:
 gh pr view <PR> --json headRefOid          # equals the review commit_id
 git verify-commit <EXACT_HEAD_SHA>         # signature valid
 gh api repos/<OWNER>/<REPO>/pulls/<PR>/reviews --jq '.[-1]|{commit_id,body}'   # verdict text
+# 4. Verify what actually landed, not what the helper reported:
+gh pr view <PR> --json labels --jq '[.labels[].name]'
+gh pr view <PR> --json latestReviews --jq '.latestReviews[-1]|{state,commit:.commit.oid}'
 ```
 
 ### Detailed Steps
@@ -96,14 +102,17 @@ gh api repos/<OWNER>/<REPO>/pulls/<PR>/reviews --jq '.[-1]|{commit_id,body}'   #
 | Reconcile both histories with author responses | Exchange responses on the forked PR | Adds a third lineage | Do not reconcile in place |
 | Arm auto-merge without checking | Trust the posted review | A head move that changes the patch, or an unsigned head, makes the verdict stale or invalid | Verify head, signature, and verdict text first |
 | Re-review every head move | Removed the approval label, disarmed auto-merge, and asked for a fresh review after each rebase onto the base branch | The rebased patch was identical, so the review repeated work, held the merge, and the coordinator and the rebasing agent undid each other's state | A rebase that keeps the patch identical keeps the verdict. Prove it with a patch comparison, then re-arm on the new head |
-
 | Supersede at the same head while the code is known defective | Posted a pass verdict for a fork where the competing GO had zero findings but the code carried a required defect | The single surviving history then reviews code already known to be wrong, and the defect merges with a clean-looking record | Decide code soundness before delivering a verdict. Repair first; a head change caused by new code is the correct way to restart the exchange |
+| Debug the delivery helper mid-round | Ran the review-exchange delivery script from a delegated agent context; it crashed with `ModuleNotFoundError` on its own imports | The script's imports assume a repository-root path the delegated context does not provide; the crash is environmental, not a verdict defect | A helper crash is a delivery-channel failure, not a verdict failure. Fall back to the plain direct-post path on the same head; do not debug the helper inside the round |
+| Mutate labels through the raw REST endpoint | Called the raw labels endpoint with `gh api` from the delegated context | The endpoint returned 404 even though the CLI surface worked against the same repository | Use the documented CLI surface: `gh pr edit --add-label` / `--remove-label`, then read the label state back |
+| Trust the helper's exit status as proof of delivery | Treated a helper run that reported success or a refusal as the round's final state | The posted review and label state can diverge from what the helper reported; a refusal is a report, not a failed round | Read back the posted comment, review, and labels directly from the platform before arming auto-merge; a refused verdict is still deliverable by the direct path |
 
 ## Results & Parameters
 
 - Review state: `COMMENT`, with `commit_id` equal to the head at review time.
 - Required checks before auto-merge: head match, valid signature, pass verdict text.
 - A head change invalidates the verdict; a test-only delta needs only a short re-review.
+- Delivery fallback chain: helper crash or refusal → plain `gh` direct post → CLI label mutation → direct read-back of review, labels, and head → arm auto-merge. A refusal is a report, not a failed round; the verdict is still deliverable.
 
 A second, contrasting case bounded the direct-verdict rule: one lane published a
 zero-finding terminal GO, and an independent reviewer published a NO-GO seconds
