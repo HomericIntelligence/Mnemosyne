@@ -41,3 +41,33 @@ receipt verified.
   structurally.
 - The unrelated failing node is order-dependent; a dedicated failure-analysis issue is the
   appropriate follow-up.
+
+## Second source case (v1.1.0)
+
+One independent round-1 issue-plan review in a private repository, for a zero-diff closeout plan
+whose issue claimed that an owner-only file mode was never asserted on read or write. The plan
+disproved the premise at its base commit and cited policy registration, sibling policy carry,
+descriptor mode checks, post-read metadata comparison, and temporary-file creation and re-check
+before atomic replace.
+
+- Every cited range was read at the base commit with `git show <base>:<path>` (the working
+  checkout sat on another branch). Statement order was confirmed for both ordering claims: the
+  descriptor mode refusal occurs before the byte read, and the temporary-file mode re-check
+  occurs before the atomic replace.
+- The named refusal test node and its containing module were re-executed at the base in a fresh
+  detached worktree: 33 passed. The runner used an owner-only `TMPDIR` on a local filesystem with
+  extended-attribute support because the shared mount does not list extended attributes.
+- Hosted evidence: the push CI run at the exact base head had zero failed jobs. The newest wider
+  nightly run was red (33 of 40 jobs) at a commit that is an ancestor of the base; its failed-node
+  set contained no module in the plan scope (four failures in one unrelated module). The plan did
+  not cite it; the review confirmed it is not load-bearing and did not use it as evidence.
+- The review worktree was removed; the planner's evidence worktree and the shared checkout stayed
+  untouched.
+- Exchange delivery: round-1 assessment with coverage complete, zero findings, and an empty scope
+  list (the helper inherited the plan's declared targets). The prepared state reached `complete`
+  with verdict GO and next action `finalize`. A fresh snapshot and identical re-prepare produced
+  the same precondition and operation digests; the create operation was published and the
+  publication readback verified. The review stopped at `finalize` without editing the issue body
+  or labels.
+- Limit: this case had no in-scope hosted failure, so the four-condition closeout rule was not
+  exercised again.

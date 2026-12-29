@@ -1,12 +1,12 @@
 ---
 name: verification-closeout-plan-review
 license: BSD-3-Clause
-description: "Independently review a verification-and-closeout issue plan that claims an already-merged change satisfies the issue, then choose GO or NO-GO with base-bound evidence. Use when: (1) the plan has an empty-diff disposition and cites exact file and line claims as satisfied at a base commit; (2) the plan cites a red-checked regression test with local and hosted evidence; (3) the newest hosted run is broadly red and a disclosed unrelated node fails at the base; (4) the push-triggered CI profile excludes the tested module; or (5) a reviewer must decide whether a disclosed pre-existing failure blocks the closeout or is an out-of-scope follow-up."
+description: "Independently review a verification-and-closeout issue plan that claims an already-merged change satisfies the issue, then choose GO or NO-GO with base-bound evidence. Use when: (1) the plan has an empty-diff disposition and cites exact file and line claims as satisfied at a base commit; (2) the plan cites a red-checked regression test with local and hosted evidence; (3) the newest hosted run is broadly red and a disclosed unrelated node fails at the base; (4) the push-triggered CI profile excludes the tested module; (5) a reviewer must decide whether a disclosed pre-existing failure blocks the closeout or is an out-of-scope follow-up; (6) the plan claims a check or validation runs before a protected action and the statement order is the control; or (7) a fresh push CI run at the exact base head is green while a newer wider run is red at an ancestor of the base with failures in unrelated modules."
 category: evaluation
 date: 2026-12-29
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
-tags: [issue-review, plan-review, verification-closeout, already-merged, empty-diff, base-commit, detached-worktree, red-check, mutation-probe, junit, per-case-outcome, ci-profile-absence, merge-provenance, preexisting-failure, out-of-scope, order-dependent-test, review-exchange]
+tags: [issue-review, plan-review, verification-closeout, already-merged, empty-diff, base-commit, detached-worktree, red-check, mutation-probe, junit, per-case-outcome, ci-profile-absence, merge-provenance, preexisting-failure, out-of-scope, order-dependent-test, review-exchange, ordering-claim, statement-order, hosted-run-ancestry, worktree-ownership, zero-finding-go]
 ---
 
 # Verification-and-Closeout Plan Review
@@ -18,6 +18,10 @@ tags: [issue-review, plan-review, verification-closeout, already-merged, empty-d
 | **Date** | 2026-12-29 |
 | **Objective** | Prove a verification-and-closeout plan's claims independently at the base it binds, adjudicate its disclosed pre-existing failures, and deliver a defensible GO or NO-GO verdict. |
 | **Outcome** | Operational. One independent round-1 review re-verified every cited line, re-ran the named test node and module at the base, reproduced the RED claim, read the newest nightly JUnit per-case outcomes, proved module absence from the push-triggered profile, checked merge provenance and merge-time checks, and delivered GO with zero findings after adjudicating one disclosed pre-existing failure as an out-of-scope follow-up. |
+| **Date** | 2026-12-29 |
+| **Objective** | Add statement-order proof for ordering claims, hosted-run currency adjudication when a red wider run predates the base, reviewer worktree ownership, and the zero-finding round-1 exchange boundary. |
+| **Version** | 1.1.0, minor bump: a plan can cite both sides of an ordering claim correctly while the order is wrong, and a red wider run that predates the base does not block a green base plan (carries the 1.0.0 workflow). |
+| **Verification** | verified-local: one independent round-1 review of a zero-diff closeout plan confirmed every cited range and statement order at the base, re-ran the named refusal node and its module (33 passed), confirmed the base push CI green while the red wider run head preceded the base with failures in unrelated modules, and published a zero-finding GO through the exchange helpers. |
 
 ## When to Use
 
@@ -28,6 +32,12 @@ tags: [issue-review, plan-review, verification-closeout, already-merged, empty-d
   a hosted run.
 - The plan discloses anomalies: a broad red nightly run, an unrelated failing node, a module absent
   from the push-triggered CI profile, or a merge that completed while an unrelated check was red.
+- The plan claims that a guard, mode check, or validation runs before a protected action (for
+  example, a refusal precedes a byte read or a temporary-file check precedes an atomic replace),
+  so statement order is part of the claim.
+- A fresh push CI run at the exact base head is green, and a newer wider (scheduled or nightly)
+  run is red at a commit that is an ancestor of the base with failures in modules outside the
+  plan scope.
 - You are the independent reviewer in a structured issue-plan review exchange, and you must deliver
   GO or NO-GO.
 
@@ -44,11 +54,12 @@ to classify one red check.
 
 ```text
 Base binding       plan base == current default-branch tip or its stated ancestor
-Detached review    create a detached worktree at the exact base; never touch the shared checkout
-Line claims        read every cited path and range at the base and confirm the stated behavior
+Detached review    create a detached worktree at the exact base; never touch the shared checkout or an author evidence worktree
+Line claims        read every cited path and range at the base and confirm the stated behavior and statement order
 Re-execution       run the exact named test node, then the containing module, at the base
 RED proof          remove only the cited minimal lines; confirm the expected failure; restore and prove an empty diff
 Hosted evidence    read per-case outcomes from the newest scheduled nightly JUnit artifact; recompute totals; verify the artifact head is an ancestor of the base
+Hosted currency    a green push run at the base head beside a red wider run at a base ancestor with unrelated failing modules: verify ancestry and disjointness; do not cite the red run
 Profile absence    confirm the tested module is outside the push-triggered profile's module list; do not quote a count you did not collect
 Merge provenance   merge commit is an ancestor of the base; read the check log that failed at merge
 Closeout rule      a disclosed pre-existing failure does not block GO when all four conditions hold
@@ -63,8 +74,12 @@ Exchange delivery  canonical snapshot, prepare-review, fresh snapshot, identical
 
 2. **Verify every cited line claim at the base.** Create a detached worktree at that exact commit.
    Read each cited path and range and confirm the behavior the claim describes, including that a
-   new skip or filter follows the existing precedent inside the same function. Leave the shared
-   checkout untouched, and remove the detached worktree after the checks.
+   new skip or filter follows the existing precedent inside the same function. When the claim is
+   an ordering claim (for example, a mode check precedes a byte read, or a temporary-file check
+   precedes an atomic replace), read both statement positions in the cited ranges and confirm the
+   refusing branch raises before the protected action executes; finding both symbols does not
+   prove the order. Leave the shared checkout and any author or evidence worktree untouched, and
+   remove only your own detached worktree after the checks.
 
 3. **Re-execute the exact evidence commands.** Run the exact test node named by the plan, then the
    containing module, from the detached worktree. Record the command, the result line, and every
@@ -85,7 +100,12 @@ Exchange delivery  canonical snapshot, prepare-review, fresh snapshot, identical
    and confirm its failure signature. Verify that the artifact source commit is contained in the
    base. A missing or expired artifact is an unverified gap; do not turn it into a pass. If the
    plan states a failure exclusion, extract the failed test nodes from the artifact or job log and
-   compare them with the claim.
+   compare them with the claim. When a fresh push CI run at the exact base head is green and the
+   newest wider run is red, confirm with `git merge-base --is-ancestor <run-head> <base>` that the
+   wider run head is an ancestor of the base, and read its failed-node list to confirm the failing
+   modules are outside the plan scope. That run predates the base and is not load-bearing: do not
+   cite it as evidence, and do not raise a finding that the plan does not make it green. Record
+   the green base push result (for example, zero failed jobs) as the fresh hosted evidence.
 
 6. **Verify profile absence structurally.** Find which test profile the push-triggered workflow
    runs, the module lists of that profile, and the shard count in its matrix. Confirm that the
@@ -122,7 +142,10 @@ Exchange delivery  canonical snapshot, prepare-review, fresh snapshot, identical
    evidence for each requirement, findings, test-quality coverage, the not-applicable sections
    with reasons, and residual risks. Prepare the review, take a fresh snapshot, prepare the same
    event again, require an identical precondition and operation, publish only the prepared
-   operation, and verify the publication readback.
+   operation, and verify the publication readback. For a round-1 assessment with no findings, send
+   an empty `scope` list so the event inherits the versioned plan's declared targets. The prepared
+   state then reaches `complete` with verdict GO and next action `finalize`. Stop after the
+   verified readback; do not finalize the issue, change labels, or edit the issue body.
 
 ### Unavailable or limited evidence
 
@@ -161,6 +184,11 @@ Hosted evidence:
   download the newest scheduled nightly JUnit artifact
   parse <testcase> elements by name for pass/fail and failure text
   git merge-base --is-ancestor <artifact-head> <plan-base>
+Hosted currency:
+  git merge-base --is-ancestor <wider-run-head> <plan-base>    # exit 0 = predates the base
+  # failed-node list modules must be disjoint from the plan scope
+Ordering claim:
+  read both cited ranges at <plan-base>; confirm the refusal raises before the protected action
 Profile absence:
   read the push workflow's profile name, module lists, and shard matrix
 Merge provenance:
@@ -180,6 +208,8 @@ Exchange:
 - One verdict: GO or NO-GO.
 - One evidence line for each requirement: exact command or artifact, result, and failure signature.
 - One adjudication of each disclosed anomaly against the closeout rule.
+- One statement-order result for each ordering claim.
+- One hosted-run currency adjudication when a red wider run exists beside a green base head.
 - Residual risks and evidence limits, including each count not recollected.
 - A verified publication receipt when the review comment is published.
 
@@ -188,6 +218,7 @@ Exchange:
 | Project | Context | Details |
 | --- | --- | --- |
 | Private repository | One round-1 issue-plan review of a verification-and-closeout plan for an already-merged change | Base-bound line verification, RED reproduction, nightly JUnit per-case read, profile absence check, merge provenance check; verdict GO with zero findings (`verified-local`) |
+| Private repository | One round-1 issue-plan review of a zero-diff closeout plan for an existing owner-only mode control | Statement-order proof at the base (refusal before read; re-check before atomic replace), re-execution of the named refusal node and module (33 passed), base push CI green with a red wider run at a base ancestor and disjoint failing modules, zero-finding GO published and verified (`verified-local`) |
 
 ## References
 
