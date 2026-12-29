@@ -75,7 +75,13 @@ path had passed its own tests.
 One pool, read-only, after several days. The desired count was more than twice
 the total that the planner itself asked for, and more than three times the
 serving count. The serving replicas were about one third full and a few requests
-waited in the engine. The step that lowers the desired count required zero
-waiting requests, so it did not run: the log held many up steps and no down step.
-A useful first check for this fault is to count up and down steps over several
-days. Why requests waited at this low fill was not measured.
+waited in the engine. The log held many up steps and no down step.
+
+A release had to pass several gates. The planner asked for one only with no
+waiting request. The scaling controller then also required that no replica was
+starting, that time had passed since the ready count rose and since the last
+retried request and, with a cache target, that the load had fitted on fewer
+replicas for a long window. The planner's own condition was met on a minority of
+passes, so it was not the only gate. Holds were not logged, so the gate that held
+is not proven. A useful first check for this fault is to count up and down steps
+over several days. Why requests waited at this low fill was not measured.
