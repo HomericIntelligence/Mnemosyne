@@ -354,7 +354,7 @@ generation each. The invariants (digest order, deterministic visible body,
 canonical manifest form, rejection-class triage, structural carrier-history
 rejection, fixed-point convergence, terminal-introduced partition, annex
 placement, annex marker blank-line separation, annex base
-binding, withheld
+binding, chain-scope anchor-source requirement, withheld
 pre-publication rejection safety, anchor-location reproducibility,
 prepare-then-fill order and thread flush) follow from
 the fail-closed validator design and do not rest on
@@ -446,3 +446,45 @@ made; delivery completion ran against the existing current-head carrier.
   exact bytes; do not pool a multi-review listing into one input.
 - A published body from the forge API can carry one trailing line feed; the
   one-line-feed repair rule in the carrier-repair skill still applies.
+
+## Terminal GO delivery — historical carrier annex requires the anchor source (2026-10-31)
+
+A terminal GO delivery hit a rejection that named the immutable source although
+the new carrier carried no annex. Identifiers are omitted under the privacy
+rules.
+
+1. A round-1 source review closed with a nonterminal no-go state. Its comment
+   carrier carried an anchor annex after the annex marker, prepared from the
+   immutable source at that round's head. The exchange then continued: the
+   linked requirements changed, an authoritative reframe started a new
+   exchange generation, the author answered the required finding at a new
+   head, and the reviewer reduced a terminal GO state over that answer.
+2. The terminal manifest was built per this entry. The terminal visible
+   content was the deterministic ledger with no annex, so the first submission
+   supplied no anchor source.
+3. The helper rejected the submission at pre-publication with `Publication
+   anchor proof failed: Publication anchor verification requires immutable
+   source`. Nothing was published.
+4. Root cause: the helper re-verifies the publication geometry of every
+   carrier in the verified chain. The historical round-1 carrier's annex was
+   in that chain, so the anchor proof needed an immutable source although the
+   new carrier and the ledger carried no annex bytes.
+5. The repair supplied the repository root as the anchor source. The root was
+   a complete, non-shallow checkout whose object store held the annex's
+   pinned base and head objects. The pinned head belonged to a pre-rebase
+   lineage that the current branch no longer referenced, but the object store
+   still held it. The helper recomputed the annex from the source and matched
+   the published bytes exactly.
+6. The resubmission changed only the anchor-source input. The helper accepted
+   it, published one terminal comment carrier at the exact head, generated the
+   closure replies, resolved every open thread, and applied the exclusive
+   terminal-state label with a zero pending set. An independent readback
+   confirmed the carrier, its ledger, and the label set.
+7. Cost: one rejected submission, zero forge mutations on the rejection.
+
+Chain-scope observation: the anchor-source requirement is a property of the
+whole verified chain, not of the new carrier's own content. Scan the chain's
+published carriers for the annex marker before delivery, and supply the source
+when any carrier carries one. Combine this with the prematerialize rule when
+a pinned object belongs to a rewritten lineage: the source must hold the
+objects, and a fresh clone of the current branch may not.
