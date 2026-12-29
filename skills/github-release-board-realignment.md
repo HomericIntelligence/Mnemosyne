@@ -1,12 +1,12 @@
 ---
 name: github-release-board-realignment
-description: "Realign a whole GitHub repository board when a release calendar changes after issues and PRs are already milestoned. Use when: (1) a release schedule is restated and hundreds of items must move between milestones, (2) already-milestoned members must be re-classified under restated scope rules by topical ownership, not token mention, (3) milestone titles and due dates change but assignments must survive, (4) the sweep must cover pull requests, which `gh issue list` never returns, (5) the board must end with zero unassigned items and stay that way as automation adds work, (6) the campaign is live and the board must be re-swept at state-change boundaries, (7) the release-vehicle PR is left unassigned by default, (8) support lanes keep board consistency without merge, tag, or publish rights, (9) an epic body roster must be narrowed to one release milestone by moving non-member issues off the epic, or (10) a multi-release campaign tracker closes and its open items move into per-release tracker epics."
+description: "Realign a whole GitHub repository board when a release calendar changes after issues and PRs are already milestoned. Use when: (1) a release schedule is restated and hundreds of items must move between milestones, (2) already-milestoned members must be re-classified under restated scope rules by topical ownership, not token mention, (3) milestone titles and due dates change but assignments must survive, (4) the sweep must cover pull requests, which `gh issue list` never returns, (5) the board must end with zero unassigned items and stay that way as automation adds work, (6) the campaign is live and the board must be re-swept at state-change boundaries, (7) the release-vehicle PR is left unassigned by default, (8) support lanes keep board consistency without merge, tag, or publish rights, (9) an epic body roster must be narrowed to one release milestone by moving non-member issues off the epic, or (10) a multi-release campaign tracker closes and its open items move into per-release tracker epics, or (11) a release cut has a frozen keep set from an earlier triage and new unassigned issues match its theme."
 category: tooling
 date: 2026-12-28
-version: "1.3.0"
+version: "1.4.0"
 license: BSD-3-Clause
 user-invocable: false
-tags: [github, milestone, release-board, triage, gh-api, bulk-edit, catch-all, tracker-epic, due-date, realignment, live-campaign, release-vehicle, read-only-support-lane, epic-roster, milestone-scoping, checkbox-sync, campaign-tracker, tracker-retirement, cross-reference, milestone-correction]
+tags: [github, milestone, release-board, triage, gh-api, bulk-edit, catch-all, tracker-epic, due-date, realignment, live-campaign, release-vehicle, read-only-support-lane, epic-roster, milestone-scoping, checkbox-sync, campaign-tracker, tracker-retirement, cross-reference, milestone-correction, frozen-keep-set, unassigned-sweep]
 ---
 
 # GitHub Release Board Realignment
@@ -25,6 +25,8 @@ tags: [github, milestone, release-board, triage, gh-api, bulk-edit, catch-all, t
   milestones already exist and carry members.
 - A large open-issue set is mostly or partly unmilestoned and must be mapped
   onto a new calendar in one pass.
+- A release cut carries a frozen keep set from an earlier triage, and new
+  unassigned issues match its theme.
 - Milestone titles change while their membership must survive unchanged.
 - Automation or other actors keep opening issues and PRs during the realignment,
   so a single sweep cannot be the last check.
@@ -93,6 +95,29 @@ Sequence the pass as four stages; each has its own failure mode.
 
 Record every move set (ID → milestone) in a file before applying it; apply
 with per-item failure capture instead of aborting the batch.
+
+### Respect a frozen release keep set
+
+When an earlier triage reduced a release milestone to a fixed keep set, a
+theme match is not an admission rule for an unassigned issue.
+
+1. **Use the keep set as the membership authority.** The milestone description
+   sets the theme. The triage record sets the membership. Put an unassigned
+   issue that matches a frozen milestone's theme in the catch-all milestone or
+   its next theme match, not in the frozen milestone.
+2. **Show the count delta before any addition.** Report the current count and
+   the count after the addition, and let the owner expand the keep set. A
+   release cut that an owner reduced to keep a near-due window small does not
+   absorb new theme matches by default.
+3. **Refresh the unassigned set after approval and before the write loop.** An
+   issue that arrived during review joins the same pass and takes the same
+   rules.
+4. **Set-diff an unexpected count after the sweep.** A frozen milestone can hold
+   more members than the recorded keep set because a new issue arrived already
+   carrying that milestone. Compare the live members against the keep set,
+   report the extras, and leave them in place unless the owner directs a move.
+   Do not count them as sweep assignments or treat the difference as a failed
+   edit.
 
 ### Keep support lanes read-only
 
@@ -239,6 +264,8 @@ of closing either side; the linkage is the conflict-resolution record.
 | Sub-issues-only inventory | Read the campaign tracker's formal sub-issues as the complete open work list. | Only two open items were formal sub-issues while the body and related epics named more than thirty open items; closure would have orphaned most of the work. | Inventory every issue reference in the tracker body and linked epics, then resolve live state and milestone for each item. |
 | Transfer by stale milestone | Mapped open items to the tracker epic named by their attached milestone. | Two open items were still attached to a closed patch milestone, so their destination had no live release epic. | Reassign each open item to a live release milestone before transfer and record the correction. |
 | Close with a dead owner pointer | Closed the campaign tracker without updating an open promotion epic that named it as delivery owner. | The promotion epic still sent readers to the closed tracker for unfinished work. | Search open trackers for the closing tracker ID and replace owner references with the live release epics in the same pass. |
+| Re-inflate a frozen release by theme | Moved 24 unassigned CI/test issues into a 71-item release cut because the milestone description named that theme. | The cut would reach 95 on its due date and undo the prior triage. | A frozen keep set is membership authority; send theme matches to the catch-all, show the count delta, and add only when the owner expands the set. |
+| Count mismatch after a sweep | Expected the frozen cut to hold its recorded 71 members; it held 72 after a successful sweep. | One new issue arrived already carrying the cut; all sweep edits were correct. | Set-diff the live members against the keep set to find late arrivals; report them and leave them in place. |
 
 ## Results & Parameters
 
@@ -267,6 +294,10 @@ campaign_tracker_close:
   missing_epic: create_from_milestone_roster
   records: destination_roster_and_in_transfer_sections
   references: replace_closed_owner_pointers
+frozen_keep_set:
+  theme_match: not_admission        # frozen membership needs owner approval
+  default_destination: catch-all
+  late_arrival_check: set_diff_vs_keep_set
 ```
 
 ### Expected Output
@@ -276,6 +307,8 @@ campaign_tracker_close:
 - Per-milestone open/closed counts that sum to the board totals.
 - New arrivals classified on re-sweep by linked-issue milestone; a mistake
   found on review is moved and re-verified, not described as covered.
+- A frozen release cut changes count only by owner-approved additions; a late
+  issue that already carries the cut is reported separately.
 - One tracker epic per milestone; transfer notes recorded on the bodies.
 - A scope transfer leaves every residual token mention in the source cut
   verified as incidental, and the tracker epic reconciled to the new direction.
@@ -297,6 +330,7 @@ List the projects in which you tested this skill:
 | Large internal inference-platform repository | Live release campaign, 2026-12-19 to 2026-12-21; board re-swept at every state-change boundary (arrivals, verdicts, merges, cut); release-vehicle PR intentionally unassigned; board drained to 0 open and the release published | Measured pass detail in [github-release-board-realignment.notes.md](github-release-board-realignment.notes.md) |
 | Large internal inference-platform repository | Epic roster narrowed to one follow-up milestone: 61 non-member references removed, 14 target-milestone references kept, concurrent closes reconciled on readback, 2026-12-27 | Measured pass detail in [github-release-board-realignment.notes.md](github-release-board-realignment.notes.md) |
 | Large internal inference-platform repository | Multi-release campaign tracker closed after one missing release epic was created with its full roster, two open items moved off a closed milestone, five existing release epics updated, and a promotion epic redirected to live epics, 2026-12-28 | Measured pass detail in [github-release-board-realignment.notes.md](github-release-board-realignment.notes.md) |
+| Large internal inference-platform repository | Unassigned sweep of 153 issues onto a release train with one frozen 71-item cut; 90 epic children inherited the parent milestone; 24 theme matches held at the catch-all by owner choice; late arrival reconciled at 71 to 72, 2026-11-30 | Measured pass detail in [github-release-board-realignment.notes.md](github-release-board-realignment.notes.md) |
 
 ## References
 
