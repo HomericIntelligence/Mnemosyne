@@ -8,8 +8,9 @@ holds the rules. This file holds the generalized verification records.
 The evidence comes from installing locally developed plugins from project
 checkouts on OpenCode v2 public stable releases (v2.0.24 through v2.0.26), in an
 isolated local environment, from one locally installed provider plugin on
-v2.5.x, and from a multi-location provider plugin incident on v2.6.4. All
-identifiers are generalized.
+v2.5.x, from a multi-location provider plugin incident on v2.6.4, and from a
+record-based provider installation on a remote host. All identifiers are
+generalized.
 
 ## Experiment records
 
@@ -95,6 +96,17 @@ Run a small concurrent burst only when needed to confirm a capacity limit.
 Keep the burst bounded, and do not treat a capacity rejection on one request as
 proof that the gateway or model is down.
 
+For a record-based provider plugin, confirm that the setup and refresh path has
+no live model-list request and no provider-removal call on a failure path:
+
+```bash
+grep -nE "fetch\(|remove\(" <generated-plugin-file>
+```
+
+A record-based plugin reads the published records, logs the record failure, and
+returns no update on refresh failure. A `fetch(` call or a provider-removal call
+in that path is a defect unless it is an explicit user action.
+
 ## Notes on the failure signature
 
 The silent skip has a distinct signature: presence in the configuration plus
@@ -160,3 +172,43 @@ provider-update events and session drain failures, and the reproduced
 concurrent-probe rejection. Do not treat this entry as proof that every
 model-unavailable error comes from a probe failure; first probe the serving
 endpoint and compare locations.
+
+## Record-based provider registration — evidence record
+
+- **Scenario.** A provider installer and a per-location plugin built each
+  location's model list from a gateway model-list request at setup and on a
+  timer refresh. A deployed gateway build answered that endpoint slowly, and a
+  remote access tunnel was down after its session lease expired. The plugin
+  removed the provider for the location after one failed request. Sessions in
+  that location reported the model unavailable while the gateway and the model
+  still served other locations.
+- **Diagnosis.** The gateway stayed up; the model-list endpoint was slow
+  because the deployed gateway build lacked the latency fixes in the current
+  build. The tunnel outage was independent and temporary. The loss of
+  registration came from the plugin failure path: one timeout or failed
+  request called the provider-removal API. The model inventory was already
+  available in two published records that the installer read: an endpoint
+  record with the base URL and deployment identity, and a live status record
+  with each model and its live replica count.
+- **Fix.** The installer and the plugin now read both published records at
+  load and on refresh and make no gateway model-list request. The live status
+  record has a 300 s maximum age; a stale, missing, or invalid record is
+  unknown live state. The installer ignores a stale record's model list and
+  registers the declared models with unknown state. The plugin uses its
+  install-time inventory on first load and returns `null` on refresh failure,
+  so a working registration stays active. No failure path calls the
+  provider-removal API. A plugin on a remote client queries a local relay edge;
+  the edge answers the model-list route from the live status record and uses a
+  last-good cache or a typed refusal when no good record exists.
+- **Verification.** Focused behavior tests covered installer generation
+  (record reads, no gateway model-list request, stale record handling), plugin
+  behavior (refresh failure returns no update and never removes the provider,
+  stale status reports unknown state), and relay edge freshness and fallback.
+  The generated plugin contained the record readers and no `fetch(` call. Node
+  syntax checks passed locally. A real installer run on a remote host
+  regenerated the plugin from the published records and reported the
+  registered model inventory.
+- **Verification limit.** The remote host had no Node executable, so the
+  installer skipped its syntax check there. The installed plugin was verified
+  by file inspection and local tests; no OpenCode restart and host model
+  listing was observed after that install.

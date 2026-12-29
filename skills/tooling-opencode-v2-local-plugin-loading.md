@@ -1,11 +1,11 @@
 ---
 name: tooling-opencode-v2-local-plugin-loading
-description: "Make a locally developed or checkout-based plugin load in OpenCode V2, and diagnose a loaded plugin that contributes no features. Use when: (1) a configured plugin is absent and no error message or error reference is shown, (2) a filesystem path in the plugins configuration does not load, (3) you must select a mounting form for a local plugin, (4) a plugin loads and appears in the loaded set, but its features (for example, registered models) are absent, or (5) a provider plugin works in some host locations but reports a model unavailable in one location after a service restart or plugin reload while sibling locations work."
+description: "Make a locally developed or checkout-based plugin load in OpenCode V2, and diagnose a loaded plugin that contributes no features. Use when: (1) a configured plugin is absent and no error message or error reference is shown, (2) a filesystem path in the plugins configuration does not load, (3) you must select a mounting form for a local plugin, (4) a plugin loads and appears in the loaded set, but its features (for example, registered models) are absent, (5) a provider plugin works in some host locations but reports a model unavailable in one location after a service restart or plugin reload while sibling locations work, or (6) you design or repair provider registration that must survive a slow gateway, an unavailable tunnel, or a stale published status record."
 category: tooling
-date: 2026-12-21
-version: "1.3.0"
+date: 2026-12-26
+version: "1.4.0"
 user-invocable: false
-tags: [opencode, plugin, local-plugin, configuration, silent-failure, provider-registration, provider-reload, model-unavailable]
+tags: [opencode, plugin, local-plugin, configuration, silent-failure, provider-registration, provider-reload, model-unavailable, record-based-discovery, stale-record, registration-fallback]
 ---
 
 # OpenCode V2 Local Plugin Loading and Provider Registration Failures
@@ -14,9 +14,9 @@ tags: [opencode, plugin, local-plugin, configuration, silent-failure, provider-r
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-12-21 |
-| **Objective** | Make a locally developed or checkout-based plugin load in OpenCode V2, and diagnose a loaded plugin that registers no features or loses provider registration at reload. |
-| **Outcome** | Successful. Three mounting forms and three failure signatures verified on OpenCode v2.0.24 through v2.6.4: a loader skip, a loaded plugin whose runtime input is missing, and a loaded provider plugin whose transient model-list probe failure removes registration for one location. |
+| **Date** | 2026-12-26 |
+| **Objective** | Make a locally developed or checkout-based plugin load in OpenCode V2, diagnose a loaded plugin that registers no features or loses provider registration at reload, and keep provider registration stable through slow probes and stale records. |
+| **Outcome** | Successful. Three mounting forms and three failure signatures verified on OpenCode v2.0.24 through v2.6.4: a loader skip, a loaded plugin whose runtime input is missing, and a loaded provider plugin whose transient model-list probe failure removes registration for one location. A record-based registration fix removes the live probe from setup and refresh and keeps the last working registration when a record is unusable. |
 
 ## When to Use
 
@@ -27,6 +27,8 @@ tags: [opencode, plugin, local-plugin, configuration, silent-failure, provider-r
 - A plugin loads, `opencode plugin list` shows it, but the host lists none of its features (for example, none of its models).
 - A provider plugin works in some host locations or sessions, but after a service restart or plugin reload one location reports its model unavailable while sibling locations or models work.
 - A provider plugin registers no models after its live gateway probe gets a transient timeout or capacity rejection.
+- A provider plugin or installer queries the gateway model-list endpoint at setup and removes the provider or its models when the probe fails or times out.
+- You design provider registration that must survive a slow gateway, an unavailable tunnel, or a stale, missing, or invalid published status record.
 
 ## Verified Workflow
 
@@ -126,12 +128,51 @@ Recover without switching the model or changing the provider policy:
    before you retry.
 4. If you own the plugin, keep the last working registration when a reload
    probe fails, and retry transient timeout and capacity errors with backoff
-   before you register no models.
+   before you register no models. Use the record-based design in the next
+   subsection to remove the live probe from registration.
 
 For a model entry that the serving endpoint refuses, use
 [session-error-means-unserved-not-stale-catalog](session-error-means-unserved-not-stale-catalog.md)
 instead. For a whole provider that stays missing after a tunnel or host outage,
 use [provider-host-stale-after-tunnel-outage](provider-host-stale-after-tunnel-outage.md).
+
+### Register providers from published records instead of probing
+
+Do not decide provider registration with a live model-list request. A slow
+gateway, an unavailable tunnel, or a short timeout then removes the provider
+from one location, even while the service and the model are up. Make the
+published records the discovery source:
+
+1. Read the published endpoint record and the live status record. The installer
+   and the provider plugin read the same records. Do not call the gateway
+   model-list endpoint at setup or refresh.
+2. Use the endpoint record for the base URL and the deployment or cluster
+   identity. Validate the identity fields with the publisher schema patterns,
+   not only a non-empty string check. Follow a moved endpoint record only when
+   a saved credential exists for that identity. Never send the install-time
+   credential to a different identity.
+3. Use the live status record for the current model list and live replica
+   counts. It is the only published source that can report a declared model
+   with zero live replicas. A model that is absent from a current record that
+   covers other pools has an unknown live count, not a down state.
+4. Keep the install-time inventory for first-load fallback and context
+   metadata. Do not show an install-time replica count as the current state.
+5. Set a maximum age for the live status record, for example 300 s. A record
+   older than that limit is stale: its model list and live state are unknown.
+   Treat a missing, unreadable, or invalid record the same way. The installer
+   ignores the stale record's model list and live state, and registers the
+   models declared by the endpoint record and install inventory with unknown
+   live state. On first load, a plugin uses the baked or install-time fallback.
+   On a later refresh, the plugin returns no update (for example, `null`) so
+   the last working registration stays active.
+6. Never remove the provider on a failed probe or record read. Remove a
+   provider only for an explicit policy or user action. Do not call a
+   provider-removal API from a failure path. When a refresh cannot read a
+   usable record, keep the last working registration and log the cause.
+7. A plugin on a remote client can query a local relay edge instead of reading
+   shared records. The edge answers the model-list route from the published
+   status record and never probes upstream. Use a last-good cache or a typed
+   refusal when the record is unusable.
 
 ## Failed Attempts
 
@@ -145,6 +186,8 @@ use [provider-host-stale-after-tunnel-outage](provider-host-stale-after-tunnel-o
 | Blamed an unserved model entry for one session's model-unavailable error | Treated the stored model as unserved and compared only that model entry with a working sibling. | Both sessions used the same served model; the failing location had no provider registration after its model-list probe failed during startup. | Probe the model-list endpoint and compare host locations before you change the session model. |
 | Reinstalled or edited the plugin while a reload failure was active | Re-ran the plugin installer to restore the missing provider. | The file write triggered another hot reload across locations; concurrent model-list probes failed again and removed providers while sessions were in flight. | Let the existing refresh interval restore registration when possible. Avoid a plugin file rewrite during a transient gateway capacity failure. |
 | Expected failed sessions to recover after the provider returned | Waited for the refresh interval and assumed a failed session would drain again. | The failed turn stayed failed because no new prompt caused model resolution; sibling sessions recovered because a new prompt arrived. | Confirm host registration and send a new prompt to each failed session. |
+| Live model-list probe in the installer and provider plugin | Built each location's model list from a gateway model-list request at setup and on refresh. | A slow endpoint and an unavailable tunnel made the probe fail; the failure path removed the provider for the location and sessions reported the model unavailable. | Register from the published endpoint and status records. Keep the last working registration on refresh failure, and never remove the provider on a failed read or probe. |
+| Stale or unreadable status record treated as an empty model list | Registered zero models, marked every model down, or removed the provider when the status record was old or could not be read. | A stale or unreadable record proves only that live state is unknown; it does not prove that the service or model is down. | Use a bounded record age. Report unknown live state, ignore stale record models at install, and return no update on refresh. |
 
 ## Results & Parameters
 
@@ -186,12 +229,36 @@ provider_probe_failure:
   plugin_fix: "keep the last working registration on reload failure; retry transient timeout and 503 errors with backoff"
 ```
 
+Provider registration record parameters:
+
+```yaml
+provider_registration_records:
+  discovery_sources: ["published endpoint record", "published live-status record"]
+  live_model_list_probe_at_setup: false
+  live_model_list_probe_on_refresh: false
+  provider_removal_on_failure: false
+  status_record_max_age_s: 300
+  stale_or_invalid_record:
+    installer: "ignore record models and live state; register declared models with unknown state"
+    plugin_first_load: "use baked or install-time fallback; mark live state unknown"
+    plugin_refresh: "return null; keep the last working registration"
+  endpoint_identity_check: "validate schema patterns; follow a moved record only with a saved credential for that identity"
+  live_state:
+    current_record_zero: down
+    current_record_absent_pool: unknown
+    stale_or_missing_record: unknown
+  install_inventory: "first-load fallback and context metadata only"
+  remote_client: "query a local relay edge; the edge serves from the published status record without an upstream probe"
+```
+
 ### Expected Output
 
 - `opencode plugin list` shows the plugin.
 - The log has an INFO `loading plugin` entry with the plugin id and entrypoint.
 - The plugin hooks, tools, or commands operate — or, for a provider plugin, the host listing shows its registered models (`opencode models`).
 - After a transient registration probe failure clears, the provider appears again for the affected location, and a fresh prompt in a failed session completes.
+- With valid records, the installer and the host listing show the record models with no gateway model-list request at setup or refresh.
+- With a stale, missing, or invalid status record, models stay registered with unknown live state, and a working registration stays active after a failed refresh.
 
 ## Verified On
 
@@ -201,6 +268,7 @@ provider_probe_failure:
 | OpenCode v2.0.29 | Verified that a directory with a valid `package.json` `main` field but no root `index.js` is silently skipped; only a root `index.js` triggers loading. Public stable release. | [notes.md](../skills/tooling-opencode-v2-local-plugin-loading.notes.md) |
 | OpenCode v2.5.x | A locally installed OpenAI-compatible provider plugin loaded and appeared in `opencode plugin list`, but registered zero models; the plugin's own credential input was absent. The feature was confirmed by the host listing, not the install log. Public stable release. | [notes.md](../skills/tooling-opencode-v2-local-plugin-loading.notes.md) |
 | OpenCode v2.6.4 | A provider plugin with one instance per directory location probed the model-list endpoint at service restart and plugin hot reload. Concurrent probes got HTTP 503 capacity rejections; sessions in locations whose setup probe failed reported model unavailable while a sibling location worked. Refresh restored registration, and a fresh prompt succeeded. | [notes.md](../skills/tooling-opencode-v2-local-plugin-loading.notes.md) |
+| OpenCode v2.6.4 | A provider installer and plugin moved from a live model-list probe to published endpoint and status records. Focused behavior tests passed, the generated plugin had no model-list request, and an installer run on a remote host regenerated the plugin from the records. | [notes.md](../skills/tooling-opencode-v2-local-plugin-loading.notes.md) |
 
 ## References
 
