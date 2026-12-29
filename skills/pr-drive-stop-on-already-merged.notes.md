@@ -93,3 +93,28 @@ General rule: the lifecycle state decides. A readiness field is a merge
 computation for an open pull request. A terminal pull request can report a
 non-ready or unknown readiness value at any time, and that value is not a signal
 to start repair work.
+
+## Squash-merged target at the start of a rebase-only drive
+
+A rebase-only task said that its pull request conflicts with the default branch
+and required a force-push and one status comment. The first binding read showed
+the pull request `MERGED`. The forge reported a merge commit, the reviewed head,
+the source branch name, and the implementation-go label.
+
+The merge was a squash. The reviewed head was not an ancestor of the default
+branch (`git merge-base --is-ancestor <reviewed-head> <default-branch>` exited
+non-zero), while the forge merge commit was an ancestor. The merge commit
+first-parent path list had five paths and matched the pull request file list
+exactly. The remote reported no source ref. A diff between the reviewed head
+tree and the merge commit tree listed 25 paths because it included
+default-branch movement; that diff is not a scope proof.
+
+Disposition: the session did not rebase, did not push, and did not comment. A
+push would have recreated the deleted source ref for content already on the
+default branch. The label stayed as delivered. The session recorded this lesson
+and closed the task through its already-complete rule.
+
+General rule: a squash merge makes a head ancestry test fail for content that
+landed. Prove delivery with the forge merge commit, compare the merge commit
+first-parent path list with the pull request file set, and treat a surviving
+difference as new evidence.

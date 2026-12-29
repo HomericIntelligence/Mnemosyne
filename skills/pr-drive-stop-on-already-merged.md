@@ -1,11 +1,11 @@
 ---
 name: pr-drive-stop-on-already-merged
-description: "Stop a review-and-merge or rebase drive at the binding step when the target pull request is already merged, and do not use merge-state readiness as a start signal for a terminal pull request. Check the lifecycle state again before you start after you waited for another lane. Use when a task says to review, rebase, or drive a pull request to merged, before any review round, rebase, comment, or auto-merge. Also use when the readiness field reports an unknown value, or when a long task (for example a CI-failure fix session) queued behind a concurrent writer, and your final verification read reports green against a head you never bound."
+description: "Stop a review-and-merge or rebase drive at the binding step when the target pull request is already merged, and do not use merge-state readiness as a start signal for a terminal pull request. Check the lifecycle state again before you start after you waited for another lane. Use when a task says to review, rebase, or drive a pull request to merged, before any review round, rebase, comment, or auto-merge. Also use when the readiness field reports an unknown value, when a long task (for example a CI-failure fix session) queued behind a concurrent writer and your final verification read reports green against a head you never bound, or when a squash merge leaves the reviewed head off the default branch and the merged scope must match the reviewed file set."
 category: ci-cd
 date: 2026-10-31
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
-tags: [pull-request, merge-state, review-drive, terminal-state, forge, zero-writes, concurrent-lane, lifecycle-recheck]
+tags: [pull-request, merge-state, review-drive, terminal-state, forge, zero-writes, concurrent-lane, lifecycle-recheck, squash-merge, scope-proof, deleted-source-ref]
 ---
 
 # Stop a PR Drive When the Target Is Already Merged
@@ -25,6 +25,8 @@ tags: [pull-request, merge-state, review-drive, terminal-state, forge, zero-writ
 - A queued batch of drive tasks can contain items that merged while they waited.
 - The pull request carries a review-state label, such as an implementation-go marker, from an earlier round.
 - A rebase or conflict-resolution task gives a readiness field (for example a merge-state status) as the only stated condition to continue.
+- A rebase-only task requires a force-push and a status comment, and the target merge deleted the source ref.
+- A squash merge makes the reviewed head no ancestor of the default branch, so a head ancestry test fails for delivered content.
 - You hold a stale claim that the pull request is open, blocked, or waits for review.
 - A long task was queued behind a concurrent writer who owned the same
   artifact, and your final verification read shows green against a head you
@@ -41,11 +43,20 @@ Bind the lifecycle state before any review, repair, or comment:
 ```bash
 # 1. Read the artifact lifecycle state first.
 gh pr view <number> --repo <user>/<repository> \
-  --json state,mergedAt,mergeCommit,headRefOid,labels,headRefName,mergeStateStatus
+  --json state,mergedAt,mergeCommit,headRefOid,labels,headRefName,mergeStateStatus,files
 
-# 2. For a merged state, prove the delivery on the target branch.
+# 2. For a merged state, prove the delivery with the merge commit, not the
+#    reviewed head. A squash merge leaves the reviewed head off the default
+#    branch.
 git merge-base --is-ancestor <merge-commit-oid> <remote>/<default-branch> \
   && echo "merge commit is on the default branch"
+
+# 3. Compare the merged scope with the reviewed scope. The first-parent diff of
+#    the merge commit lists only the paths that the merge delivered.
+git diff --name-only <merge-commit-oid>^1 <merge-commit-oid>
+
+# 4. A deleted source ref cannot receive a rebase push.
+git ls-remote origin "refs/heads/<pr-branch>"
 ```
 
 ### Suggested Approach
@@ -57,8 +68,9 @@ git merge-base --is-ancestor <merge-commit-oid> <remote>/<default-branch> \
    get the review verdict, then enable auto-merge.
 3. If the state is merged, prove the delivery on the target branch. Check that the
    merge commit exists and is an ancestor of the default branch. Compare the merge
-   parent with the recorded base when the task records one. Note the review-state
-   label as the record of the delivered verdict.
+   parent with the recorded base when the task records one. Compare the merge
+   commit first-parent path list with the pull request file list. Note the
+   review-state label as the record of the delivered verdict.
 4. Treat the lifecycle state as the start condition, not the readiness field. A terminal
    pull request often reports a non-ready, unknown readiness value, because no merge
    computation runs for it. A task that says "continue when the readiness value is not
@@ -67,13 +79,40 @@ git merge-base --is-ancestor <merge-commit-oid> <remote>/<default-branch> \
    a status comment, or an auto-merge request. A merged target needs no blocker
    comment: the delivery is on the pull request itself. A "post the blocker and
    stop" rule applies only when the verdict is unreachable or the delivery happened
-   somewhere else.
+   somewhere else. Do not push to a deleted source ref: a push recreates the branch
+   for content that is already on the default branch.
 6. Record the session lesson and close the task through its already-complete rule.
    Do not start the review or rebase workflow on a closed artifact.
 
 Continue useful work when a step is unavailable. If the merge commit is absent from
 the target branch, treat the delivery as not proven and re-check the forge record
 before any claim.
+
+### Prove a squash merge at intake
+
+A squash merge rewrites the reviewed commits into one new commit. The reviewed
+head is then not an ancestor of the default branch, and a head ancestry test
+reports delivered content as missing. Prove delivery with the forge merge
+commit instead:
+
+```bash
+# The forge merge commit must be an ancestor of the default branch.
+git merge-base --is-ancestor <merge-commit-oid> <remote>/<default-branch>
+
+# The merge commit first-parent changed paths are the paths the merge delivered.
+git diff --name-only <merge-commit-oid>^1 <merge-commit-oid>
+
+# The remote reports no ref when the merge deleted the source branch.
+git ls-remote origin "refs/heads/<pr-branch>"
+```
+
+Compare the changed path set with the pull request file list from
+`gh pr view --json files`. Equal sets prove that the reviewed scope landed. Do
+not compare the reviewed head tree with the merge commit tree: that diff also
+contains default-branch movement between the branch base and the merge time.
+When the sets differ, report the missing or extra paths against the merge
+commit and take direction before you write. When the remote reports no source
+ref, do not push to it.
 
 ### Re-bind after a wait
 
@@ -104,7 +143,8 @@ artifact can change state.
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
 | --------- | ---------------- | --------------- | ---------------- |
 | Prepare the delivery worktree from the recorded local revision | Used the stale local checkout revision as the start point | The revision was not on the remote, so the worktree helper could not resolve it | Base the delivery worktree on the live default-branch tip; probe the remote read-only first |
-| N/A | The stop decision itself was a successful direct attempt. | N/A | No change was necessary. |
+| Tested ancestry of the reviewed head after a squash merge | Ran `git merge-base --is-ancestor <reviewed-head> <remote>/<default-branch>` | The squash merge rewrites the reviewed commits, so the test reported delivered content as missing | Use the forge merge commit object for the ancestry test; a failed head ancestry test after a squash merge is expected |
+| Compared the reviewed head tree with the merge commit tree for the delivered scope | Ran `git diff --stat <reviewed-head> <merge-commit>` | The diff also included default-branch movement, so its path list included many paths outside the reviewed scope | Compare the merge commit first-parent path list (`git diff --name-only <merge>^1 <merge>`) with the pull request file list |
 
 ## Results & Parameters
 
@@ -117,6 +157,10 @@ Decision table for the binding read:
 | State is open | Continue the drive from the binding step |
 | State is merged and the readiness field is not ready (for example unknown) | Stop; the readiness field is not a start signal for a terminal pull request |
 | State is merged; merge commit is an ancestor of the default branch | Stop; zero forge writes; record the lesson |
+| State is merged; a squash merge leaves the reviewed head off the default branch | Stop; use the forge merge commit for the ancestry proof; zero forge writes |
+| State is merged; merge commit first-parent paths equal the pull request file set | Stop; zero forge writes; record the lesson |
+| State is merged; a reviewed path is absent from the merge commit | Report the missing path against the merge commit and take direction before any write |
+| State is merged; the source ref is deleted | Do not push or recreate the ref; the content is on the default branch |
 | State is merged; merge commit is absent from the default branch | Treat delivery as unproven; re-check the forge record |
 | State is closed without a merge | Report the terminal state and follow the task rule for delivered or stopped work |
 | A verification read after a wait shows green against an unbound head | Re-read the lifecycle state before any report; the green belongs to the lane that drove the artifact |
@@ -127,6 +171,8 @@ A stop report contains:
 
 - the observed state, merge timestamp, and merge commit;
 - the ancestry proof for the merge commit on the default branch;
+- the merge commit first-parent path set compared with the pull request file set;
+- the source ref state, when the task asks for a push;
 - the review-state label that records the delivered verdict;
 - the reason the readiness field did not apply, when the task used that field as its
   start condition; and
@@ -137,9 +183,11 @@ A stop report contains:
 | Project | Context | Details |
 | --------- | --------- | --------- |
 | Agent session | Review-and-merge drive task | [Case notes](./pr-drive-stop-on-already-merged.notes.md) |
+| Agent session | Rebase-only drive on a squash-merged target with a deleted source ref | [Case notes](./pr-drive-stop-on-already-merged.notes.md) |
 
 ## References
 
+- [Post-merge closeout steps for a PR drive](pr-drive-post-merge-closeout-steps.md)
 - [Rebase a stale automation pull request onto refactored main](rebase-stale-automation-pr-onto-refactored-main.md)
 - [Check if already shipped before writing a plan](planning-check-already-shipped-before-planning.md)
 - [Verify PR ready for merge](verify-pr-ready.md)
