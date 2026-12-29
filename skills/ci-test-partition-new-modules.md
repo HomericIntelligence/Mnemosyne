@@ -1,12 +1,12 @@
 ---
 name: ci-test-partition-new-modules
-description: "Classify each new test module in the repository CI partition inventory in the same change, choose its tier by sibling-suite locality, and prove the partition locally with the runner's own loader. Also check that the tier a module lands in actually completes on a passing run, because a correctly classified module can still be untested. Use when: (1) a change adds a test module to a repo whose test runner requires an explicit partition of every discovered module, (2) every CI shard fails fast at configuration with an unclassified-modules partition error while lint, typecheck, and docs stay green, (3) you must decide which of several inventory lists a new module belongs to, (4) modules in a suite directory that the tiers never select fail a union invariant while the suites run through a separate runner, (5) a test fails locally with no explanation while report checks are green, or (6) a larger profile (a promotion or nightly run) fails tests that the fast pull-request profile passed, and you must decide whether the failure is branch-specific, flaky, or already broken on the default branch."
+description: "Classify each new test module in the repository CI partition inventory in the same change, choose its tier by sibling-suite locality, and prove the partition locally with the runner's own loader. Also check that the tier a module lands in actually completes on a passing run, because a correctly classified module can still be untested. Use when: (1) a change adds a test module to a repo whose test runner requires an explicit partition of every discovered module, (2) every CI shard fails fast at configuration with an unclassified-modules partition error while lint, typecheck, and docs stay green, (3) you must decide which of several inventory lists a new module belongs to, (4) modules in a suite directory that the tiers never select fail a union invariant while the suites run through a separate runner, (5) a test fails locally with no explanation while report checks are green, (6) a larger profile (a promotion or nightly run) fails tests that the fast pull-request profile passed, and you must decide whether the failure is branch-specific, flaky, or already broken on the default branch, or (7) a change adds a test to an existing module that the fast pull-request profile does not select, and you must decide whether the new test runs at the merge gate."
 category: ci-cd
 date: 2026-10-26
-version: "1.3.0"
+version: "1.4.0"
 user-invocable: false
 verification: verified-ci
-tags: [test-tier, module-partition, inventory-gate, unclassified-modules, fail-closed, shard-config-failure, sibling-locality, new-test-module, nontier-family, union-invariant, tier-coverage, unexecuted-module, aborted-shard, green-signal, promotion-profile, nightly-history, flaky-triage, ci]
+tags: [test-tier, module-partition, inventory-gate, unclassified-modules, fail-closed, shard-config-failure, sibling-locality, new-test-module, nontier-family, union-invariant, tier-coverage, unexecuted-module, aborted-shard, green-signal, promotion-profile, nightly-history, flaky-triage, existing-module, merge-gate-coverage, exclusive-partition, ci]
 ---
 
 # Classify New Test Modules in the CI Partition Inventory
@@ -52,6 +52,9 @@ runner's module discovery to enumerate the new directory as a nontier family.
 - A promotion or nightly profile fails tests while the fast profile on the
   default branch was green, and you must classify the failure before you
   report it as branch-specific or flaky.
+- A change adds a test to an existing module that the fast pull-request
+  profile does not select, and you must state whether the new test runs at the
+  merge gate.
 
 For the opposite gate shape, read the related entries: a changed-path gate
 classifies the diff and keeps rows for deleted paths, and a frozen-set guard
@@ -130,6 +133,17 @@ PY
    a default-branch run of the same profile passed the same tests at a
    comparable commit. Do not say that a test "passes on the default branch"
    until you have named the run and the profile that executed it.
+9. Check the tier of the module path before you claim merge-gate coverage for
+   a new test. Adding a test to an existing module does not change the
+   inventory, so no partition gate fires and the fast test job can be green
+   without running the new test. Confirm that the module path is in the fast
+   tier list, not only that discovery classifies it. The tier lists are an
+   exclusive partition: the loader rejects a module in both lists, and a move
+   out of the heavy tier removes the module from that tier's selection.
+   Measure the module's runtime before you propose the move. When the move is
+   not viable, record the merge-gate coverage limit and put the new test in a
+   module that the fast profile selects, or accept heavy-tier-only coverage
+   explicitly. Do not report the new test as a merge-gate regression guard.
 
 ## Failed Attempts
 
@@ -143,6 +157,7 @@ PY
 | Trust a green report job as proof the module ran | Treated a passing pull-request test job as evidence that every change-covering module executed | The module was correctly classified in the heavier tier, so no partition gate fired; the pull-request profile never selected it, and the heavier tier's shard aborted partway before reaching it | Confirm the module's node IDs appear in the tier's collected or reported set; a green job only proves the profile it ran, not that the module executed |
 | Call a promotion failure branch-specific | Said the failing tests passed on the default branch because its pull-request profile was green | The tier configuration placed the tests only in the nightly and promotion tiers, so the fast profile never ran them; a refactor had broken them, and the default-branch nightly run had failed on the same tests for several days | Read the tier configuration and the latest default-branch run of the profile that selects the test before you call a failure flaky or branch-specific |
 | Repair the visible failure and stop there | Fixed the reported failure in one module and closed the issue, assuming the rest of that module was covered | Other failures in the same module had already reached the default branch under green report checks, for the same reason | When a red is found in a module that report checks skip, run that module locally at once to find its other failures before you report |
+| Add a heavy-tier module to the fast list so the new test runs on pull requests | Listed the module in both tier lists | The loader rejects overlapping lists and requires the two lists to partition all root modules | The tier lists are an exclusive partition. A module gets fast-tier coverage only by a move, which removes heavy-tier selection and adds the module's full runtime to each pull request |
 
 ## Results & Parameters
 
@@ -180,6 +195,7 @@ nightly_modules:
 | A Python monorepo with tiered root lists plus suite directories on separate runners | Six suite modules in a new directory; one shard and the suite job failed the union invariant; a discovery fix passed the tier tests locally, and the hosted run went green and merged | Second measured case in [notes](ci-test-partition-new-modules.notes.md) |
 | A Python monorepo with a report tier and a heavier tier | One already-classified module failed locally while the report job was green; the heavier tier's shard aborted partway below its expected count; three separate failures in that module had reached the default branch | Third measured case in [notes](ci-test-partition-new-modules.notes.md) |
 | A Python monorepo with a fast pull-request tier and heavier nightly and promotion tiers | A promotion pull request failed three tests that a refactor had broken; the fast profile never selected them, and the default-branch nightly run had failed on them for days | The fix went to the default branch; the promotion was not the cause |
+| A Python monorepo with a fast pull-request tier and a heavy nightly tier | A tests-only pull request added one test to a module already in the heavy tier; the fast profile stayed green and never ran the new test; the full module took about 46 minutes with many pre-existing environment failures | Fourth measured case in [notes](ci-test-partition-new-modules.notes.md) |
 
 ## Related Entries
 
