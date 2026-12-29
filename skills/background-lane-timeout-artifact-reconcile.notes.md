@@ -30,6 +30,26 @@ already-delivered artifact. A replacement lane that rebuilds the whole context
 can reproduce the same timeout. A coordinator that trusts worker prose alone can
 misclassify unknown write state.
 
+## Amendment evidence (v1.1.0)
+
+A later planning and review wave showed three further lane states:
+
+- **Silent-then-active lane.** One lane produced no staging artifact for nearly three
+  hours after dispatch, then wrote its first snapshot and completed the item. Liveness
+  was read from staging file mtimes, not from elapsed time.
+- **Late-waking original.** Four original lanes (two planning, two review) woke after
+  their replacement had delivered the item. Each re-read the live state, re-prepared
+  against it, received a withheld result, made zero forge writes, and reported. The
+  delivered artifact stayed identical. One late original also reported an independent
+  verdict that matched the delivered verdict.
+- **Timeout notice with zero writes.** Several lanes ended with a transport timeout
+  notice and no staging or forge change. Each was relaunched directly into a fresh
+  staging directory.
+
+Limit: the precondition-bound behavior depends on a write helper that re-reads a fresh
+snapshot and binds a precondition digest before the write. Do not assume it for a write
+path that does not re-validate the live state.
+
 ## Limits
 
 The exact probe set depends on the delivery surface. The invariant is broader:

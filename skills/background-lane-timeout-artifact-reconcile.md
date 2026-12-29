@@ -1,9 +1,9 @@
 ---
 name: background-lane-timeout-artifact-reconcile
-description: "Reconcile a background planning or review lane that timed out while its artifact state was unknown. Use when a lane may have partially written to a shared delivery surface, when the final result was never reported, or when a replacement worker must avoid duplicating the original work."
+description: "Reconcile a background planning or review lane that timed out while its artifact state was unknown. Use when a lane may have partially written to a shared delivery surface, when the final result was never reported, when a replacement worker must avoid duplicating the original work, when a lane has no error notice but produces no artifact for the silence budget, or when a late-waking original reports after its replacement already delivered."
 category: tooling
 date: 2026-11-15
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 verification: verified-local
 license: BSD-3-Clause
@@ -14,6 +14,10 @@ tags:
   - artifact-reconciliation
   - bounded-resume
   - agent-orchestration
+  - silent-lane
+  - late-waking-original
+  - precondition-binding
+  - withheld-write
 ---
 
 # Background Lane Timeout Artifact Reconcile
@@ -35,6 +39,8 @@ Use this entry when:
 - You cannot tell from the worker output alone whether the write reached the delivery surface.
 - A replacement lane is about to be dispatched and could duplicate the work.
 - A later attempt will use a bounded item scope, not a full re-discovery of the whole program.
+- A lane has no error notice, but its staging directory shows no artifact change for the silence budget, and you must decide when to replace it.
+- A late completion notice arrives from an original lane after its replacement already delivered.
 
 ## Verified Workflow
 
@@ -90,6 +96,31 @@ Treat a timeout as unknown write state, not as zero work:
    the original terminal status was unobserved and that the delivery is proven by live
    state, not by worker prose.
 
+### Silent lanes and precondition-bound write surfaces
+
+A missing completion notice is not the same as a failed lane. Apply these rules when the
+lane is silent or the write surface is a precondition-bound exchange.
+
+1. **Measure liveness from artifact mtimes, not elapsed time alone.** A loaded host can
+   hold a lane silent for about three hours before its first artifact. One lane showed no
+   artifact for nearly three hours, then produced its first snapshot and completed the
+   work. Do not replace a lane whose staging directory changed recently. The wait-or-replace
+   budget under host load is in
+   [background-agent-silent-lane-wait-or-replace](background-agent-silent-lane-wait-or-replace.md).
+2. **Set the replacement threshold.** Replace a silent lane after about three hours with no
+   artifact change. Replace at once after a timeout error that left zero forge writes. Give
+   each replacement a fresh staging directory; do not reuse the dead lane's directory.
+3. **Know when the write surface contains the race.** A precondition-bound write path reads
+   a fresh canonical snapshot, binds the prepared operation to a precondition digest, and
+   refuses the write when the state moved. On that surface, a duplicate replacement or a
+   late-waking original cannot publish a second artifact: its re-prepare compares the fresh
+   state with the prepared precondition and returns a withheld result.
+4. **A withheld result is a protocol success.** Publish nothing. Do not retry. Verify the
+   live delivered state and record that the losing lane made zero writes. When a
+   late-waking original reports after its replacement delivered, accept the notice as
+   evidence when the report shows a withheld result and zero writes. Confirm the delivered
+   artifact identity is unchanged.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -98,6 +129,8 @@ Treat a timeout as unknown write state, not as zero work:
 | Resume the whole program | Rebuilt the original broad context and re-read unrelated material | It repeated expensive discovery and gave the replacement lane a longer, more timeout-prone context | Keep the resume brief to one item and one evidence set |
 | Trust the worker's final prose | Interpreted the last message as proof that work did or did not happen | A timeout has no reliable final report; prose cannot reveal a partial write | Use live state and prepared bytes as the evidence |
 | Run replacements at the same fan-out | Dispatched several replacement lanes at once after the original fan-out timed out | The same parallel load could reproduce the same failure | Use one item per lane until the failed item reaches a stable boundary |
+| Declare a silent lane dead before the silence budget, or replace a lane whose staging changed | Replaced a lane during its silent phase, or ignored a recent staging artifact | The original lane can wake and deliver the same work; the staging artifact is direct liveness evidence | Measure liveness from staging mtimes; replace only after the silence budget or a timeout error |
+| Retry a withheld publication | Sent the prepared write again after the helper returned withheld because the state moved | The state moved because another authorized run delivered the work; a retry creates a second artifact or is refused again | Treat withheld as protocol success; verify the live delivered state and stop writing for that item |
 
 ## Results & Parameters
 
@@ -143,3 +176,4 @@ fanout:
 - [Reconcile before retry after mutation status loss](reconcile-before-retry-mutation-status-loss.md) — the general unknown-mutation decision table.
 - [Relaunch salvage for an interrupted automation loop](interrupted-automation-loop-relaunch-salvage.md) — salvage of isolated worker worktrees after loop death.
 - [Background agent failure detection and recovery](agent-background-task-failure-recovery.md) — dispatch and admission failures that leave no in-flight artifact.
+- [Background agent silent lane — wait or replace](background-agent-silent-lane-wait-or-replace.md) — the silence budget and passive liveness sampling under host load.
