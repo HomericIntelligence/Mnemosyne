@@ -37,6 +37,7 @@ snapshot, which is preserved in
 | Cohesive first slice | Hephaestus closed [PR #2396](https://github.com/HomericIntelligence/Hephaestus/pull/2396) | Pick the cluster with one shared field and defer C901 carriers | Partial/unverified; salvaged from closed PR |
 | Three guard files | Hephaestus closed [PR #2418](https://github.com/HomericIntelligence/Hephaestus/pull/2418) | Discover and update every omit/smoke guard before adding a module | Partial/unverified; salvaged from closed PR |
 | Budgeted façades and authority | [Archived reviewed design](https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/python-module-decomposition-and-refactor-patterns.history) | Apply family budgets, acyclic operation collaborators, and one approval mutation site | Unverified reviewed design; no implementation or CI run |
+| Duplicate-name function budget | Isolated Python checkout, 2026-12-29 | Keep every same-named definition; check each cap and use the maximum span for stale detection | Focused budget test passed locally; no commit or CI evidence at capture |
 
 ## Detailed Verification Boundaries
 
@@ -106,6 +107,14 @@ to pick the most cohesive cluster and state explicitly when the first PR removes
 Closed PR #2418 showed that the assumed guard path was wrong: the repository used
 `tests/unit/validation/test_omit_allowlist.py`, plus an integration `OMITTED_MODULES` list and a
 coverage omit glob. The proposed atomic guard-before-module commit ordering was not fully verified.
+
+### Duplicate-Name Function Budgets
+
+A local capture added an abstract-syntax-tree function-length budget over legacy functions. A
+dictionary keyed only by bare function name can replace earlier same-named definitions during the
+scan. The duplicate-safe design checks every definition against its cap and uses the maximum
+matching span to decide stale-entry removal. The focused budget test passed locally; no remote
+pull request or continuous-integration result existed at capture.
 
 ### Reviewed Façade Design
 
