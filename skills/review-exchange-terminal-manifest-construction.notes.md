@@ -273,6 +273,32 @@ binds the same annex bytes at publication.
    three terminal-introduced threads from the comments partition), and
    reported zero pending threads. An independent forge readback confirmed
    the published ledger and its closure digest.
+
+## Reframe closure entries — prior-exchange threads (2026-10-31)
+
+1. The same reframe delivery closed two still-open threads that the prior
+   round-1 exchange owned. The closure entries named the prior exchange as
+   the finding exchange and carried the prior carrier head as the origin
+   head; the finding state digest was the prior state envelope digest and
+   the superseding digest was the terminal reframe state envelope digest.
+2. Each entry kept the prior state's stored finding disposition. The
+   prepare-mode template prefilled `required` for every entry, but the
+   prior state stored one finding as `required` and one as `suggestion`;
+   the suggestion entry kept `suggestion` and validated. Each entry set
+   the reviewer disposition to `withdrawn`, used the single canonical
+   reframe closure-evidence sentence derived from the superseded state
+   digest, carried the reframe authority receipt, and left the author
+   fields null.
+3. The reframe round's three findings were terminal-introduced findings:
+   all three were inline finding threads in the comments partition, and
+   the summary finding partition was empty. The helper's anchor proofs
+   verified the partition. None of the three entered the closure entries.
+4. Because the closure entries carried the prior state digest rather than
+   the terminal digest, the deterministic ledger was not self-referential.
+   The generator produced one stable ledger, its SHA-256 went into the
+   reframe event's visible-content digest together with the annex, and no
+   fixed-point iteration was needed.
+
 ## Anchor base binding incident (2026-10-31)
 
 A terminal GO delivery exposed a base-identity rule that the earlier annex
@@ -349,14 +375,15 @@ derived from the record, not recomputed from ancestry at delivery time.
 
 ## Evidence limits
 
-Seven live cases plus one withheld terminal delivery, one exchange tooling
+Nine live cases plus one withheld terminal delivery, one exchange tooling
 generation each. The invariants (digest order, deterministic visible body,
 canonical manifest form, rejection-class triage, structural carrier-history
 rejection, fixed-point convergence, terminal-introduced partition, annex
 placement, annex marker blank-line separation, annex base
-binding, withheld
+binding, chain-scope anchor-source requirement, withheld
 pre-publication rejection safety, anchor-location reproducibility,
-prepare-then-fill order and thread flush) follow from
+prepare-then-fill order and thread flush, resume adoption, reframe closure
+entries) follow from
 the fail-closed validator design and do not rest on
 frequency. Interface details (positional argument, mode flags, import context,
 anchor-source option, published-review identity form) are generation-specific witnesses; confirm them against
@@ -393,3 +420,98 @@ Findings from this delivery:
    label existed, and both had a passing re-run at the same head. Auto-merge
    with the squash method merged the pull request when the required checks
    passed.
+
+## Resume around an existing terminal carrier (2026-10-08 incident)
+
+Ninth live incident, observed during a review-campaign delivery attempt on a
+pull request whose current head already carried a published terminal GO state
+carrier from external automation. Two older-head terminal exchanges on the
+same artifact met the completed-history conditions, so no new assessment was
+made; delivery completion ran against the existing current-head carrier.
+
+1. Pre-flight checks passed: the live scope digest and the
+   linked-requirements digest equaled the carrier's bound values, the
+   closure-manifest preparation returned an empty entry and comment set, and
+   the published review body verified with extraction and full state replay.
+2. The manifest `terminal_visible_content` was the exact visible section (the
+   digest matched the carrier's bound visible-content digest). The manifest
+   `state` used the normalized envelope that extraction returns; the
+   published carrier held the original envelope. The two envelopes carry the
+   same state digest and differ in one byte: the `schema_version` digit
+   (original 1, normalized 2).
+3. The delivery invocation returned an error after making one write. Review
+   listing showed a new review submitted at the same second the process
+   wrote its error output: a COMMENTED review at the same head whose body was
+   byte-identical to the render of the manifest, 4219 bytes, equal in length
+   to the published carrier and differing from it only at the
+   `schema_version` digit. No thread or label mutation occurred.
+4. The error was the duplicate-state rejection: "A reviewer round has
+   duplicate reviewer state messages." The helper's adoption step renders the
+   terminal body from the manifest and selects an existing review only on
+   exact body equality; with the one-byte difference it saw no existing
+   terminal record, posted the rendered body as a new review, and then failed
+   its post-publication chain verification when the two reviews presented one
+   state digest.
+5. Every later delivery invocation failed in the pre-publication chain scan
+   on the same duplicate digest, with zero further forge writes. Submitted
+   review deletion is refused; the whole-history duplicate-state repair is a
+   tombstone body edit that removes the duplicate carrier from the chain
+   (owner authority; see the record-repair skill). In this case no repair ran
+   in the session; the artifact later merged with the externally applied
+   exclusive terminal label, and the duplicate records stayed as history.
+6. Diagnosis was repeated without writes by importing the delivery helper and
+   recording the colliding state digests at the raise point; the trace put
+   the duplicate at the post-publication history verification for the first
+   run and at the pre-publication history verification for the later run.
+
+### Extraction discipline observed in the same campaign
+
+- The strict carrier extraction accepts one review body. A document produced
+  by writing several review bodies back-to-back into one file is rejected with
+  the malformed-or-not-final fence error, because the parser reads one final
+  carrier section. Run extraction on each review body separately with its
+  exact bytes; do not pool a multi-review listing into one input.
+- A published body from the forge API can carry one trailing line feed; the
+  one-line-feed repair rule in the carrier-repair skill still applies.
+
+## Terminal GO delivery — historical carrier annex requires the anchor source (2026-10-31)
+
+A terminal GO delivery hit a rejection that named the immutable source although
+the new carrier carried no annex. Identifiers are omitted under the privacy
+rules.
+
+1. A round-1 source review closed with a nonterminal no-go state. Its comment
+   carrier carried an anchor annex after the annex marker, prepared from the
+   immutable source at that round's head. The exchange then continued: the
+   linked requirements changed, an authoritative reframe started a new
+   exchange generation, the author answered the required finding at a new
+   head, and the reviewer reduced a terminal GO state over that answer.
+2. The terminal manifest was built per this entry. The terminal visible
+   content was the deterministic ledger with no annex, so the first submission
+   supplied no anchor source.
+3. The helper rejected the submission at pre-publication with `Publication
+   anchor proof failed: Publication anchor verification requires immutable
+   source`. Nothing was published.
+4. Root cause: the helper re-verifies the publication geometry of every
+   carrier in the verified chain. The historical round-1 carrier's annex was
+   in that chain, so the anchor proof needed an immutable source although the
+   new carrier and the ledger carried no annex bytes.
+5. The repair supplied the repository root as the anchor source. The root was
+   a complete, non-shallow checkout whose object store held the annex's
+   pinned base and head objects. The pinned head belonged to a pre-rebase
+   lineage that the current branch no longer referenced, but the object store
+   still held it. The helper recomputed the annex from the source and matched
+   the published bytes exactly.
+6. The resubmission changed only the anchor-source input. The helper accepted
+   it, published one terminal comment carrier at the exact head, generated the
+   closure replies, resolved every open thread, and applied the exclusive
+   terminal-state label with a zero pending set. An independent readback
+   confirmed the carrier, its ledger, and the label set.
+7. Cost: one rejected submission, zero forge mutations on the rejection.
+
+Chain-scope observation: the anchor-source requirement is a property of the
+whole verified chain, not of the new carrier's own content. Scan the chain's
+published carriers for the annex marker before delivery, and supply the source
+when any carrier carries one. Combine this with the prematerialize rule when
+a pinned object belongs to a rewritten lineage: the source must hold the
+objects, and a fresh clone of the current branch may not.

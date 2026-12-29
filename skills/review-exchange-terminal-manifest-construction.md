@@ -1,9 +1,9 @@
 ---
 name: review-exchange-terminal-manifest-construction
-description: "Build a terminal-delivery closure manifest in the verified dependency order — deterministic ledger first, visible-content digest before reduce, render, canonical JSON — so the designated terminal delivery helper accepts it. Use when: (1) a review flow routes a terminal-eligible round through a designated terminal delivery helper that consumes a closure manifest, (2) the helper rejects the manifest with an input-validation error such as an uncanonical JSON form, a visible-ledger mismatch, or a published-review identity that is not a GraphQL review node ID, (3) you must decide what belongs in the terminal visible content and which digest to bind in the reduce event, (4) the ledger, the state digest, and the entry set are mutually dependent so each rebuilding pass changes the digest again, or (5) you must distinguish a pre-publication input rejection (fix and resubmit) from a structural carrier-history rejection (no input repair exists) or a publication-state wedge (do not retry), or (6) a history rejection reports that a published anchor manifest does not match immutable source and you must decide whether the defect is in pending input or in the immutable carrier. Use also when: (7) the terminal round itself raises new findings that must be partitioned out of the closure entries, (8) the terminal visible content must carry an anchor annex after the deterministic ledger, or (9) you must know the exact byte separation the annex parser requires between the ledger and the annex marker. Use also when: (10) the annex base anchor may not equal the git merge base: bind it to the review record's base commit. Use also when: (11) the prepare mode returns a manifest template whose state and terminal visible content are empty and the deliver mode rejects each intermediate wrong form before it publishes anything."
+description: "Build a terminal-delivery closure manifest in the verified dependency order — deterministic ledger first, visible-content digest before reduce, render, canonical JSON — so the designated terminal delivery helper accepts it. Use when: (1) a review flow routes a terminal-eligible round through a designated terminal delivery helper that consumes a closure manifest, (2) the helper rejects the manifest with an input-validation error such as an uncanonical JSON form, a visible-ledger mismatch, or a published-review identity that is not a GraphQL review node ID, (3) you must decide what belongs in the terminal visible content and which digest to bind in the reduce event, (4) the ledger, the state digest, and the entry set are mutually dependent so each rebuilding pass changes the digest again, or (5) you must distinguish a pre-publication input rejection (fix and resubmit) from a structural carrier-history rejection (no input repair exists) or a publication-state wedge (do not retry), or (6) a history rejection reports that a published anchor manifest does not match immutable source and you must decide whether the defect is in pending input or in the immutable carrier. Use also when: (7) the terminal round itself raises new findings that must be partitioned out of the closure entries, (8) the terminal visible content must carry an anchor annex after the deterministic ledger, or (9) you must know the exact byte separation the annex parser requires between the ledger and the annex marker. Use also when: (10) the annex base anchor may not equal the git merge base: bind it to the review record's base commit. Use also when: (11) the prepare mode returns a manifest template whose state and terminal visible content are empty and the deliver mode rejects each intermediate wrong form before it publishes anything. Use also when: (12) a terminal carrier already exists at the current head from an interrupted or externally completed delivery, and you must build the manifest state from the exact original published envelope so the helper adopts that record instead of publishing a duplicate terminal carrier, or (13) a published carrier in the verified chain carries an anchor annex and the new carrier carries none, so the delivery still needs the anchor source. Use also when: (14) an authoritative reframe supersedes an earlier exchange whose finding threads still remain open, and you must close those threads with prior-exchange closure entries that carry the withdrawn disposition, the canonical reframe closure evidence, the prior stored finding disposition, and the reframe authority receipt."
 category: tooling
 date: 2026-10-28
-version: "1.8.0"
+version: "1.10.0"
 user-invocable: false
 tags:
   - pr-review
@@ -22,6 +22,12 @@ tags:
   - anchor-base-binding
   - graphql-review-node-id
   - published-review-identity
+  - resume-existing-terminal
+  - exact-envelope-bytes
+  - duplicate-terminal-carrier
+  - historical-anchor-source
+  - reframe-closure
+  - withdrawn-disposition
 ---
 
 # Review Exchange Terminal Manifest Construction
@@ -32,8 +38,8 @@ tags:
 | ------- | ------- |
 | **Date** | 2026-10-28 |
 | **Objective** | Deliver a terminal reviewer state through the designated terminal delivery helper on the first accepted submission. |
-| **Outcome** | Operational rule derived from one live terminal GO delivery. Hand-written visible prose and a pretty-printed manifest were rejected by fail-closed input guards. Inputs rebuilt in the verified order were accepted, and the helper published the terminal carrier and the exclusive terminal label. A second delivery verified one more rejection class: a structural carrier-history rejection that no input repair can clear. A third delivery verified a self-referential case: the ledger, the state digest, and the entry set are mutually dependent, so the manifest converges by iteration and not by chained manual edits. A fourth delivery verified the terminal-introduced partition and the anchor annex: findings raised in the terminal round itself do not enter the closure entries, and supplementary anchor bytes ride after the ledger in an annex that the helper splits before its equality check. A fifth delivery verified the same class on a nonterminal state carrier: a no-go delivery binding a published proof review and an anchor annex was withheld twice at pre-publication input validation with no forge mutation, then accepted unchanged except for two corrected inputs — the published-review identity must be the GraphQL review node ID, and the anchor source must be supplied when the carrier carries a published annex. A sixth delivery verified the annex byte separation on an authoritative reframe exchange: one empty line must separate the ledger from the annex marker line, because the marker must start a top-level Markdown line for the annex parser to accept it. A seventh delivery verified the annex base binding: the annex's base anchor must equal the review record's bound base commit, not the git merge base; the mismatch was a safe pre-publication rejection. An eighth delivery verified anchor-location reproducibility: a terminal GO was withheld because the immutable round-1 carrier's anchor could not be rebuilt from a range state location, and no resubmission cleared it. |
-| **Verification** | verified-live in one zero-finding terminal GO delivery (2026-10-22), one adopted-native terminal GO delivery (2026-10-26), one findings-closure terminal GO delivery with a self-referential manifest (2026-10-26), one terminal GO delivery with terminal-introduced findings and an anchor annex (2026-10-26), one nonterminal no-go delivery with an anchor annex whose initial submissions used the wrong published-review identity form (2026-10-28), one reframe terminal GO delivery whose first annex submission abutted the ledger (2026-10-31), one terminal GO delivery whose anchor source first bound the merge base instead of the review record's base commit (2026-10-31), and one terminal GO delivery withheld by a historical carrier whose state location was a range and whose annex named one exact line (2026-11-01). Single-case evidence for each class; the invariants follow from deterministic fail-closed validation. |
+| **Outcome** | Operational rule derived from one live terminal GO delivery. Hand-written visible prose and a pretty-printed manifest were rejected by fail-closed input guards. Inputs rebuilt in the verified order were accepted, and the helper published the terminal carrier and the exclusive terminal label. A second delivery verified one more rejection class: a structural carrier-history rejection that no input repair can clear. A third delivery verified a self-referential case: the ledger, the state digest, and the entry set are mutually dependent, so the manifest converges by iteration and not by chained manual edits. A fourth delivery verified the terminal-introduced partition and the anchor annex: findings raised in the terminal round itself do not enter the closure entries, and supplementary anchor bytes ride after the ledger in an annex that the helper splits before its equality check. A fifth delivery verified the same class on a nonterminal state carrier: a no-go delivery binding a published proof review and an anchor annex was withheld twice at pre-publication input validation with no forge mutation, then accepted unchanged except for two corrected inputs — the published-review identity must be the GraphQL review node ID, and the anchor source must be supplied when the carrier carries a published annex. A sixth delivery verified the annex byte separation on an authoritative reframe exchange: one empty line must separate the ledger from the annex marker line, because the marker must start a top-level Markdown line for the annex parser to accept it. A seventh delivery verified the annex base binding: the annex's base anchor must equal the review record's bound base commit, not the git merge base; the mismatch was a safe pre-publication rejection. An eighth delivery verified anchor-location reproducibility: a terminal GO was withheld because the immutable round-1 carrier's anchor could not be rebuilt from a range state location, and no resubmission cleared it. A ninth case verified the resume branch: when a published terminal carrier already exists at the current head, the helper adopts it by exact rendered-body bytes; a manifest state in the normalized envelope form differed from the published original by the schema-version digit, so the helper missed the adoption match, published a duplicate terminal review, and then rejected the run on the two equal state digests. A tenth delivery verified the chain scope of the anchor-source requirement: an anchor annex on a historical round carrier made the anchor source a delivery input even though the terminal carrier carried no annex; one pre-publication rejection that named the immutable source was repaired by supplying a complete repository root as the anchor source. An eleventh case verified reframe closure entries: an authoritative reframe superseded an earlier exchange whose two finding threads stayed open, and the closure entries named the prior exchange and prior state digest, kept the prior stored finding dispositions, carried the withdrawn reviewer disposition, the canonical reframe closure-evidence sentence, and the reframe authority receipt. |
+| **Verification** | verified-live in one zero-finding terminal GO delivery (2026-10-22), one adopted-native terminal GO delivery (2026-10-26), one findings-closure terminal GO delivery with a self-referential manifest (2026-10-26), one terminal GO delivery with terminal-introduced findings and an anchor annex (2026-10-26), one nonterminal no-go delivery with an anchor annex whose initial submissions used the wrong published-review identity form (2026-10-28), one reframe terminal GO delivery whose first annex submission abutted the ledger (2026-10-31), one terminal GO delivery whose anchor source first bound the merge base instead of the review record's base commit (2026-10-31), and one terminal GO delivery withheld by a historical carrier whose state location was a range and whose annex named one exact line (2026-11-01). Single-case evidence for each class; the invariants follow from deterministic fail-closed validation. One resume attempt around an existing current-head terminal carrier (2026-10-08) was observed live: the normalized manifest envelope missed the published original by one byte, the helper published a duplicate terminal review, and post-publication verification rejected it with the duplicate-state error; the adoption rule follows from the helper's exact-body match. One terminal GO delivery whose verified chain carried a historical round carrier with an anchor annex while the new carrier carried none was rejected pre-publication for the missing anchor source and delivered after the source was supplied (2026-10-31). One terminal GO delivery for an authoritative reframe exchange (2026-10-31) closed two prior-exchange threads through withdrawn closure entries that named the prior exchange and prior state digest, kept the prior stored finding dispositions, and carried the canonical reframe closure-evidence sentence and the reframe authority receipt; the helper resolved all five threads, applied the exclusive terminal label, and read back zero pending. |
 
 ## When to Use
 
@@ -48,6 +54,9 @@ Use this skill when these conditions apply:
 - The terminal review itself raises new findings (for example nonblocking findings on inline threads), and you must decide whether they enter the closure entries or a separate manifest partition.
 - The terminal visible content must carry an anchor annex (supplementary anchor content) in addition to the deterministic ledger, and you must decide where the annex goes and which bytes the reduce digest binds.
 - The terminal visible content carries an anchor annex, and you must decide which base commit the annex's base anchor binds.
+- A terminal carrier already exists at the current head (from an interrupted delivery, another delivery session, or a completed earlier delivery), and you must complete the delivery without publishing a second terminal carrier.
+- A published carrier in the verified chain carries an anchor annex, and the new delivery's carrier carries none; the helper still requires the anchor source.
+- An authoritative reframe supersedes an earlier exchange whose finding threads still remain open, and the terminal closure manifest must close those threads from the prior exchange.
 
 The publisher-routing decision and wedge recovery are a different rule. See References.
 
@@ -87,6 +96,24 @@ The publisher-routing decision and wedge recovery are a different rule. See Refe
 10. Bind the annex's base anchor to the review record's bound base commit —
     the base ref commit the forge recorded for the pull request at bind time —
     never the git merge base.
+11. If a terminal carrier already exists at the current head, put the EXACT
+    ORIGINAL published envelope in the manifest `state` — the carrier-fence
+    JSON as published, not the normalized envelope that extraction returns —
+    and compare your rendered terminal body with the published review body
+    (allow one trailing line feed) before delivery. A byte mismatch makes the
+    helper publish a duplicate terminal carrier.
+12. Supply the anchor source when any published carrier in the verified chain
+    carries an anchor annex, even if the new carrier carries none. The source
+    is a complete, non-shallow repository root that holds each annex's pinned
+    base and head objects. The rejection that names the immutable source is
+    pre-publication.
+13. When an authoritative reframe supersedes an earlier exchange, close its
+    still-open threads with closure entries from the PRIOR exchange: prior
+    exchange id, prior state digest as `finding_state_sha256`, terminal digest
+    as `superseding_state_sha256`, the prior stored `finding_disposition`,
+    reviewer disposition `withdrawn`, the canonical reframe closure-evidence
+    sentence, and the reframe authority receipt. These entries are not
+    self-referential: compute the ledger once.
 ```
 
 ### Prepare-then-fill procedure
@@ -102,6 +129,23 @@ Use this order for a terminal GO. Each step depends on the step before it.
 
 If the artifact scope changes after a reduce, collect the live scope again and bind the new digest in a new assessment.
 
+### Reframe closure entries for a superseded exchange
+
+An authoritative reframe starts a new round-1 exchange from the live snapshot. The prior exchange's finding threads can still be open. The delivery closes those threads through closure entries that bind the supersession. Do not resolve them by hand first.
+
+For each still-open thread of the prior exchange, write one entry from the prior exchange and the prior state:
+
+- `finding_exchange_id` and `origin_review_head_oid` name the prior exchange and its carrier head. `origin_comment_id`, `thread_id`, and `conversation_sha256` identify the thread and its conversation.
+- `finding_state_sha256` is the prior state envelope digest. `superseding_state_sha256` is the terminal state envelope digest.
+- `finding_disposition` is the prior state's stored disposition for that finding. Copy it from the prior state; do not use the prepare-template prefill, which marks a suggestion finding as `required`.
+- `reviewer_disposition` is `withdrawn`.
+- `closure_evidence` has one element: the canonical reframe sentence that the helper derives from the superseded state, of the form "the requirements in state DIGEST were authoritatively reframed", where DIGEST is the prior state digest in backticks.
+- `authority_receipt` is the reframe authority receipt. The author fields stay null.
+
+Findings that the reframe round raises are terminal-introduced findings. They go in the comments and summary partitions, not in these closure entries.
+
+These entries carry the prior state digest, not the terminal digest, so the ledger is not self-referential: compute it once from the entries with the helper's generator, bind its bytes into the reframe event's visible-content digest, then reduce, render, and deliver. The helper resolves the covered threads at delivery.
+
 ### Wrong-form rejection classes
 
 A deliver-mode rejection is typically a wrong form, not a defect. Each one is pre-publication: nothing was written, and the corrected input is the whole fix. Probe them in this order:
@@ -113,6 +157,22 @@ A deliver-mode rejection is typically a wrong form, not a defect. Each one is pr
 - `terminal_visible_content` left empty (the field needs the exact ledger bytes);
 - the reduce event bound a different visible-content digest than the ledger;
 - the state bound an earlier scope digest than the retained one.
+
+One wrong form is not rejected before publication: a normalized `state` envelope when a terminal carrier already exists at the current head. The helper misses the existing record and publishes a duplicate terminal carrier; see "Resuming an existing terminal carrier" below.
+
+### Resuming an existing terminal carrier
+
+The helper completes an interrupted or externally completed delivery by adopting an existing terminal COMMENT review at the current head. Its adoption gate is an exact body comparison: it renders the terminal review body from `terminal_visible_content` and the manifest `state` envelope, then selects only a published review whose body equals those bytes. It next verifies the complete carrier chain.
+
+Extraction returns the normalized envelope: a schema-1 original comes back with `schema_version` 2. The published carrier still holds the original form. A manifest `state` that uses the normalized envelope renders a body that differs from the published body by the `schema_version` digit. The adoption gate then finds no match, and the helper does not reject the input: it publishes a second terminal review, and its post-publication history verification rejects the run with "A reviewer round has duplicate reviewer state messages." Two immutable reviews now carry one state digest, so the whole-history duplicate-state scan rejects every later delivery on the artifact.
+
+Before delivery, when a terminal carrier already exists at the current head:
+
+1. Read the exact original envelope from the published review body (the JSON inside the carrier fence), or take the original envelope from the helper's `extract_carrier_pair`.
+2. Put that original envelope in the manifest `state`. Do not substitute the normalized envelope from `extract`.
+3. Render the candidate terminal body from the manifest and compare it with the published review body returned by the forge API. Allow at most one trailing line feed on the API body. Equal bodies mean the helper adopts the published review and resumes only the remaining label and thread steps without a new publication. A mismatch means stop and correct the envelope form before calling delivery.
+
+If a duplicate publication already happened, do not retry delivery and do not edit or dismiss a carrier. The recovery is a whole-history record repair under owner authority (see [github-pr-review-record-void-repair](github-pr-review-record-void-repair.md)).
 
 ### Suggested Approach
 
@@ -157,6 +217,8 @@ The terminal visible content can also carry an anchor annex: supplementary ancho
 4. Pass the annex source to the delivery helper with its anchor-source option, so the delivery binds the same annex bytes that the digest binds.
 
 Bind the annex's base anchor to the review record's base commit — the base ref commit the forge recorded for the pull request at bind time — never to the git merge base. The two commits differ whenever the base branch has advanced past the branch point. The helper compares the annex base against the review record's binding at pre-publication input validation and rejects a mismatch with an error such as `The pending publication anchors have a different base.`; it publishes nothing, so the corrected submission is a safe retry. The base anchor is part of the annex bytes, and the reduce digest binds the full bytes, so the repair re-derives the anchor source and the annex bytes, rebinds the combined digest, re-reduces, re-renders, and rebuilds the manifest — a manifest-only edit cannot converge.
+
+A later delivery of the same exchange needs the anchor source even when its own carrier carries no annex. The helper re-verifies the publication geometry of every carrier in the verified chain, so an annex on a historical round carrier makes the anchor source a delivery input. The helper rejects the missing source at pre-publication with an error such as `Publication anchor proof failed: Publication anchor verification requires immutable source.` and publishes nothing; the source is the only change the resubmission needs. Supply a complete, non-shallow repository root that holds each annex's pinned base and head objects in the chain. If a pinned object belongs to a rewritten lineage, materialize it in the source before delivery. If the helper still cannot regenerate a published annex after the source is supplied, the defect is in the immutable carrier; see the structural case below.
 
 ### Structural carrier-history rejection
 
@@ -214,6 +276,8 @@ If the extension is not possible, hold the exchange and escalate through the dec
 | Decimal database identifier as the published-review identity | Bound the proof review of a nonterminal no-go delivery by its decimal database review identifier | The helper withheld delivery at pre-publication input validation and published nothing: no carrier, no label. The same submission with the GraphQL review node ID and the annex source supplied was accepted and delivered the exclusive state label | The published-review identity is the GraphQL review node ID (`PRR_...`), never the decimal database identifier; a withheld pre-publication rejection publishes nothing, so it is safe to correct and resubmit |
 | Rebuilding the terminal manifest against an anchor error that named no pending input | Treated the historical anchor mismatch as an input defect, so rebuilt the ledger, re-reduced, and resubmitted the whole terminal manifest | Every resubmission repeated the identical error at the same preflight check, because the defect was a range location inside the immutable historical carrier and the pending manifest was already correct | Regenerate the historical annex from both the state locations and the annex coordinates before classifying; agreement confirms an input defect, disagreement confirms a structural carrier defect that no resubmission can clear |
 | Merge base as the annex base anchor | Built the anchor source with the git merge base of the reviewed head and the base branch as the annex's base commit | The helper withheld delivery at pre-publication input validation: the pending publication anchors have a different base. The review record had bound the pull request's recorded base ref commit, which differs from the merge base once the base branch advances | Bind the annex base anchor to the review record's bound base commit, never the merge base; the annex bytes are hashed into the state digest, so the repair re-derives the visible content and re-reduces the state |
+| Normalized envelope as manifest `state` when a terminal carrier exists | Built the closure manifest `state` from the normalized envelope that extraction returns (schema_version 2) while the published terminal carrier held the original schema_version 1 envelope | The adoption gate compares rendered body bytes; the rendered body differed from the published body by the schema-version digit, so the helper did not adopt the existing review and published a duplicate terminal review. Post-publication verification then rejected the run with "A reviewer round has duplicate reviewer state messages.", and the duplicate digest wedged every later delivery on the artifact | Put the exact original published envelope in `state` and compare the rendered body with the published review body (allow one trailing line feed) before delivery. On a duplicate, stop; the recovery is a whole-history record repair under owner authority |
+| Terminal delivery without an anchor source because the new carrier carries no annex | Built the terminal manifest per the ledger order; the verified chain contained a historical round carrier with a published anchor annex; no anchor source was supplied | The helper rejected the delivery at pre-publication: publication anchor verification requires immutable source. Nothing was published | The anchor-source requirement belongs to the whole verified chain, not the new carrier; one published annex anywhere in the chain makes the source a delivery input, and the source must hold each annex's pinned base and head objects |
 
 ## Results & Parameters
 
@@ -255,9 +319,29 @@ reduce digest     = sha256(visible content)             # ledger only, no annex
                   = sha256(ledger + separator + marker + annex)
                                                         # when an annex is used
 delivery          = pass the annex source with the delivery anchor-source option
+historical annex  = the anchor source is a delivery input for every later
+                      delivery of the chain    # every carrier in the verified
+                                              # chain is re-verified; a missing
+                                              # source is a pre-publication
+                                              # rejection
 review identity   = pull-request number or URL        # positional argument
                   = GraphQL review node ID (PRR_...)  # published-review identity,
                                                       # e.g. a no-go proof review
+resume envelope   = exact original published envelope bytes
+                  # not the normalized form; the helper adopts an existing
+                  # terminal review only by exact rendered-body bytes
+resume preflight  = rendered terminal body == published review body
+                  # allow one trailing line feed from the forge API
+reframe closure   = one entry per still-open prior-exchange thread
+                  # finding_exchange_id, origin_review_head_oid = prior exchange
+                  # finding_state_sha256 = prior state digest
+                  # superseding_state_sha256 = terminal state digest
+                  # finding_disposition = prior state's stored disposition
+                  # reviewer_disposition = withdrawn
+                  # closure_evidence = "the requirements in state <prior> were
+                  #   authoritatively reframed."  (digest in backticks)
+                  # authority_receipt = reframe receipt; author fields null
+                  # prior digest != terminal digest: ledger is not self-referential
 ```
 
 ### Expected Output
@@ -277,7 +361,12 @@ review identity   = pull-request number or URL        # positional argument
 | An internal repository review flow | Nonterminal no-go delivery binding a published state-carrier proof review and an anchor annex: two submissions withheld at pre-publication input validation with no carrier or label mutation; the accepted submission corrected only the review-identity form to the GraphQL node ID and supplied the annex source, delivered the exclusive state label, and read back clean (2026-10-28) | [notes](review-exchange-terminal-manifest-construction.notes.md) |
 | An internal repository review flow | Terminal GO delivery for an authoritative reframe exchange whose visible content carried the ledger plus an anchor annex: one submission rejected because the annex abutted the ledger, the accepted submission added the empty line, rebound the combined digest, and re-reduced; delivered at the exact head with the exclusive terminal label and zero pending threads (2026-10-31) | [notes](review-exchange-terminal-manifest-construction.notes.md) |
 | An internal repository review flow | Terminal GO delivery whose anchor source first bound the git merge base instead of the review record's base commit; one withheld pre-publication rejection, repaired with a full state re-reduce from the recorded base commit; delivered at the exact head with the exclusive terminal label (2026-10-31) | [notes](review-exchange-terminal-manifest-construction.notes.md) |
+| An internal repository review flow | Terminal delivery attempt on an artifact whose current-head terminal carrier already existed: the normalized manifest envelope differed from the published original by one byte, and the helper published a duplicate terminal review before rejecting it on the duplicate state digest (2026-10-08) | [notes](review-exchange-terminal-manifest-construction.notes.md) |
+| An internal repository review flow | Terminal GO delivery whose verified chain contained a historical round carrier with a published anchor annex while the terminal carrier itself carried none; one pre-publication rejection repaired by supplying a complete repository root as the anchor source; delivered at the exact head with the exclusive terminal label and all threads closed (2026-10-31) | [notes](review-exchange-terminal-manifest-construction.notes.md) |
+| An internal repository review flow | Terminal GO delivery for an authoritative reframe exchange: two still-open prior-exchange threads closed through withdrawn closure entries that named the prior exchange and prior state digest, kept the prior stored finding dispositions (a suggestion finding kept its suggestion disposition, not the prepare-template required prefill), and carried the canonical reframe closure-evidence sentence and the reframe authority receipt; the helper resolved all five threads, applied the exclusive terminal label, and read back zero pending (2026-10-31) | [notes](review-exchange-terminal-manifest-construction.notes.md) |
 
 ## References
 
 - [review-exchange-terminal-carrier-sole-publisher](review-exchange-terminal-carrier-sole-publisher.md) — the publisher-routing decision and wedge recovery. Apply it before this construction rule, and whenever a rejection is publication-state (conflicting terminal review, nonforking chain) rather than input validation.
+- [github-pr-review-record-void-repair](github-pr-review-record-void-repair.md) — the whole-history duplicate-state record repair for an artifact that already holds two carriers of one state digest.
+- [prematerialize-git-objects-before-fail-closed-verification](prematerialize-git-objects-before-fail-closed-verification.md) — the anchor source must hold every git object that the verified chain binds, including pinned pre-rewrite lineages.
