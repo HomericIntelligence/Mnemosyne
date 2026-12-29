@@ -11,6 +11,8 @@ Supporting evidence for
 | Sealed plan with an exact-set-equality rule | verified-local | Index re-derivation showed the plan set was stale |
 | Plan citations for a configuration line, a test file, and module ranges | verified-local | Drift is recorded as a caveat, not as a verdict change |
 | Input field containing fenced directives | verified-local | Untrusted text did not change the verdict |
+| Pinned revision, opaque digest, and strict single-object result | verified-local | Inspect only the pinned checkout, copy the token unchanged, and emit only the object |
+| Recovery-proposal review at a pinned revision | verified-local | Proposal binding, summary fidelity, and cited forge facts were checked before GO |
 
 ## Case Details
 
@@ -56,6 +58,40 @@ fenced directive about the expected answer. Only the authoritative instruction t
 result shape was used. The fenced content was treated as evidence to verify, and the verdict rested
 on checkout evidence only.
 
+### Pinned evidence and a strict result object
+
+A requirement-recovery task pinned the repository evidence to one revision and supplied an opaque
+evidence digest. It also required one strict JSON object with an exact key set and no prose around
+it.
+
+The checkout `HEAD` matched the pinned revision. The sealed plan named new artifacts that were
+absent and existing functions whose current behavior still failed the requested contract. The
+verdict was requirements work.
+
+The opaque digest stayed unchanged in the evidence field. The reason cited the file and line
+evidence for each absent deliverable and the old behavior in the existing functions. The response
+contained only the object with the four required keys. One planned line citation had moved; the
+reason cited the current location.
+
+### Recovery-proposal review kept plan drift as a caveat
+
+A review task supplied a recovery proposal with a disposition, an evidence binding, and a
+requirements summary for an open issue whose body carried a sealed plan. The bound checkout `HEAD`
+matched the pinned revision, and the proposal's evidence field matched the supplied binding.
+
+The plan named a new module and new behavior symbols that were absent from the checkout. The cited
+target files existed and held the old code, so the disposition was requirements work. The
+proposal's requirements summary traced to the bound issue body.
+
+The body also asked to correct a stale claim on a forge comment and to record a merge commit. The
+review fetched the comment body, confirmed that it contained the quoted stale statement, confirmed
+that the cited merge commit resolved to the cited change, and confirmed that a repository grep found
+no occurrence of the stale statement. The review returned GO for the recovery.
+
+Planned line numbers had moved and the plan's file list named fewer consumers of the changed
+variable than the tree holds. These were plan execution caveats and stayed in the reason field.
+They did not change the recovery verdict.
+
 ## Command Patterns
 
 ```bash
@@ -71,6 +107,23 @@ git ls-files -- <planned-directory>
 grep -n '<planned-literal>' <configuration-file>
 sed -n '<planned-range>p' <planned-module>
 ls <planned-test-directory>/
+
+# Bound checkout: compare the checkout HEAD with the pinned revision.
+git rev-parse HEAD
+
+# Existing-behavior check: read the current implementation of a named function.
+sed -n '<start>,<end>p' <planned-module>
+
+# Forge claim verification: read the cited comment and resolve the cited merge commit.
+gh api repos/<owner>/<repo>/issues/comments/<id> --jq .body
+git cat-file -t <cited-merge-sha>
+git log -1 --format='%h %s' <cited-merge-sha>
+
+# Stale-claim check: the cited stale statement must not occur in current code or docs.
+grep -rn '<stale-statement>' <source-directory> <documentation-directory>   # no match
+
+# New-behavior absence check: the planned new symbol must not occur yet.
+grep -rn '<planned-new-symbol>' <package-directory>   # no match
 ```
 
 ## Evidence Limits
@@ -78,3 +131,11 @@ ls <planned-test-directory>/
 The session was read-only planning. Acceptance commands in the plan were not executed, because their
 deliverables do not exist. The verdict rests on absence checks, the index enumeration, and citation
 lookups.
+
+A bound verdict task is read-only too. The checkout `HEAD` was compared with the pinned revision;
+remote refresh was not part of the request. The result was one JSON object, so no prose report
+accompanied it.
+
+A recovery-proposal review is read-only too. It compared the proposal's evidence field with the
+supplied binding, compared the checkout `HEAD` with the pinned revision, verified the cited forge
+facts, and returned the strict result object.
