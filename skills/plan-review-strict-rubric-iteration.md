@@ -1,13 +1,13 @@
 ---
 name: plan-review-strict-rubric-iteration
 license: BSD-3-Clause
-description: "Improve implementation plans with relevant engineering principles and actionable review findings. Use for design tradeoffs, incomplete handoffs, revisions that need another review, plan revisions whose amendment block or binding block carries a stale or superseded requirements identity, plan revisions after an owner directive changes an acceptance criterion mechanism or claims a carve-out from another plan, and plans whose file, symbol, or line locators must be proved against the tree before a verdict."
+description: "Improve implementation plans with relevant engineering principles and actionable review findings. Use for design tradeoffs, incomplete handoffs, revisions that need another review, plan revisions whose amendment block or binding block carries a stale or superseded requirements identity, plan revisions after an owner directive changes an acceptance criterion mechanism or claims a carve-out from another plan, plans whose file, symbol, or line locators must be proved against the tree before a verdict, and plans whose hosted-run failure claims or file exclusions must be proved from the run's per-node job log."
 category: architecture
 date: 2026-06-11
-version: "1.5.0"
+version: "1.6.0"
 user-invocable: false
 verification: verified-local
-tags: [plan-review, architecture, github-issues, design-docs, rubric, requirements-identity, amendment-rebinding, stale-binding, dependency-set-drift, issue-deduplication, locator-verification, citation-verification, claim-verification, false-completion, owner-directive, mechanism-rebind, cross-plan-carveout, capability-gate, fail-closed]
+tags: [plan-review, architecture, github-issues, design-docs, rubric, requirements-identity, amendment-rebinding, stale-binding, dependency-set-drift, issue-deduplication, locator-verification, citation-verification, claim-verification, false-completion, owner-directive, mechanism-rebind, cross-plan-carveout, capability-gate, fail-closed, hosted-evidence, run-log-verification, failure-attribution]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/plan-review-strict-rubric-iteration.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -34,6 +34,10 @@ history-cleanup-date: "2026-09-20"
 | **Objective** | Add the directive-mechanism check: verify the requirement map against the current acceptance criterion after an owner directive changes its mechanism, restore scope the earlier mechanism made obsolete, and prove a claimed carve-out against the owning plan. |
 | **Version** | 1.5.0, minor bump: a directive-changed criterion can leave superseded mechanism rows and a dead scope half in the map, and a carve-out claim can disagree with the owning plan (carries the 1.4.0 locator check). |
 | **Verification** | verified-local: one independent plan-review round on a revision after an owner directive changed one criterion from an operator opt-in to automatic capability detection. |
+| **Date** | 2026-12-29 |
+| **Objective** | Add the hosted-run evidence check: prove each claimed failure set and file exclusion from the cited run's per-node job log. |
+| **Version** | 1.6.0, minor bump: an honestly recorded red run can carry a false failure-area claim, so phase 2 proves hosted failure claims from the job log (carries the 1.5.0 directive-mechanism check). |
+| **Verification** | verified-local: one round-1 plan review found a false "no failure is in <file>" claim in the plan's hosted-evidence section; the job log showed four failed nodes in that file, including the plan's own RED node. |
 
 ## When to Use
 
@@ -47,6 +51,7 @@ history-cleanup-date: "2026-09-20"
 - An owner directive changes the mechanism of an acceptance criterion, for example from an operator opt-in or a check removal to automatic capability detection
 - A plan states a sequencing contract that carves work out of another plan, and names the symbols, call sites, or test sites that stay, flip, or are removed
 - The plan cites files, symbols, or line ranges, or it claims that the current code already satisfies a requirement
+- The plan records a hosted CI or nightly run as red and states which areas, files, or nodes failed, or that no failure is in a cited file
 
 ## Verified Workflow
 
@@ -68,6 +73,10 @@ gh issue comment {issue_number} --repo {owner}/{repo} --body-file /tmp/plan{issu
 rg -n '<cited symbol or text>' <cited path>
 sed -n '<start>,<end>p' <cited path>
 ls <cited path with a glob for uncertain names>
+
+# Prove a cited hosted-run failure claim from per-node FAILED lines
+gh run view <run-id> --repo {owner}/{repo} --json conclusion,headSha,jobs
+gh run view --job <job-id> --repo {owner}/{repo} --log | grep -E 'FAILED tests/'
 ```
 
 ### Detailed Steps
@@ -137,6 +146,16 @@ only after you prove each locator.
    regardless of its other grades.
 7. **Keep the review bounded.** Read the cited ranges, a small glob or search result, and
    the consumer when the claim needs it. Do not audit the repository.
+8. **Prove hosted-run failure claims.** When the plan cites a failed hosted run and states
+   the failed areas, the failed files, or an exclusion such as "no failure is in <file>",
+   read the failing job log and extract the per-node `FAILED` lines. Do not use the run
+   conclusion or the plan's area summary as proof: the plan can record the run as red
+   correctly and still state a false file attribution. A false exclusion that omits
+   failures in the reviewed file, including the plan's own RED node, is an
+   unsupported-claim finding that requires a restatement of the evidence section. Do not
+   waive it because the plan marks the run as out of scope. Confirm that the cited head is
+   the intended revision and an ancestor of the review base; an accurate per-node log can
+   also add hosted proof for the plan's root cause.
 
 #### Phase 2a: First Review Round
 
@@ -159,7 +178,7 @@ only after you prove each locator.
    - Update the canonical plan when publication is authorized
 2. Re-review ONLY the revised plans (not the GO plans)
 3. Re-review when revisions or unresolved material findings justify it. Continue authorized implementation once its decisions are sufficiently clear; avoid rounds that add no useful evidence.
-4. Run the Phase 2 locator check again on a revised plan. A revision can add new locators or move existing ones.
+4. Run the Phase 2 locator and hosted-run checks again on a revised plan. A revision can add new locators, move existing ones, or change a failure claim.
 
 #### Phase 4: Final Compilation
 
@@ -214,6 +233,7 @@ Round 4: Fix minor findings → post final task descriptions
 | Amendment that changes validation policy only | A revised plan added a policy amendment, a new requirements identity, and an inside-out design for a different subject | The revision did not reach the previous scope findings, kept a stale binding beside the new identity, and dropped most of the issue dependency set | Run the rebinding check in Phase 1a on each amendment: the policy change is not the scope fix, and the issue body stays the requirement authority |
 | Grading specificity by the number of citations | A plan cited many files, symbols, and line ranges, so the reviewer gave a high completeness and handoff grade and started the proof step for some citations only | Specific text reads as verified evidence, but a citation can be absent, moved, or say the opposite | Run the Phase 2 locator check on every cited range before any grade, and bind each result to the revision that you read |
 | Capability-gate rewrite that drops a caught exception type | A plan replaced a fail-closed check with a contract that named the new tolerated error and "any other OSError" but omitted the AttributeError that the replaced clause caught | The new error taxonomy looked complete, but a platform without the call would raise an uncaught AttributeError instead of failing closed | When a plan replaces a catch clause, compare the new contract with the replaced clause and check that every previously caught exception type stays fail-closed or has a named disposition |
+| Trusting a plan's failure-area summary because the run was recorded as red | Accepted the plan's hosted-evidence sentence that no failure was in the reviewed test file, because the run conclusion matched the honest-red record | The conclusion was correct but the file attribution was false: the job log had four failed nodes in the reviewed file, including the plan's own RED node | Extract the per-node FAILED lines from the failing job log and compare them with each failure-set and exclusion claim |
 
 ## Results & Parameters
 
@@ -229,6 +249,9 @@ Round 4: Fix minor findings → post final task descriptions
 
 ### Locator Check
 <cited path, symbol, or line range: present, moved, absent, or contradicted — bound to the read revision>
+
+### Hosted-Run Check
+<cited run conclusion, head, per-node failed set, and exclusion claims: confirmed, contradicted, or unverified — bound to the job log>
 
 ### Grade: A|B|C|D|F
 <critical/major/minor finding counts>
@@ -268,3 +291,4 @@ Verdict: NOGO — Plan needs changes before implementation (explain what in the 
 | isolated automation planning run | Oversized canonical plans and repeated review artifacts were compacted to one body-level plan before a clean NOGO re-review | Verified operational cleanup and plan-state reset |
 | private repository, snapshot-restore investigation | Round 0 of 3 on a plan that cited about thirty paths and ranges across scripts, a build tool, a cluster profile, and a cookbook | About ten batched reads proved every cited path, symbol, and line range before the grade. The reviewer first wrote an unproven count of verified citations and corrected it to a factual list. Result: GO with zero critical and zero major findings, and three minor findings. |
 | isolated planning review | Independent round-2 review of a plan revision after an owner directive changed one acceptance criterion from an operator opt-in to automatic capability detection | Proved every cited path and line range against the tree; checked the requirement map against the current criteria, the cross-plan carve-out against the owning plan, the capability-gate semantics, and the four planned tests. Result: pass with no blocking finding and three non-blocking advisories. |
+| private repository, issue-plan review round | Round-1 review of a verification-and-closeout plan with one partial-RED criterion | The plan recorded the latest nightly as red but stated that no failure was in the reviewed test file. The job log showed four failed nodes there, including the plan's own RED node. Result: NO-GO with one required minor unsupported-claim finding; the corrected attribution also corroborated the plan's root cause. |
