@@ -54,6 +54,27 @@ An inline comment body, or an issue-plan visible content body, is valid only whe
 call succeeds on the complete body. A carrier extraction that succeeds proves the
 carrier and the visible content, not the separate comment bodies.
 
+Run the same call on the visible `content` string of a `prepare-plan` or `prepare-review`
+request before you submit the request:
+
+```bash
+python3 - <<'PY'
+import json, sys
+sys.path.insert(0, "<review-exchange-skill>/scripts")
+import review_exchange
+
+request = json.load(open("<prepare-request>.json"))
+try:
+    review_exchange.top_level_markdown_lines(request["content"], require_closed=True)
+    print("OK  visible content")
+except review_exchange.ProtocolError as error:
+    print("FAIL visible content ->", error)
+PY
+```
+
+The issue-exchange prepare commands validate this field through the carrier renderer
+before they return an operation.
+
 ### Suggested Approach
 
 1. **Identify the parsers.** A review carrier, its visible content, each inline
@@ -82,13 +103,16 @@ carrier and the visible content, not the separate comment bodies.
    the visible content, and the state envelope unchanged. A body fix must not force a
    new reduce pass or a new visible-content digest. This rule applies when a carrier
    or a prepared operation exists. For draft visible content that a prepare step
-   rejected, no carrier or digest binds the content yet: replace the placeholder in
-   the content itself and run the prepare step again.
+   rejected, no carrier or digest binds the content yet: change only the placeholder
+   in the `content` argument and run the prepare step again. The prepare command exits
+   1 and returns no operation, so the snapshot and the precondition do not change
+   between the rejected attempt and the repaired one.
 7. **Re-parse after the edit.** Confirm every body passes before the next publication
    or preparation attempt.
 8. **Classify the rejection correctly.** A pre-publication or pre-preparation input
-   rejection is safe: fix the input and resubmit. Confirm the forge shows no partial
-   mutation. Do not treat it as a carrier-history structural rejection.
+   rejection is safe: fix the input and resubmit. The issue-exchange prepare command
+   exits 1 with the diagnostic and returns no operation. Confirm the forge shows no
+   partial mutation. Do not treat it as a carrier-history structural rejection.
 9. **When the helper is unavailable,** still apply the invariant: no carrier-bound
    Markdown body may contain a bare angle-bracket placeholder or an unclosed code
    fence. Wrap placeholders in code spans. State the check as a manual review step.

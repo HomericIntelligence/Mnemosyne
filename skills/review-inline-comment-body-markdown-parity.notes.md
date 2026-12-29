@@ -125,3 +125,35 @@ Apply the "keep the visible content unchanged" rule only after a carrier or a
 prepared operation exists. Before that point, editing the draft visible content is the
 repair, and the resulting visible-content digest reflects the intended pre-publication
 edit.
+
+## Issue-plan review visible content (third source)
+
+### Source context
+
+A review of an issue plan prepared the review visible content with the issue-exchange
+`prepare-review` command. The content quoted a branch-name pattern with a bare
+angle-bracket placeholder in one bullet. Placeholders elsewhere in the plan prose used
+inline code spans and passed.
+
+### Observed failure
+
+`prepare-review` exited 1 before it returned an operation with:
+
+```text
+The Markdown body contains an open HTML block.
+```
+
+No carrier was rendered and no forge write occurred.
+
+### Repair
+
+Wrapped the placeholder in inline code spans and repeated the prepare against the same
+snapshot. The snapshot, the requirements digest, and the precondition were unchanged.
+The command returned a ready operation. The review body then published and verified
+with no identity drift.
+
+### Pre-check
+
+Call `top_level_markdown_lines(request["content"], require_closed=True)` on the prepare
+request JSON before you submit it. The same check covers the plan visible content in
+`prepare-plan` and the review visible content in `prepare-review`.
