@@ -1,13 +1,13 @@
 ---
 name: testing-verification-gate-zero-test-false-pass
 license: BSD-3-Clause
-description: "Prevent zero-test verification from becoming a false pass. Use when: (1) a wrapper invokes pytest and interprets subprocess return codes, especially code 5, (2) a gate uses name-filtered selection such as `pytest -k`, `ctest -R`, or `go test -run`, (3) CI-log parsing can produce no runnable targets, (4) a test source may be orphaned from its build target, (5) push or merge safety depends on the test gate, or (6) an approved plan or task contract names a verification command that selects zero tests and the guarded invariant still needs disclosed evidence. Also use when a passing CI job with many tests is cited for a change that its selection may not include."
+description: "Prevent zero-test verification from becoming a false pass. Use when: (1) a wrapper invokes pytest and interprets subprocess return codes, especially code 5, (2) a gate uses name-filtered selection such as `pytest -k`, `ctest -R`, or `go test -run`, (3) CI-log parsing can produce no runnable targets, (4) a test source may be orphaned from its build target, (5) push or merge safety depends on the test gate, or (6) an approved plan or task contract names a verification command that selects zero tests and the guarded invariant still needs disclosed evidence. Also use when a passing CI job or check is cited as evidence that specific tests or parameterized variants ran, and its selection, route condition, or job log may not include them."
 category: testing
 date: 2026-12-29
-version: "1.4.0"
+version: "1.5.0"
 user-invocable: false
 verification: unverified
-tags: [testing, pytest, ctest, cmake, gtest, verification-gate, false-pass, exit-code-5, no-tests-collected, subprocess, fail-closed, pre-push, signal, timeout, test-count, collect-only, show-only, orphaned-test, planning, plan-review, zero-selection-triage, substitution-disclosure]
+tags: [testing, pytest, ctest, cmake, gtest, verification-gate, false-pass, exit-code-5, no-tests-collected, subprocess, fail-closed, pre-push, signal, timeout, test-count, collect-only, show-only, orphaned-test, planning, plan-review, zero-selection-triage, substitution-disclosure, route-conditioned-workflow, marker-gate, reusable-workflow, parametrized-variants, check-run-events, job-log, evidence-claim-review]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/testing-verification-gate-zero-test-false-pass.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -20,7 +20,7 @@ history-cleanup-date: "2026-09-20"
 |-------|-------|
 | Date | 2026-12-29 |
 | Objective | Ensure a verification wrapper cannot treat an invoked test process that ran no tests as evidence that a change is safe |
-| Outcome | Proposed fail-closed boundary: decide any intentionally inapplicable gate before invocation; after pytest starts, only return code 0 succeeds. Code 5 means no tests were collected and must block the guarded push or merge. Name-filtered and orphaned-target gates still need an explicit non-empty-selection proof when their runner can otherwise report success. In agent-executed plan verification, a zero-selection command gets neither silent acceptance nor silent blocking: classify the cause, then produce disclosed bounded evidence for the named invariant. |
+| Outcome | Proposed fail-closed boundary: decide any intentionally inapplicable gate before invocation; after pytest starts, only return code 0 succeeds. Code 5 means no tests were collected and must block the guarded push or merge. Name-filtered and orphaned-target gates still need an explicit non-empty-selection proof when their runner can otherwise report success. In agent-executed plan verification, a zero-selection command gets neither silent acceptance nor silent blocking: classify the cause, then produce disclosed bounded evidence for the named invariant. A cited passing check is evidence for specific tests only after its run event and job log show the covering test nodes and named variants. |
 | Verification | unverified — the Hephaestus fix and regression matrix were planned but not implemented or run; the unsafe pre-fix code-5 acceptance and pytest 9.1.1 code-5 behavior were reproduced locally |
 | History | [changelog](https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/testing-verification-gate-zero-test-false-pass.history) |
 
@@ -35,7 +35,9 @@ history-cleanup-date: "2026-09-20"
 - You need regression coverage proving the outer guarded action is never called when verification is empty, interrupted, timed out, or otherwise unsuccessful.
 - An approved plan or task contract names a verification command that selects zero tests, and the delivery still needs evidence for the invariant that command guarded.
 - You must choose between a fixed selector, a bounded substitution, and a disclosed evidence gap.
-- You are about to cite a passing CI job as evidence for a change, and that job selects a marker or path subset.
+- You are about to cite a passing CI job or check as evidence for a change, and that job selects a marker or path subset.
+- A cited check passes, but its log is only an echo, or the job that runs the tests is a route-conditioned reusable workflow job that was skipped.
+- A plan, review, or acceptance criterion claims that both a current and an upgrade variant of a parameterized fixture ran, and you must confirm the variant node IDs in the execution output.
 
 ## Verified Workflow
 
@@ -117,14 +119,20 @@ This branch applies when a person or an agent executes an approved plan command 
 3. **Verify the invariant with the smallest bounded alternative.** A diff-shape inspection can prove a no-line-moved claim. A directly named existing test can prove a behavior claim. Do not widen the search into new unapproved checks.
 4. **Disclose the substitution.** In the delivery record, write the original command, its exit 5 result, the token search result, the alternative evidence, and its limits. A substitution is evidence about the invariant; it is not a test pass. Leave the missing check as a recorded gap.
 
-### Passing Job That Did Not Run the Covering Test
+### Passing Job or Check That Did Not Run the Covering Tests
 
-A job can pass hundreds of tests and run none that cover the change. A zero-test check does not catch this, because the count is not zero. This branch was observed directly; it does not depend on the proposed wrapper fix above.
+A job can pass hundreds of tests and run none that cover the change. A zero-test check does not catch this, because the count is not zero. A check can also pass with no tests at all when its real job was skipped. Both shapes were observed directly; neither depends on the proposed wrapper fix above.
 
-1. Name the test files that cover the changed code.
-2. Read the job log and find those files. A passed total alone is not evidence.
-3. If they are absent, run them yourself, or state in the delivery record that they did not run.
-4. If the job is used as a merge condition, check which subset it selects before you wait for it.
+1. **Name the covering tests and variants.** List the test files that cover the changed code. For a parameterized fixture, list the node ID of each variant that the claim names, such as a current-schema case and an upgrade case.
+2. **Bind each cited check to one run and event.** One commit SHA can carry same-named check runs from different runs and events, such as a push, a pull request, or a workflow dispatch. Resolve the check name to its check run, workflow run, and event before you read a log.
+3. **Find the covering tests in the job log.** A passed total alone is not evidence. The log must show the covering module, and for a variant claim it must show each named variant node ID. A dispatch keyword that selected other modules is not evidence.
+4. **Reject two common green non-executions.**
+   - A marker or fan-in job whose log is only an echo or message has no test steps. Its real job was skipped by a route condition, such as a reusable integration workflow that runs only on a push to the main branch or on a promotion route. Report "not run", and name the `if:` condition and its file.
+   - A tier-selected job whose module inventory covers only some test directories passes a large count while a separate suite directory runs only through another workflow. Read the inventory and the job log, not the check name.
+5. **Demand evidence from a route that executes the tests.** When the cited route cannot run them, do not accept a conditional fallback. Require a run from the route that selects them, such as a focused dispatch of the integration workflow bound to the corrected source, or a passing run on the route that runs the suite. For a review of a plan or acceptance criterion, report the claim as unsupported until that evidence exists. When the tests did not run, also name them as a gap in the delivery record.
+6. **Check the subset before you wait.** If the job is used as a merge condition, check which subset it selects before you wait for it.
+
+A required aggregate or fan-in gate that is green because a satisfiable label or path condition was absent belongs to [required-aggregate-gate-green-because-upstream-skipped](required-aggregate-gate-green-because-upstream-skipped.md). Do not edit the workflow gate to make the result real.
 
 ## Failed Attempts
 
@@ -140,6 +148,7 @@ A job can pass hundreds of tests and run none that cover the change. A zero-test
 | 8 | Treated a plan command's exit 5 as satisfied because the same area had other tests | A suite-wide search for both selector tokens returned no test; the check existed only as a name in the plan | Zero collection has two different causes; classify by token search before any recovery |
 | 9 | Replaced a zero-selection check with manual inspection but did not record the substitution | Review could not tell whether the invariant had evidence at all | Write the original command, exit 5, and the substitute evidence into the delivery record |
 | 10 | Waited for a passing integration job as database-test evidence for a change | The job passed 308 tests from a quick subset and did not run the file that covers the changed module | Find the covering test file in the job log before you cite the job |
+| 11 | Cited two passing pull request gates as proof that both variants of a parameterized fixture ran | One gate was a marker job that echoed a message after its route-conditioned integration job was skipped; the other ran a root-only test tier that excludes the suite directory. Neither log showed a covering node | Bind each cited check to its run and event, then find the covering node IDs in the job log before you cite the check |
 
 ## Results & Parameters
 
@@ -153,6 +162,9 @@ A job can pass hundreds of tests and run none that cover the change. A zero-test
 - **Ownership rule:** define the success predicate and patch subprocess execution in the module that owns the call; compatibility facades must not duplicate the policy.
 - **Zero-selection triage:** search the full suite for the selector tokens to distinguish a wrong selector from a nonexistent check before choosing recovery.
 - **Bounded substitution:** verify the named invariant with the smallest alternative evidence, and disclose the original command, exit 5, the token search, and the substitute evidence in the delivery record.
+- **Cited check evidence:** resolve name to run event and job log; the log must show the covering module and each named variant node ID.
+- **Green non-execution:** an echo-only marker log after a route-skipped real job, or a large passed count from a tier that excludes the suite directory.
+- **Replacement route:** a focused dispatch at the corrected source with a selector you verify, or a passing run on the route that executes the suite.
 - **Local observations:** pytest 9.1.1 selected 0 of 31 tests for a nonmatching `-k` expression and returned 5; the pre-fix Hephaestus unit test confirmed its wrapper accepted simulated code 5.
 - **Overall status:** unverified — implementation and CI validation pending.
 
@@ -163,3 +175,4 @@ A job can pass hundreds of tests and run none that cover the change. A zero-test
 | ProjectAgamemnon | Issues #143 and #279 planning | Established the broader zero-test and orphaned-target verification risks; no end-to-end execution |
 | ProjectHephaestus | CI-fix pre-push gate planning, 2026-08-06 | Static source inspection plus local reproduction of the unsafe pre-fix code-5 acceptance and pytest 9.1.1 zero-selection result; proposed fix not implemented |
 | ProjectHephaestus | Automation-lane plan verification, 2026-10-25 | An approved plan's `-k` selector matched zero of about 15,000 tests (exit 5); a suite-wide token search found no such tests; the guarded no-line-moved invariant was verified by single-hunk diff inspection and disclosed in the delivery record |
+| a public repository with tiered unit tests and a route-gated integration workflow | Plan review of cited check evidence, 2026-12-29 | Read-only audit of check runs, job logs, and workflow conditions; the cited checks did not execute the covering tests |
