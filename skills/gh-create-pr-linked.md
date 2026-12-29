@@ -1,10 +1,10 @@
 ---
 name: gh-create-pr-linked
 license: BSD-3-Clause
-description: "Create a GitHub pull request and link an existing tracking issue when appropriate. Use when partial delivery of the issue is accepted with explicit operator authorization — add a Closure disposition section to the body and hold it separate from the keyword you write."
+description: "Create a GitHub pull request and link an existing tracking issue when appropriate. Use when partial delivery is accepted with explicit operator authorization, or when a source-only review must decide whether a closing keyword is supported."
 category: ci-cd
 date: 2026-12-04
-version: "1.4.0"
+version: "1.5.0"
 user-invocable: false
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/gh-create-pr-linked.history"
 history-cleanup-date: "2026-09-20"
@@ -19,6 +19,7 @@ Create a pull request with automatic issue linking.
 - After completing implementation work
 - Ready to submit changes for review
 - Need to link PR to GitHub issue
+- Reviewing whether a source-only change supports a closing keyword when issue acceptance criteria or live issue state are unavailable
 
 ### Quick Reference
 
@@ -87,6 +88,14 @@ Choose the keyword from what the change proves, not from habit.
 
 Failure mode: a diagnostics-only PR that said `Closes` was flagged as a major finding, because
 the issue would close with the cause unknown.
+
+### Source-only closure-link review
+
+A source diff can show that the changed artifact matches a requested scope. It does not prove
+that every issue acceptance criterion is complete. Before accepting a closing-link candidate,
+map the source change to all issue criteria and to any other contributing lane or external
+condition. If the review cannot read the issue or an owner-supplied scope map, report closure-link
+eligibility as unverified. Do not add `Closes` or close the issue from file equality alone.
 
 ## Closure disposition (operator decision)
 
@@ -165,6 +174,7 @@ Examples:
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
 | --------- | ---------------- | --------------- | ---------------- |
 | Direct approach worked when the repo had no body gate | PR merged with `Closes` for a partially-delivered issue without an explicit authorization note | The issue tracker closed with undelivered acceptance items and no record of who accepted partial delivery | Treat the keyword as a claim the merge enforces only when the operator's disposition is recorded in the body |
+| Accepted a closing link from an exact-head source diff | The diff matched the requested file scope, but the review did not read issue acceptance criteria or an owner scope map | Source scope alone did not prove that the whole issue was complete | Report closure-link eligibility as unverified until the criteria and remaining conditions are mapped |
 | Ran `gh pr create` in a linked worktree without `--head` | Pushed the branch, then ran `gh pr create --title --body` from the worktree | It exited with `you must first push the current branch` although the push had succeeded; the retry with `--head <branch>` opened the PR | Add `--head <branch>` whenever the checkout is a linked worktree |
 
 ## Results & Parameters
@@ -172,5 +182,7 @@ Examples:
 | Parameter | Value |
 | ----------- | ------- |
 | Closing keyword | `Closes #N` in the body |
+| Source-only review with mapped criteria | Closing-link candidate is acceptable only when the source map covers every criterion and remaining condition |
+| Source-only review without criteria or scope map | Closure-link eligibility is unverified; do not add `Closes` or close the issue manually |
 | Worktree-safe create | `gh pr create --head <branch> --base main --title ... --body ...` |
 | Link check | `gh issue view <N> --json state` after merge |
