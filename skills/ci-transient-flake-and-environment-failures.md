@@ -1,10 +1,10 @@
 ---
 name: ci-transient-flake-and-environment-failures
 license: BSD-3-Clause
-description: "Use when: (1) a CI job fails non-deterministically and re-running resolves it, (2) a provider-side 5xx makes a supported rerun unavailable, (3) CI passes locally but fails in GitHub Actions, (4) a CI health check wrongly requires developer-local resources, (5) dependency installation hangs before tests start, or a stuck run ignores a normal cancel, (6) a test that asserts rendered CLI help flips between green and red on the same commit because it inherits the terminal width, or (7) a test fixture reads a real host path or host record as input, so the result changes between hosts, between runs, or when unrelated work changes that path."
+description: "Use when: (1) a CI job fails non-deterministically and re-running resolves it, (2) a provider-side 5xx makes a supported rerun unavailable, (3) CI passes locally but fails in GitHub Actions, (4) a CI health check wrongly requires developer-local resources, (5) dependency installation hangs before tests start, or a stuck run ignores a normal cancel, (6) a test that asserts rendered CLI help flips between green and red on the same commit because it inherits the terminal width, (7) a test fixture reads a real host path or host record as input, so the result changes between hosts, between runs, or when unrelated work changes that path, or (8) a test node in a single-process tier job is guarded only by a cooperative async timeout such as asyncio.wait_for, so a blocking hang can hold the job until the platform default timeout and a job-level timeout cannot be sized from run history."
 category: ci-cd
 date: 2026-06-17
-version: "1.6.0"
+version: "1.7.0"
 user-invocable: false
 verification: verified-ci
 tags:
@@ -29,6 +29,9 @@ tags:
   - pip-install
   - dependency-install
   - runner-hang
+  - pytest-timeout
+  - process-deadline
+  - hang-bound
   - gh-run-rerun
   - terminal-width
   - columns
@@ -69,6 +72,9 @@ history-cleanup-date: "2026-09-20"
   fails again with the same message. A test fixture likely reads a path or a record
   that only that host has, so the input is host state instead of test state. Use
   **C3** below.
+- A test node in a single-process tier job is guarded only by an in-test cooperative
+  timeout such as `asyncio.wait_for`, and a blocking hang can hold the job until the
+  platform default timeout. Use **F** below.
 
 ## Verified Workflow
 
@@ -375,12 +381,52 @@ fix it. This is a wrong input, not a flake.
    - Give each test job a `timeout-minutes` of about two to three times the
      longest real run, taken from the run history. Do not guess. If a job has no
      full run in the history, leave it and record the gap.
+   - If a degraded failure run makes the two-to-three-times ceiling exceed the
+     platform default, the job bound cannot isolate the hang. Bound the hung node
+     in-process instead (**F**).
    - Keep the tests that guard the workflow structural: assert that the timeout
      key and the retry loop exist, not their numbers.
 
 7. **Only edit code/tests after reproduction.** If the rerun reaches the test step
    and fails deterministically with logs, treat that as a real code/test failure.
    Until then, classify the problem as pre-test infrastructure.
+
+#### F. Blocking hang in a tier test node
+
+A cooperative timeout such as `asyncio.wait_for` interrupts awaited suspensions
+only. A blocking (non-yielding) call, a synchronous `finally` block, or a rewritten
+request path ignores it and holds the job until the platform default timeout. When
+run history cannot size a job-level bound, bound the node in-process.
+
+1. **Apply the job timeout rule, then check the spread of the run history.** If the
+   longest real run is a degraded failure run of about four times the typical
+   duration, the two-to-three-times ceiling exceeds the platform default. A smaller
+   job `timeout-minutes` then truncates legitimate slow runs while the default still
+   sets the real ceiling on hangs. Isolate the hang source instead.
+2. **Add a hard per-test deadline with `pytest-timeout` and a module-level mark:**
+   `pytestmark = pytest.mark.timeout(<seconds>)`. The default signal method raises
+   in the main thread and stops non-yielding calls. A mark-only configuration adds
+   no default timeout to other modules, and the mark runs in every profile that
+   executes the module (nightly, promotion, local) with no workflow change.
+3. **Layer nested deadlines so structured evidence survives.** If the node also
+   runs under an outer `timeout --kill-after=<grace> <envelope>` command, set the
+   per-test timeout below the outer envelope and above any faulthandler dump
+   threshold: for example dump at 60 s, per-test timeout at 120 s, outer envelope
+   at 180 s with a 5 s kill grace. The inner deadline writes a clean pytest failure
+   and JUnit result before the outer hard kill.
+4. **Check strict-marker and lock integration.** With `--strict-markers`, the
+   `timeout` mark is a collection error until the plugin is installed. Add
+   `pytest-timeout` to the dev dependency set with a floor near the tested version,
+   refresh the lock, verify the locked run, and run `pytest --collect-only` on the
+   module. Size the value well above the slowest legitimate test and far below the
+   job ceiling.
+5. **Keep the outer command contract exact.** With no workflow change, a structural
+   assertion on the diagnostic command tuple stays true; do not rewrite the tuple
+   per host or profile.
+
+Evidence boundary: this branch comes from a base-commit inspection and run-history
+measurement in a planning session; the plan was published, but the change was not
+merged or CI-verified at capture time.
 
 ## Failed Attempts
 
@@ -403,6 +449,8 @@ fix it. This is a wrong input, not a flake.
 | Rely on the default job timeout for an install step | Left the step and the job without a timeout | A stuck package install held the job for hours and blocked required checks | Add a step timeout, a bounded retry loop, and a job timeout from the run history |
 | Create an empty commit when a provider-managed job cannot rerun | Tried to force a new analysis without a source change | It changes implementation-branch history without fixing the provider outage, and some provider-managed scans reject reruns entirely | Preserve the SHA; use only supported reruns, then wait for recovery or a legitimate update |
 | Filter an unexpected event in the assertion when a fixture reads host state | Kept the host path and ignored the event kind it produced | The next release run failed the same node, because the host record changed again | Fix the input, not the assertion: stage the record under the test root (C3) |
+| Treat an in-test cooperative `asyncio.wait_for` as a process deadline | Relied on a 5 s `wait_for` for the node | `wait_for` interrupts awaited suspensions only; a non-yielding block or a synchronous `finally` holds the job to the platform default | Add a signal-based per-test deadline for blocking hangs (F) |
+| Size a job `timeout-minutes` from a history with a degraded-run outlier | Used two-to-three times the longest real run | The ceiling exceeded the platform default and bounded nothing; a smaller bound truncates legitimate slow runs | Bound the hung node in-process when the ceiling exceeds the platform default (F) |
 
 ## Results & Parameters
 
@@ -480,3 +528,4 @@ if [[ "${CI:-}" == "true" ]]; then ...  # skip developer-local checks
 | ProjectMyrmidons | PR #350 | `scripts/doctor.sh` Check 4 failed `just doctor --skip-connectivity` in CI; `${CI:-}` guard fixed it |
 | Metrics Service | PRs #897/#904, 2026-06-17 | Playwright `--with-deps` install hang resolved by browser-only install; Python dependency-install hangs cleared by cancel/rerun after API step-state polling showed tests had not started |
 | Comet | Two consecutive release runs, 2026-10-28 and 2026-10-29, same node | A warns-once render test read an artifact path in the real production data tree. The record there loaded on the author host and raised on the runner, so the node failed with an unexpected extra event (`assert 2 == 1`). A first fix filtered the unexpected event kind in the assertion; the next release run failed the same node again. Local proof: the fixture path resolved outside the test root and its record loaded correctly at that moment. Fix: stage a sealed tree under the test root. |
+| A Python repository with tiered nightly and promotion test profiles | Planning capture, 2026-12-29, at a pinned base commit | Inspection found one nightly/promotion node guarded only by a 5 s cooperative async timeout, no `pytest-timeout` dependency, and no job `timeout-minutes` on the two tier workflows. Recent job durations were 44-67 min typical against 283 min in one broadly red run, with a 360 min platform default. The rule was captured in a published plan; not merged or CI-verified at capture time. |
