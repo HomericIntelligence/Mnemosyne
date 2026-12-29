@@ -72,6 +72,47 @@ not edit the bound manifest, choose a substitute manifest, bypass validation,
 confirm activation, or stop the live component. A final read-only check found the
 original live process still present and no mutation receipts.
 
+## Third source session (generalized)
+
+A review of a cutover chain found a credential-environment gap before its
+stop-then-start step ran.
+
+1. **The standard credentials file did not contain the expected key.** The
+   owner-only credentials file in the deployment root existed with mode 0600.
+   It held API-key fields only. A per-cluster credentials file also lacked the
+   database connection string. An earlier rotation script rewrote the file with
+   a regular expression for the connection-string line. The expression matched
+   no line, and the script still reported success.
+2. **The live service got the credential from an explicit start assignment.**
+   The old service start script read an owner-only bridge environment file and
+   passed the connection string and CA bundle path as explicit child
+   environment assignments. The live process environment contained both
+   variables.
+3. **The migration command reads only its process environment.** The migration
+   step bound to the live context passed only the client root. It did not unset
+   the connection-string variable, but the invoking shell was not verified to
+   carry it. The command resolves the value from its process environment and
+   does not read the credentials file.
+4. **The replacement step omitted the same inputs.** The planned bounce step
+   started the new service with its source path and context only. The new code
+   uses a database-backed authority for each authenticated request and reads
+   the connection string from the process environment. Without the value, the
+   replacement would start and refuse every request. Its readiness check would
+   time out after the old service had already stopped.
+5. **The release-execution layer treats the connection string as a forbidden
+   ambient selector.** The release executor lists that variable and related
+   database variables as forbidden ambient selectors. A fix must satisfy that
+   contract, not export the variable into the release environment.
+6. **Disclosure during diagnosis.** Direct reads of the credentials files
+   printed live credential values into the session transcript. Only file mode,
+   owner, key names, and lengths were needed. The exposed values need rotation.
+
+The planned fix was to derive the connection string from the owner-only bridge
+file cited by the start script, pass it explicitly to the migration and the
+replacement, and fail before the stop if the source is absent. The session
+ended before the patch and chain run occurred. No live step ran with this
+change.
+
 ## Verification
 
 - The import proof executed successfully against the patched checkout after
@@ -85,3 +126,6 @@ original live process still present and no mutation receipts.
 - The second scenario supplied live read-only evidence for the identity and
   manifest-load gates. Its rollback, activation, and replacement-start behavior
   did not execute. This evidence does not claim a successful rollback or start.
+- The third scenario is static review evidence: source files and the live
+  process start script were read, and the planned chain did not run after the
+  finding. It does not claim a live execution of the credential fix.

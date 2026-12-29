@@ -1,13 +1,13 @@
 ---
 name: runbook-step-chain-contract-validation
 license: BSD-3-Clause
-description: "Validate a hand-authored sequence of deploy or cutover step scripts as one ordered chain, not step by step. Use when (1) an executor with stop-on-first-failure runs a numbered runbook and each run exposes one new failure that an artifact or contract of a previous step causes (a clean-tree preflight rejects a helper file the pipeline itself wrote, a sourced environment-file path is expanded as an interpreter directory, an idempotency marker is written and read in different line formats), (2) an idempotent rerun branch can skip the verification that a later fix changed, (3) every step needs one cheap proof shared by its apply branch and its already-done branch, (4) the first run of the chain is the live run because no rehearsal lane or rehearsal time exists (check flags, option positions, and launch targets statically), (5) a step stops a running component and then starts its replacement (prove the replacement can start before the stop), or (6) a rollback drill reuses a bound manifest or must prove a specific release mismatch (prove scenario eligibility and input validity through the deployed read path)."
+description: "Validate a hand-authored sequence of deploy or cutover step scripts as one ordered chain, not step by step. Use when (1) an executor with stop-on-first-failure runs a numbered runbook and each run exposes one new failure that an artifact or contract of a previous step causes (a clean-tree preflight rejects a helper file the pipeline itself wrote, a sourced environment-file path is expanded as an interpreter directory, an idempotency marker is written and read in different line formats), (2) an idempotent rerun branch can skip the verification that a later fix changed, (3) every step needs one cheap proof shared by its apply branch and its already-done branch, (4) the first run of the chain is the live run because no rehearsal lane or rehearsal time exists (check flags, option positions, and launch targets statically), (5) a step stops a running component and then starts its replacement (prove the replacement can start before the stop, including every credential environment input it reads), or (6) a rollback drill reuses a bound manifest or must prove a specific release mismatch (prove scenario eligibility and input validity through the deployed read path)."
 category: debugging
 date: 2026-10-29
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 verification: verified-live
-tags: [runbook, deployment, static-contract-check, stop-then-start, no-rehearsal, cutover, rollback, saved-manifest, scenario-identity, canonical-path, step-scripts, chain-rehearsal, executor-loop, idempotency, marker-contract, path-role-naming, preflight-gate]
+tags: [runbook, deployment, static-contract-check, stop-then-start, credential-environment, no-rehearsal, cutover, rollback, saved-manifest, scenario-identity, canonical-path, step-scripts, chain-rehearsal, executor-loop, idempotency, marker-contract, path-role-naming, preflight-gate]
 ---
 
 # Validate a Deploy Runbook as One Ordered Chain, Not Step by Step
@@ -18,7 +18,7 @@ tags: [runbook, deployment, static-contract-check, stop-then-start, no-rehearsal
 | ------- | ------- |
 | **Date** | 2026-10-29 |
 | **Objective** | Make a numbered sequence of deploy/cutover step scripts executable end to end the first time an executor runs the chain. |
-| **Outcome** | Successful — a full-chain rehearsal with a fresh-context executor (stop on first failure, ask before any script edit) surfaced three cross-step contract bugs that per-step review could not see. One bug appeared per run, with precise evidence. After each fix the chain restarted from the interrupted step. The operator-free segment of the cutover ran green. A later rollback drill stopped before mutation when read-only validation showed that its bound input was unreadable and its identities did not form the intended mismatch. |
+| **Outcome** | Successful — a full-chain rehearsal with a fresh-context executor (stop on first failure, ask before any script edit) surfaced three cross-step contract bugs that per-step review could not see. One bug appeared per run, with precise evidence. After each fix the chain restarted from the interrupted step. The operator-free segment of the cutover ran green. A later rollback drill stopped before mutation when read-only validation showed that its bound input was unreadable and its identities did not form the intended mismatch. A later review of a cutover chain found that a stop-then-start step would launch the replacement without the credential environment inputs its commands read; the finding stopped that chain in review before the live stop ran. |
 
 Cross-step contract bugs live between steps: step N fails on something step
 N-1 produced. Each step passes isolated review, syntax checks, and dry runs.
@@ -49,6 +49,9 @@ Use this skill when one of these conditions applies:
   guess until a real run proves it.
 - A step stops a running component (a daemon, a service, an allocation) and
   then starts its replacement in the same step.
+- A pre-stop step or a replacement service reads a credential, connection
+  string, or CA bundle path from its process environment, and the invoking
+  shell may not have that variable.
 - A rollback or restore drill selects an earlier run and its saved manifest as
   input.
 - A drill intends to prove behavior for a particular release or manifest
@@ -90,6 +93,16 @@ DEPLOY_VENV_DIR="$CHECKOUT/.venv"            # a directory: holds bin/
 # run the steps in order from the earliest clean state; stop on the first
 # failure; report the exact failing check and the artifact that triggered
 # it; never edit a script without asking the owner.
+```
+
+```bash
+# Stop-then-start credential check (before the stop):
+# 1. Read the live process start command or start script. Find the real source
+#    of each credential environment input the replacement or a pre-stop typed
+#    command reads.
+# 2. Verify the source by key name, owner, and mode only. Do not print values.
+# 3. Pass each required value explicitly to the child. Fail with a clear
+#    message before the stop when a source is missing or incomplete.
 ```
 
 ### Detailed Steps
@@ -188,6 +201,20 @@ DEPLOY_VENV_DIR="$CHECKOUT/.venv"            # a directory: holds bin/
    message such as "the new process keeps running for diagnosis"; list the
    processes.
 
+10. **A stop-then-start step also proves that the replacement receives every
+    credential environment input it reads.** A typed command or a service can
+    read a database connection string, token, or CA bundle path from its process
+    environment and not from a configuration file. Read the start command or
+    start script of the live process to find the source of each such value. Do
+    not assume that the invoking shell has it. Do not assume that a standard
+    owner-only credentials file contains it: that file can exist with the
+    correct mode and hold other fields only. Verify the source by key name,
+    owner, and mode only. Never print the value. Pass each required value
+    explicitly to the replacement child. Fail with a clear message before the
+    stop when a source is missing or incomplete. Apply the same check to a
+    pre-stop command that runs under the new context and reads a credential
+    from its environment.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -200,6 +227,9 @@ DEPLOY_VENV_DIR="$CHECKOUT/.venv"            # a directory: holds bin/
 | Pass a tree root where the launcher needs the tool directory | A start-and-replace step was given the root of a staged tree. The tool wrote a launcher that executes `<root>/bin/tool`, but the tool lives in `<root>/.venv/bin` | The tool stopped the live daemon first, then the launcher failed at once. No replacement process was created, and the control function stayed down about seven minutes while the data path kept serving | Test the exact exec target before the stop. Keep the previous-version start command ready |
 | Treat saved material and a digest match as rollback-drill readiness | A drill selected a real completed run, matched its candidate manifest digest, and verified the saved executable. The planned scenario was a release mismatch | Active, candidate, and saved identities were equal. The deployed reader also refused a recorded artifact path because later filesystem drift made it fail canonical-path validation. The read-only plan never reached its guard decision | Compare scenario identities and load the exact saved input through the deployed read path. Stop before mutation on either failure |
 | Relax the clean-tree preflight to ignore untracked files | Suppressing untracked output made the pipeline's own helper file stop blocking the step | The same flag also hides arbitrary ambient executables and configuration from every later consumer of the checkout | Keep the untracked-files=all gate for trust boundaries; move or ignore the helper instead (see the clean-checkout skill) |
+| Rely on the invoking shell to supply a database credential to a pre-stop command | Ran the migration step with only the root path set and expected the connection string from the ambient environment | The invoking shell did not carry it. The live service got the value from its own start script, which read an owner-only bridge file. The standard credentials file existed and held other fields only. A regular-expression rewrite of its connection-string line had matched no line and still reported success. The command reads only its process environment | Find the real source from the live process start script. Verify key names and mode only. Pass the value explicitly to the child and fail before the stop when it is absent |
+| Launch the replacement service without the credential variables that the old process had | The planned bounce step started the new service with its source path and context only | The new code reads the connection string from the process environment for each authenticated request. The service would start and refuse every request after the old process had already stopped | Include every credential environment input in the replacement preflight. Prove that the value reaches the child before the old process stops |
+| Open the owner-only credentials file to see which fields it contains | Read the file directly into the session output | The file held live credential values, and the read copied them into the session transcript and logs | Report owner, mode, and key names only. Extract the names without printing the values |
 
 ## Results & Parameters
 
@@ -212,6 +242,10 @@ DEPLOY_VENV_DIR="$CHECKOUT/.venv"            # a directory: holds bin/
 - Rollback-drill readiness includes the candidate digest, the intended identity
   relation, and a successful read-only load of the exact saved input. A failed
   identity or load check yields a blocked result and no mutation receipt.
+- Stop-then-start credential readiness includes each credential environment
+  input that the replacement or a pre-stop command reads. Find its source from
+  the live process start script, verify the key name and owner-only mode
+  without printing the value, and pass it explicitly before the stop.
 - Observed cost of skipping the static check on a live run with no rehearsal:
   four defects, one rerun each. Three stopped a step before any change. The
   fourth stopped a running daemon and left no replacement, so the control
