@@ -9,6 +9,20 @@ features, major = breaking layout/format changes (e.g. the flat-skills migration
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-28
+
+### Added
+
+- Registered 24 new skills for serving diagnostics and capacity, Slurm
+  scheduling and grants, CI and GitHub workflow recovery, debugging, and
+  validation workflows.
+
+### Changed
+
+- Amended 24 existing skills with added failure modes, evidence requirements,
+  and recovery paths. Added or updated companion notes for the new and amended
+  entries.
+
 ## [3.2.0] - 2026-12-18
 
 ### Changed
