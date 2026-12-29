@@ -43,10 +43,33 @@ remainder of the title unchanged.
   invented remainder permanently discards the true one from the tool-visible
   record.
 
+### Conditional rename case (v1.1.0 source material)
+
+A later completion protocol on an internal agent harness prescribed a
+conditional rename: replace a leading in-progress status prefix with a done
+prefix, but leave an untitled session unchanged.
+
+1. The protocol message supplied the prefix change and the condition. It did
+   not supply the title text.
+2. The available session tools exposed a rename operation but no title
+   readback. No durable session context stated the current title.
+3. The condition depended on the unreadable title. Without a readback, the
+   branch "titled prefix present" or "untitled" was undecidable.
+4. The run did not rename. It reported the rename as outstanding and made no
+   title write.
+
+Observation: a prefix pattern in a protocol message is not a remainder source.
+It supplies the transformation only. A rule that tests a property of the
+unreadable title also prevents a blind rename, because the run cannot select
+the branch.
+
 ### Verification limits
 
-- Single-case evidence from one harness generation. The probe order is
-  portable; the specific tool surface is not. Re-probe on each generation.
-- The durable-source rule was exercised with one source class (the assignment
-  objective). Protocol messages and prefix patterns are inferred-safe from
-  the same property: they are part of the session record, not a guess.
+- v1.0.0 evidence came from one harness generation and exercised one durable
+  source class: the assignment objective. The probe order is portable; the
+  specific tool surface is not. Re-probe on each generation.
+- v1.1.0 adds one verified-local case. A protocol message gave only the
+  prefix pattern and a condition on the unreadable title. This limits the
+  v1.0.0 inference that protocol messages and prefix patterns are durable
+  remainder sources: they qualify only when they include the full title or
+  remainder text. A prefix pattern alone does not qualify.
