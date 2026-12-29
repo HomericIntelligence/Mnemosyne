@@ -1,12 +1,12 @@
 ---
 name: github-release-board-realignment
-description: "Realign a whole GitHub repository board when a release calendar changes after issues and PRs are already milestoned. Use when: (1) a release schedule is restated and hundreds of items must move between milestones, (2) already-milestoned members must be re-classified under restated scope rules by topical ownership, not token mention, (3) milestone titles and due dates change but assignments must survive, (4) the sweep must cover pull requests, which `gh issue list` never returns, (5) the board must end with zero unassigned items and stay that way as automation adds work, (6) the campaign is live and the board must be re-swept at state-change boundaries, (7) the release-vehicle PR is left unassigned by default, and (8) support lanes keep board consistency without merge, tag, or publish rights."
+description: "Realign a whole GitHub repository board when a release calendar changes after issues and PRs are already milestoned. Use when: (1) a release schedule is restated and hundreds of items must move between milestones, (2) already-milestoned members must be re-classified under restated scope rules by topical ownership, not token mention, (3) milestone titles and due dates change but assignments must survive, (4) the sweep must cover pull requests, which `gh issue list` never returns, (5) the board must end with zero unassigned items and stay that way as automation adds work, (6) the campaign is live and the board must be re-swept at state-change boundaries, (7) the release-vehicle PR is left unassigned by default, (8) support lanes keep board consistency without merge, tag, or publish rights, (9) an epic body roster must be narrowed to one release milestone by moving non-member issues off the epic, or (10) a multi-release campaign tracker closes and its open items move into per-release tracker epics."
 category: tooling
-date: 2026-12-21
-version: "1.2.0"
+date: 2026-12-28
+version: "1.3.0"
 license: BSD-3-Clause
 user-invocable: false
-tags: [github, milestone, release-board, triage, gh-api, bulk-edit, catch-all, tracker-epic, due-date, realignment, live-campaign, release-vehicle, read-only-support-lane]
+tags: [github, milestone, release-board, triage, gh-api, bulk-edit, catch-all, tracker-epic, due-date, realignment, live-campaign, release-vehicle, read-only-support-lane, epic-roster, milestone-scoping, checkbox-sync, campaign-tracker, tracker-retirement, cross-reference, milestone-correction]
 ---
 
 # GitHub Release Board Realignment
@@ -15,9 +15,9 @@ tags: [github, milestone, release-board, triage, gh-api, bulk-edit, catch-all, t
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-12-21 |
-| **Objective** | Move an entire open-issue and open-PR board onto a restated release calendar without losing existing assignments, silently dropping items, or leaving new arrivals unswept. Re-classify already-milestoned members when the owner restates cut scope rules. |
-| **Outcome** | Operational. One realignment pass retitled and re-dated 5 milestones, created 8 more, swept ~700 issues and ~21 PRs across 13 milestones, verified zero unassigned in both sets, and absorbed a dozen automation-created arrivals on a re-sweep. A later pass re-classified a 270-member release cut under restated scope rules and moved 32 members across two destination cuts with zero failures. A live campaign was then kept consistent at every state-change boundary (arrivals, verdicts, merges, cut), with the release-vehicle PR deliberately left unassigned and every milestone-linked PR assigned by linked issue. |
+| **Date** | 2026-12-28 |
+| **Objective** | Move an entire open-issue and open-PR board onto a restated release calendar without losing existing assignments, silently dropping items, or leaving new arrivals unswept. Re-classify already-milestoned members when the owner restates cut scope rules. Narrow a tracker epic to one release milestone when directed. Close a multi-release campaign tracker by moving its open items into per-release tracker epics. |
+| **Outcome** | Operational. One realignment pass retitled and re-dated 5 milestones, created 8 more, swept ~700 issues and ~21 PRs across 13 milestones, verified zero unassigned in both sets, and absorbed a dozen automation-created arrivals on a re-sweep. A later pass re-classified a 270-member release cut under restated scope rules and moved 32 members across two destination cuts with zero failures. A live campaign was then kept consistent at every state-change boundary (arrivals, verdicts, merges, cut), with the release-vehicle PR deliberately left unassigned and every milestone-linked PR assigned by linked issue. An epic roster was narrowed to a single follow-up milestone: non-member body references were removed, only target-milestone references remained, and a concurrent close was reconciled on readback. A multi-release campaign tracker was then closed after its open items moved into the matching per-release epics, a missing destination tracker was created, closed-milestone items were reassigned, and a promotion epic was redirected to the live epics. |
 
 ## When to Use
 
@@ -36,6 +36,10 @@ tags: [github, milestone, release-board, triage, gh-api, bulk-edit, catch-all, t
 - The owner restates cut scope rules (a lane, engine feature, or model family
   defers to a later cut) and already-milestoned members must be re-classified
   against the new rules.
+- The owner narrows a tracker epic to one release milestone and directs that
+  every issue outside that milestone move off the epic.
+- A campaign tracker spans several release milestones and the owner directs its
+  closure, so its open items must move into per-release tracker epics.
 
 ## Verified Workflow
 
@@ -151,6 +155,65 @@ Supporting detail, including the measured floor of this pass, is in
   epic when its title asserts the superseded scope. An unreconciled epic keeps
   claiming the transferred scope and the release plan lies.
 
+### Narrow a tracker epic to one milestone
+
+When the owner directs that issues outside a milestone move off an epic, use
+the milestone assignment as the membership rule. Open or closed state, section
+name, and checkbox state do not decide membership.
+
+1. **Read the body roster and the live milestone of each issue.** The GitHub
+   sub-issues API can return an empty node list while the body checklist is the
+   operative membership record. Do not report "no child issues" from the API
+   alone.
+2. **Scan every `#N` reference in the body, not only the roster lines.**
+   Headers, status paragraphs, and deferral notes can carry links to issues
+   outside the target milestone.
+3. **Remove the non-matching references when the direction is "off the epic".**
+   Keep every issue whose milestone matches the target milestone, including
+   closed ones. Remove non-matching roster lines and prose references from the
+   body. This differs from a milestone transfer inside one epic, where the body
+   sections keep a transfer record: for an off-epic removal, post a dated
+   supersession comment with the full removed list grouped by destination
+   milestone instead of keeping moved-off links in the body.
+4. **Verify the final body against live state.** Check that every remaining
+   issue reference resolves to the target milestone. Sync each retained
+   checkbox to live issue state, then re-read state after the body write and
+   correct any checkbox that changed during the edit.
+
+### Close a multi-release campaign tracker
+
+When the owner directs closure of a campaign tracker that spans several
+releases, move its open items into the tracker epic for each live release
+milestone. Do not close the tracker while an open item has no live release epic.
+
+1. **Inventory all open items, not only formal sub-issues.** Read every issue
+   reference in the tracker body and linked epics, then read live state and
+   milestone for each item. Formal sub-issues can be few or absent while the
+   body roster and related epics name many open items.
+2. **Correct items on closed or stale milestones before transfer.** An open
+   item attached to a closed milestone has no live destination. Use the owner
+   priority or the release plan to assign it to a live release milestone.
+   Record the old and new milestones.
+3. **Ensure each destination milestone has one tracker epic.** If a live
+   destination milestone with open items has no tracker epic, create it with
+   the full open milestone roster, its milestone, and labels that make
+   dispatch automation skip it. Do not attach its items to a different release
+   epic.
+4. **Record the transfer in the destination epics.** Add each open item to the
+   matching roster section and a dated in-transfer section that names the
+   source tracker. Keep existing roster lines and do not duplicate an item
+   already listed. Set each checkbox to live issue state.
+5. **Update live trackers that name the source tracker.** Search open epics
+   for the closing tracker ID. Replace delivery-owner references with links to
+   the live per-release epics, and mark the closed tracker line only after its
+   work moved. A remaining owner pointer to a closed tracker hides unfinished
+   work.
+6. **Close the source tracker with a disposition record.** Add a dated closure
+   note to the body and a comment that groups transferred items by destination
+   epic, names completed and historical records, and lists milestone
+   corrections. State the limit: a tracking transfer does not prove live
+   qualification, capacity, or production activation.
+
 ### Housekeeping on arrival
 
 Mid-sweep arrivals sometimes self-declare scope (a new issue that names its
@@ -170,6 +233,12 @@ of closing either side; the linkage is the conflict-resolution record.
 | Sweep once, then trust the board | One combined sweep at campaign start and no re-check. | New PRs and issues arrived after the sweep, and the GO milestone went to 0 without the release vehicle or the support lane being kept consistent. | Re-sweep at every state-change boundary in a live release campaign — arrivals, verdict flips, merges, promotion events — not only at the start. |
 | Assign the release-vehicle PR to the milestone | Milestone the “Promote main into the cut” PR because it names milestone issues. | The vehicle is the release lane's artifact; landing it in the milestone misrepresents scope and can pin the milestone open. | Leave promotion/release-vehicle PRs unassigned; assign only milestone-linked PRs by body reference. |
 | Support lane merges, labels, or tags to “help” | A support/coordination agent arm-merges or tags PRs to close the campaign. | A support lane has no release authority; a wrong merge starts or stops a release it must not touch. | Keep support lanes read-only: assign, verify, report. Every state-changing action belongs to the release owner and its lanes. |
+| Roster via the sub-issues API | Read the sub-issues field to find the epic children. | The API returned zero nodes while the issue body held the operative roster. | Treat the body checklist as the membership record and report that the API list is empty. |
+| Prune only checklist lines | Removed non-matching `- [ ] #N` lines but left header, status, and deferral references. | Residual `#N` references still pointed to issues outside the target milestone. | Scan every `#N` reference in the body and verify the milestone of each remaining reference. |
+| One-time checkbox snapshot | Wrote checkboxes from the state read before the body edit. | An issue closed during the edit; readback showed one stale checkbox. | Re-read live issue state after the body write and update changed checkboxes. |
+| Sub-issues-only inventory | Read the campaign tracker's formal sub-issues as the complete open work list. | Only two open items were formal sub-issues while the body and related epics named more than thirty open items; closure would have orphaned most of the work. | Inventory every issue reference in the tracker body and linked epics, then resolve live state and milestone for each item. |
+| Transfer by stale milestone | Mapped open items to the tracker epic named by their attached milestone. | Two open items were still attached to a closed patch milestone, so their destination had no live release epic. | Reassign each open item to a live release milestone before transfer and record the correction. |
+| Close with a dead owner pointer | Closed the campaign tracker without updating an open promotion epic that named it as delivery owner. | The promotion epic still sent readers to the closed tracker for unfinished work. | Search open trackers for the closing tracker ID and replace owner references with the live release epics in the same pass. |
 
 ## Results & Parameters
 
@@ -187,6 +256,17 @@ scope_transfer_scan:
   bodies: full_untruncated      # re-scan with untruncated bodies; reconcile both sets
   ownership: about_the_subject  # read match context; incidental mentions stay
   consumer_marker_stays: true   # shared mechanisms keep general scope on family deferral
+epic_scope_prune:
+  membership_rule: milestone_assignment
+  reference_scan: all_body_hash_refs   # not only checklist lines
+  off_epic_record: dated_supersession_comment
+  checkbox_sync: re_read_after_write
+campaign_tracker_close:
+  inventory: all_body_and_linked_refs   # not only formal sub-issues
+  destination: live_milestone_epic      # fix closed or stale milestones first
+  missing_epic: create_from_milestone_roster
+  records: destination_roster_and_in_transfer_sections
+  references: replace_closed_owner_pointers
 ```
 
 ### Expected Output
@@ -199,6 +279,11 @@ scope_transfer_scan:
 - One tracker epic per milestone; transfer notes recorded on the bodies.
 - A scope transfer leaves every residual token mention in the source cut
   verified as incidental, and the tracker epic reconciled to the new direction.
+- A narrowed epic references only issues assigned to its target milestone, with
+  live checkbox state and a dated comment that records the removed set.
+- A closed campaign tracker leaves every open item in a live per-release epic,
+  every cross-reference points to a live owner, and a dated closure comment
+  records the disposition without a qualification claim.
 
 ## Verified On
 
@@ -210,6 +295,8 @@ List the projects in which you tested this skill:
 | Large internal inference-platform repository | Scope-rule restatement audit of a 270-member release cut; 32 member moves to two deferred cuts, zero failures; counts verified before and after, 2026-11-16 | Measured pass detail in [github-release-board-realignment.notes.md](github-release-board-realignment.notes.md) |
 
 | Large internal inference-platform repository | Live release campaign, 2026-12-19 to 2026-12-21; board re-swept at every state-change boundary (arrivals, verdicts, merges, cut); release-vehicle PR intentionally unassigned; board drained to 0 open and the release published | Measured pass detail in [github-release-board-realignment.notes.md](github-release-board-realignment.notes.md) |
+| Large internal inference-platform repository | Epic roster narrowed to one follow-up milestone: 61 non-member references removed, 14 target-milestone references kept, concurrent closes reconciled on readback, 2026-12-27 | Measured pass detail in [github-release-board-realignment.notes.md](github-release-board-realignment.notes.md) |
+| Large internal inference-platform repository | Multi-release campaign tracker closed after one missing release epic was created with its full roster, two open items moved off a closed milestone, five existing release epics updated, and a promotion epic redirected to live epics, 2026-12-28 | Measured pass detail in [github-release-board-realignment.notes.md](github-release-board-realignment.notes.md) |
 
 ## References
 

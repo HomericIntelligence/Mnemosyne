@@ -156,3 +156,81 @@ Measured outcome:
   realignment` is the sole entry covering the PR-to-milestone assignment
   intent; `release-outcome-verified-before-lane-close` covers lane closure
   and release verification, a different intent.
+
+## Milestone-bounded epic roster pass (2026-12-27)
+
+Environment: one release-tracker epic with 74 checklist roster entries in a
+large inference-platform repository. The epic was assigned to a follow-up
+milestone after the prior release cut. Owner direction: move every issue that
+is not part of the target milestone off the epic.
+
+Measured outcome:
+
+- The sub-issues API returned zero nodes; the body markdown checklist was the
+  only membership record.
+- Milestone assignment was the inclusion rule: 13 checklist entries matched
+  the target milestone and stayed; 61 entries in earlier and later milestones
+  were removed. One additional target-milestone issue remained in the deferral
+  section, for 14 issue references total.
+- The body also held non-roster `#N` references in a release-train header, a
+  completed-work status paragraph, and a deferral note. Those references were
+  removed from the body to satisfy the "off the epic" direction; the complete
+  removed set, grouped by destination milestone, was posted as a comment.
+- Two issues changed state during the operation. A second live-state read
+  after the body write found one stale checkbox and corrected it. Final
+  verification: all 14 body references resolved to the target milestone and
+  all 13 checkboxes matched live state.
+
+### Provenance
+
+- Delivery base: `ccb2bfc6ded893eff19775e4ff24952bdac9cded` (main, refresh
+  verified at write time).
+- Duplicate and open-PR checks at write time: `github-release-board-realignment`
+  remained the sole entry for milestone/PR board alignment and tracker-epic
+  records; `planning-epic-verify-live-child-state` covers live child-state
+  verification during planning but not epic-roster pruning; no open pull
+  request touched the selected artifact.
+
+## Multi-release campaign tracker closure pass (2026-12-28)
+
+Environment: one multi-release campaign tracker with an epic label and a
+dispatch-skip label in a large inference-platform repository. Owner direction:
+move every unfinished item into the per-release epics, then close the tracker.
+
+Measured outcome:
+
+- The tracker had two open formal sub-issues and five closed formal sub-issues.
+  Its body and related epics named 34 open items across six live release
+  milestones. Inventory used every body reference and linked epic, not only
+  formal sub-issues.
+- Two open items were attached to a closed patch milestone. Both moved to the
+  matching live release milestone before transfer.
+- One live destination milestone had 18 open items and no tracker epic. A new
+  tracker epic was created with the full open roster, including six variant
+  rows.
+- Five existing release epics received roster entries and dated in-transfer
+  sections that named the source tracker; checklist states were synced to live
+  issue state. The tracker body gained a closure note, and the closure comment
+  grouped the 34 transferred references by destination epic and recorded the
+  two milestone corrections.
+- One open promotion epic named the campaign tracker as delivery owner. Section
+  B was updated to link the live per-release epics, the closed tracker line was
+  checked, and a cross-reference comment was posted.
+- Final readback: the campaign tracker was closed as completed, both corrected
+  items showed the live milestone, all six release epics carried the transfer
+  record, and the promotion epic pointed to live epics. No repository file,
+  routing state, release, or live-cluster state changed.
+
+### Provenance
+
+- Existing-PR amendment of the open `github-release-board-realignment` pull
+  request. The amendment base is the bound PR head
+  `cab462bc42519f97c949e39ac74a76106bb9eebb`; the PR base remains
+  `ccb2bfc6ded893eff19775e4ff24952bdac9cded` (main).
+- Local knowledge refresh reported unavailable because local `main` was not an
+  ancestor of the upstream revision. The worktree was bound directly to the PR
+  head OID fetched from the origin repository.
+- Duplicate and open-PR checks at write time: `github-release-board-realignment`
+  remained the sole entry for milestone/PR board alignment and tracker-epic
+  records. The only open pull request that modified this artifact was amended
+  in place instead of opening another pull request.
