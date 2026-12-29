@@ -1,13 +1,13 @@
 ---
 name: gha-workflow-authoring-pitfalls
-description: "Author GitHub Actions workflows that parse, scope events, handle untrusted expressions, serialize mutations, and work under repository/organization permissions. Use for invalid job IDs, composite descriptions containing expressions, run-block injection guards, PR-creation policy failures, trigger fan-out, missing concurrency, secret-masked job outputs, or native-event plus workflow_call context gaps."
+description: "Author GitHub Actions workflows that parse, scope events, handle untrusted expressions, serialize mutations, and work under repository/organization permissions. Use for invalid job IDs, composite descriptions containing expressions, run-block injection guards, PR-creation policy failures, trigger fan-out, missing concurrency, secret-masked job outputs, a workflow artifact that returns 404 after a deploy step, or native-event plus workflow_call context gaps."
 category: ci-cd
-date: 2026-08-07
-version: "2.1.0"
+date: 2026-12-24
+version: "2.2.0"
 license: BSD-3-Clause
 verification: verified-local
 user-invocable: false
-tags: [github-actions, workflow, yaml, injection, permissions, concurrency, reusable-workflow, job-output, matrix, secret-masking]
+tags: [github-actions, workflow, yaml, injection, permissions, concurrency, reusable-workflow, job-output, matrix, secret-masking, artifacts, deployment]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/gha-workflow-authoring-pitfalls.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -37,6 +37,8 @@ prior source is in [`gha-workflow-authoring-pitfalls.history`](https://github.co
 - Event-driven mutations lack concurrency controls.
 - One reusable workflow supports a native entity event and `workflow_call`.
 - A producer job succeeds, but its dependent matrix job is skipped and the log omits a job output as secret-bearing.
+- A step after a deployment reads a build artifact through the API and fails intermittently, although
+  the artifact retention period has not ended.
 
 ## Verified Workflow
 
@@ -153,6 +155,22 @@ in the run summary.
 echo "components=python-package,container-image" >> "$GITHUB_OUTPUT"
 ```
 
+### 11. Read a build artifact before the step that can remove it
+
+Do not assume that an artifact stays readable until its retention period ends. A hosted static-site
+deployment was followed, seconds later, by 404 for the artifact that the deploy step had found. The
+removal trigger is not proven: some runs that did not deploy also lost their artifacts, and one
+deploying run kept its artifact.
+
+- Check and keep the bytes in `RUNNER_TEMP` before the irreversible step. Pass the kept file to the
+  later step with an explicit path argument.
+- If the read is only for evidence, set `continue-on-error: true` on it. The later evidence step then
+  fails, and the publication is not blocked.
+- If the script hides the cause, run its checks again on the finished run with the forge CLI
+  (`gh api`) as the transport. The failing read then shows, and you handle no token.
+- Before you state a cause, open the failed step of each run that you cite. A different guard can
+  stop a run before the deploy. Also check runs that did not perform the suspected action.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -166,6 +184,7 @@ echo "components=python-package,container-image" >> "$GITHUB_OUTPUT"
 | Dual copied jobs | Duplicated event and called paths | Inputs/permissions diverged | Normalize context into one job |
 | Hook bypass | Disabled edit protection | Removed the safety boundary | Use approved exact edit path and validate |
 | Secret-like matrix payload | Serialized per-component commands into a job output; one command contained a token-like environment fixture | GitHub skipped the output as secret-bearing; the producer passed and the matrix consumer never ran | Keep command/config payloads in scripts or artifacts; emit only non-secret names |
+| Evidence read after deploy | Read the build artifact through the API after the publish step | The artifact was sometimes already removed, so a good deployment ended as a failed job | Capture before the irreversible step; do not let the capture block it |
 
 ## Results & Parameters
 
@@ -186,4 +205,6 @@ job outputs checked for secret-masking warnings; consumer matrix job presence co
 - Workflow parse, composite metadata, injection, platform, permission, trigger, concurrency, and
   reusable-workflow cases through 2026-08-07.
 - Job-output secret masking was observed in a live GitHub Actions run on 2026-12-18: the producer job passed, the matrix output was omitted, and the dependent build job was skipped.
+- Artifact removal was observed in live runs. The capture-before-deploy change passed local tests and
+  then three live deployments, where the capture, deploy, and evidence steps all succeeded.
 - Verification remains `verified-local` for the existing cases; the job-output masking case has live CI evidence recorded in notes.
