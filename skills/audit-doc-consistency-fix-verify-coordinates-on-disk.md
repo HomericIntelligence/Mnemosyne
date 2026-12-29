@@ -1,10 +1,10 @@
 ---
 name: audit-doc-consistency-fix-verify-coordinates-on-disk
 license: BSD-3-Clause
-description: "Repair inconsistent documentation commands or stale file coordinates using current tracked source and proportionate checks."
+description: "Verify cited file coordinates against current tracked source before quoting or repairing them: re-derive drifted line numbers and paths, and match each cited line to the object named in the text instead of a repeated literal."
 category: documentation
-date: 2026-06-20
-version: "1.2.0"
+date: 2026-12-29
+version: "1.3.0"
 user-invocable: false
 verification: verified-local
 tags:
@@ -20,6 +20,11 @@ tags:
   - inherited-coordinate-rederive
   - verification-command-portability
   - grep-positive-negative-assertion
+  - named-object-anchor
+  - repeated-literal-misbinding
+  - anchor-range-boundary
+  - disputed-anchor-sweep
+  - immutable-record-anchor
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/audit-doc-consistency-fix-verify-coordinates-on-disk.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -30,9 +35,9 @@ history-cleanup-date: "2026-09-20"
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-06-20 |
-| **Objective** | Plan a fix for a documentation-consistency issue (drifted coordinates, a command that disagrees across docs) without trusting stale coordinates inherited from an audit, an issue body, or a prior plan; without over-scoping into throwaway worktree copies; without bolting on disproportionate CI tooling; and while authoring portable, able-to-fail verification-command grep assertions |
-| **Outcome** | A repeatable planning methodology: re-derive every inherited file:line on disk with `grep -n <stable-substring>`, source the replacement verbatim from an already-correct canonical doc, scope out worktree/build copies, decline drift-guard CI tooling (YAGNI), author portable positive+negative grep assertions (no cross-line / GNU-only regex), and verify docs-only via markdownlint + grep agreement |
+| **Date** | 2026-12-29 |
+| **Objective** | Plan a fix for a documentation-consistency issue (drifted coordinates, a command that disagrees across docs) without trusting stale coordinates inherited from an audit, an issue body, or a prior plan; without over-scoping into throwaway worktree copies; without bolting on disproportionate CI tooling; and while authoring portable, able-to-fail verification-command grep assertions. When the coordinates are bound as evidence or transcribed into an immutable record, also match each cited line to the object named in the text. |
+| **Outcome** | A repeatable planning methodology: re-derive every inherited file:line on disk with `grep -n <stable-substring>`, verify each code anchor against its named object and exact range boundaries at the pinned base, source the replacement verbatim from an already-correct canonical doc, scope out worktree/build copies, decline drift-guard CI tooling (YAGNI), author portable positive+negative grep assertions (no cross-line / GNU-only regex), and verify docs-only via markdownlint + grep agreement |
 | **Verification** | verified-local |
 | **History** | See [prior Git source](https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/audit-doc-consistency-fix-verify-coordinates-on-disk.history) (v1.0.0 → v1.1.0, 2026-06-20) |
 
@@ -40,6 +45,9 @@ history-cleanup-date: "2026-09-20"
 
 - An issue, a **prior plan**, or a **repository audit** cites `file:line` coordinates that may have drifted between when they were captured and execution (e.g. `README.md:58-61` that is really at `README.md:60`; or a prior plan saying "lines 91-93" when the entry is really at 93-95). **Re-derive every inherited file:line on disk with `grep -n <stable-substring> <file>` before you quote it** — the source does not matter (audit output, issue body, or your own previous plan); any coordinate captured earlier should be assumed drifted.
 - The cited path itself may be wrong (e.g. an audit said `scripts/install_hooks.sh:41` but the file lives at `scripts/shell/install_hooks.sh:9`).
+- You are authoring a plan, review, or decision record whose `file:line` anchors will be transcribed into a durable record (for example a decision record that becomes immutable on acceptance), and each anchor must state the fact for the named object at the pinned base commit.
+- The cited line contains the borrowed literal (a mode, keyword, or constant), and the file repeats that literal in sibling blocks, so a `grep -n` hit can belong to a different object than the one the text names.
+- A reviewer disputes one anchor and asks for the same drift class to be audited in the remaining anchors.
 - You are **authoring a plan's verification block** and need its `grep` assertions to be PORTABLE and actually able-to-fail: no cross-line / multi-line regex for line-oriented `grep`, no GNU-only `\s`/`\d` classes when portability matters, and a positive assertion paired with a negative `! grep` so the command can both pass on the good state and fail on the bad state.
 - Two or more documents disagree on the same command/snippet and you must bring the offender into line with the others.
 - A repo-wide `grep` surfaces matches inside `.claude/worktrees/...`, `build/.worktrees/...`, or other throwaway/untracked copies that must be explicitly scoped out.
@@ -64,6 +72,16 @@ history-cleanup-date: "2026-09-20"
 #    Example: a prior plan said "lines 91-93"; re-derive ->
 grep -n 'CI unit/integration' CLAUDE.md   # prints the real start line (e.g. 93)
 #    Where possible, quote the verbatim block too so the target survives line drift.
+
+# 0b. For a code anchor in a plan or decision record, print the exact cited
+#     lines at the pinned base commit and read the object on each line.
+#     A `grep -n` hit proves the literal exists; it does not prove the line
+#     asserts the fact for the object the text names.
+git show <base>:<path> | nl -ba | sed -n '100,140p'
+#     With repeated literals (the same mode or constant in sibling call
+#     blocks), find the call whose subject is the named object and cite the
+#     line inside that block. Check range boundaries: start at the fact's
+#     first line, end at the line that completes the fact.
 
 # 1. Re-anchor EVERY cited coordinate on disk before planning any edit.
 #    Do not trust file:line from an audit-filed issue OR a prior plan.
@@ -130,6 +148,26 @@ grep -q 'CI badge is now load-bearing' FILE && ! grep -q 'do not rely on the gre
    (ProjectHephaestus: `state:implementation-go` label + `pr-policy`) come from
    project memory and should be re-verified, not assumed.
 
+6. **Verify each code anchor against the named object at the pinned base.**
+   When the text will be bound as evidence or transcribed into an immutable
+   record, do not stop at `grep -n <literal>`. Print the cited lines with line
+   numbers from the pinned commit and read the enclosing call, property, or
+   statement. Apply three checks:
+   - **Object binding.** The cited line must assert the fact for the object the
+     text names. Repeated literals (the same mode, keyword, or constant in
+     sibling blocks) make the first grep hit a sibling candidate. Find the call
+     whose subject argument is the named object and cite the line inside that
+     block.
+   - **Range start.** Start at the first line of the named fact, not at an
+     adjacent check that shares the block.
+   - **Range end.** End at the line that completes the fact, for example the
+     closing parenthesis of the call or the final line of the property.
+   When a reviewer disputes one anchor, audit every anchor in the artifact for
+   these three drift classes in the same round, and correct all confirmed drifts
+   in one revision. An immutable record raises the cost of a later correction
+   to a required finding and a new review round, so do this audit before the
+   first publication.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -140,6 +178,8 @@ grep -q 'CI badge is now load-bearing' FILE && ! grep -q 'do not rely on the gre
 | Considered adding a grep-based CI drift-guard | Proposed a consistency-check CI step to prevent recurrence | Disproportionate scope for a one-line docs fix (YAGNI violation) | Apply YAGNI; state the decline + reason explicitly in the plan |
 | Cited inherited line numbers verbatim | Trusted "lines 91-93" from the issue/prior plan without re-deriving | Actual entry was at lines 93-95 (2-line drift); reviewer flagged the stale offset | Re-derive every inherited file:line with `grep -n <substring> <file>` at planning time; anchor on a stable substring, quote the verbatim block so the target survives drift |
 | Cross-line / GNU-only regex in a plan's grep assertion | `grep -q 'green\s*\n*.*load-bearing\|...'` as a verification check | Line-oriented grep never sees `\n`, so `\s*\n*` is dead; `\s` is a non-portable GNU extension; the branch could never match and only the fallback passed | Match a single stable substring on one line; avoid `\s`/`\d`/cross-line patterns; pair a positive assertion with a negative `! grep` so the command can both pass on good state and fail on bad state |
+| Bound a repeated literal to the named object from its first grep hit | Cited a line as the child-directory mode assertion; the cited line held the same mode literal in the sibling parent-directory call, and the child block's assertion was 27 lines lower | The literal existed at the cited line, so a `grep -n` check passed; the reviewer raised a required finding because the line bound the fact to the wrong object | Print the cited lines and match the enclosing call's subject to the named object; never bind an anchor from the first hit of a repeated literal |
+| Copied a range from near the fact | Cited a block range that started on an adjacent check's closing line and ended before the property body completed | The named fact sat inside the range, but the boundaries included a neighbor and left out the final line; the reviewer flagged the range as imprecise | Start at the fact's first line and end at the line that completes it; verify the range text line by line |
 
 ## Results & Parameters
 
@@ -165,11 +205,20 @@ README fix: prefix `pre-commit install` so it reads `pixi run pre-commit install
   (markdownlint). No unit tests apply. Plus a grep assertion that every tracked
   copy now reads `pixi run pre-commit install`.
 
+- **Code-anchor audit (for plans and decision records):** for each cited anchor,
+  print the lines with numbers from the pinned commit. Record the cited claim,
+  the actual line text, and one result: correct, wrong sibling object, early
+  range start, or short range end. Correct every confirmed drift in one
+  revision. See the
+  [notes](audit-doc-consistency-fix-verify-coordinates-on-disk.notes.md#code-anchor-audit-table)
+  for the table shape and the base-commit commands.
+
 ### Verified On
 
 | Project / Issue | What was observed (locally, this session) |
 | --------------- | ----------------------------------------- |
 | ProjectProteus, issue #182 re-plan (R1 NOGO → addressed) | CLAUDE.md "Known Critical Defects" entry cited in a prior plan as **lines 91-93**; re-derived to **lines 93-95** via `grep -n 'CI unit/integration' CLAUDE.md` (entry begins at line 93). The 2-line drift was cosmetic only because the plan also quoted the verbatim block. Separately, a dead `grep -q 'green\s*\n*.*load-bearing\|...'` BRE branch in the Criterion-2 verification was removed — line-oriented grep never sees `\n` (so `\s*\n*` could never match) and `\s` is a non-portable GNU extension; only the `|| grep -q 'resolved by PR #173'` fallback had been passing. |
+| Evidence-bound plan review (decision-record authoring) | A plan cited line anchors that were transcribed into a decision record that becomes immutable on acceptance. A reviewer raised one required finding for a wrong-object anchor (same literal, sibling block). A per-anchor audit at the pinned base corrected that anchor, tightened two ranges that started early, and extended one truncated range. The corrected plan passed readback verification. |
 
 > **Honesty note (planning-phase learnings).** The verification COMMANDS named above
 > (`grep -n 'CI unit/integration' CLAUDE.md` returning line 93; the dead-branch
