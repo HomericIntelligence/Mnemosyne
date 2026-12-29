@@ -1,9 +1,9 @@
 ---
 name: concurrency-and-process-reliability-patterns
-description: "Debug Python concurrency and process failures: blocked stdin, broken signal delivery, worker-thread terminal calls, global parallelism, OOM, optional-import traps, transient subprocess errors, leaked child trees, nested session leaders that escape a group kill, finite timeout cleanup, and flaky must-not-block test deadlines."
+description: "Debug Python concurrency and process failures: blocked stdin, broken signal delivery, worker-thread terminal calls, global parallelism, OOM, optional-import traps, transient subprocess errors, leaked child trees, nested session leaders that escape a group kill, group-only cleanup test contracts, finite timeout cleanup, and flaky must-not-block test deadlines."
 category: debugging
-date: 2026-12-09
-version: "2.2.0"
+date: 2026-12-29
+version: "2.3.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: verified-local
@@ -49,6 +49,7 @@ and complete prior content is in
 - A direct subprocess needs a validated timeout, tree cleanup, stable diagnostics, and portability.
 - A test that a lock or queue must not block a writer fails only on slow or instrumented CI runs.
 - A group kill leaves a grandchild alive because that grandchild started its own session.
+- A real-process cleanup test expects a process-group-only runner to kill a new-session grandchild.
 
 ## Verified Workflow
 
@@ -252,8 +253,13 @@ grandchild still runs. On Linux, collect the descendants by walking
 `/proc/<pid>/task/*/children` recursively, kill them by pid, then signal the group. Alternatively,
 make the supervisor a child subreaper so that orphans stay in its tree. Collect the pids before the
 first signal, because a killed parent re-parents its children. A child that forks during the walk
-can still be missed, so keep the group kill as the last step. In the test, record the real
-grandchild pid and assert that it is dead; a group probe cannot prove this.
+can still be missed, so keep the group kill as the last step.
+
+Decide the cleanup contract before you write the test. If the runner owns the full descendant tree,
+record the real grandchild pid and assert that it is dead; a group probe cannot prove this. If the
+runner owns only the direct child's process group, do not require it to kill an escaped new-session
+descendant. Spawn a descendant in the same group and assert that it is dead. An escaped descendant
+is outside that contract: record its pid and kill it in `finally` so the test leaks no process.
 
 ### Size a must-not-block deadline for a hang, not for speed
 
@@ -277,6 +283,8 @@ job on the same commit, indicates this timing cause.
 - Optional import guards include only the optional dependency.
 - Memory limits and process-group behavior are platform capabilities, not assumptions.
 - A group kill does not reach a descendant in a different session; track descendants by pid.
+- Match descendant cleanup assertions to the ownership contract: same-group death for group-only
+  cleanup, tracked-PID death for full-tree cleanup.
 - Size a must-not-block wait for a hang (tens of seconds), not for speed (one second).
 
 ## Failed Attempts
@@ -295,6 +303,7 @@ job on the same commit, indicates this timing cause.
 | 10 | Wait forever during cleanup | Shutdown fix becomes another hang | Bound TERM grace, KILL, and reap phases |
 | 11 | Kill the supervisor's group and probe it with signal 0 | A grandchild in its own session survives and the probe sees nothing | Kill descendants by pid and assert on the real grandchild |
 | 12 | Wait one second for a writer to pass a held lock | Flaky on a slow or coverage-instrumented runner | Wait tens of seconds; a real block never finishes |
+| 13 | Spawn a grandchild with `start_new_session=True` and expect the group kill to stop it | The grandchild became its own session leader and survived, so the shutdown and deadline tests failed | Read the cleanup contract first; assert same-group death for group-only cleanup, or track and kill the escaped pid explicitly; clean escaped survivors in `finally` |
 
 ## Results & Parameters
 
@@ -317,7 +326,10 @@ job on the same commit, indicates this timing cause.
 - Test retry success, permanent failure, exhausted attempts, and timeout.
 - Spawn a real sleeping descendant and prove shutdown completes within a fixed bound.
 - Confirm no owned PID or process group remains after timeout or cancellation.
-- Include a grandchild that starts its own session and assert its own pid is dead.
+- When the runner owns the full descendant tree, include a grandchild that starts its own session and
+  assert its own pid is dead.
+- For a group-only runner, assert same-group descendant death and clean up any escaped descendant in
+  `finally`.
 - Check that each must-not-block wait is longer than a slow runner needs and shorter than the suite
   timeout, with the join bound above the wait.
 - Prefer focused checks for the changed lifetime or resource contract. Expand to the relevant
