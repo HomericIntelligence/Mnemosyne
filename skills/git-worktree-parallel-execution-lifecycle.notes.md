@@ -21,6 +21,10 @@ The byte-exact prior main is archived once in the history companion and is not d
 | Bulk cleanup with in-progress Git state | Observed local cleanup, 2026-12-17 | verified-local | Archive per-worktree merge/rebase state before removal; deepest-first nested order |
 | Bulk snapshot classification and staged index reverts | Observed local cleanup, 2026-12-23 | verified-local | Commit-associated PR lookup, older-commit staged snapshot matching, and live HEAD recheck before removal |
 | Nested repositories in a bulk cleanup deletion set | Observed local cleanup, 2026-12-23 | verified-local | Resolve common Git directories before deletion; fetch needed commits to a persistent repository; keep internal common directories for retained dirty worktrees |
+| Ignored-file removal behavior of `git worktree remove` | Probe, 2026-12-23 | verified-local | Plain status omitted ignored files, and removal without `--force` deleted them; classify ignored paths before cleanup |
+| Transient plain-removal refusal with ignored-only status | Probe, 2026-12-28 | verified-local (anomaly; mechanism unconfirmed) | Two verbatim refusals while `status --porcelain --ignored` showed only ignored paths; later verbatim reruns succeeded; verify tracked cleanliness and retry the plain removal once before preserving |
+| Merged PR with patch-equivalent follow-up tip | Observed local cleanup, 2026-12-26 | verified-local | Match each local-only commit to an upstream commit by stable patch-id; archive the tip before removal |
+| Partial worktree removal left an unregistered directory | Observed local cleanup, 2026-12-26 | verified-local | Verify remaining paths against the audited `HEAD` tree and approved ignored paths; remove the directory and prune |
 
 ## Detailed Evidence
 
@@ -98,6 +102,55 @@ directories that retained dirty worktrees depended on, and fetched each deleted 
 into a persistent repository as a hidden `refs/archive/` ref before deletion. Verification confirmed
 each fetched commit existed in the persistent repository. No identifying repository or path is
 retained.
+
+A throwaway repository probe recorded no output from `git status --porcelain` while
+`git status --porcelain --ignored` reported one ignored file. `git worktree remove` without
+`--force` removed the worktree and deleted that file. The cleanup guidance now requires ignored-path
+classification before removal. No identifying repository or path is retained.
+
+The merged-tip cleanup case came from clean worktrees whose local tip differed from the recorded
+merged PR head. One branch held the merged PR head plus a later review commit. Both patch
+identifiers matched commits already on the default branch from two merged PRs with different SHAs.
+The cleanup recorded the matches, archived each worktree tip under a hidden ref, removed the clean
+worktree and local branch, and pruned the worktree registry. Another set of merged-PR worktrees
+whose tips were in the merged PR commit list waited for owner selection before removal; unmerged,
+closed-unmerged, no-PR, dirty, active, and recent worktrees stayed. No identifying repository, path,
+or PR number is retained.
+
+A bulk cleanup had two partial worktree removals. In one, the process stopped after Git removed the
+registration and `.git` file but before it deleted the directory. In the other, `git worktree
+remove` exited with `Directory not empty` after it removed the registration. In both cases the
+directory remained with tracked files and ignored cache paths, and `git worktree list` omitted the
+path. Comparing remaining files with `git ls-tree -r --name-only` for the audited `HEAD` commit plus
+approved regenerable paths found no extra files. Direct removal of the verified directory and
+`git worktree prune` completed cleanup. Other worktrees appeared during the same cleanup from
+active sessions; they were outside the audited candidate list and were not removed. No identifying
+repository or path is retained.
+
+A shared-storage bulk cleanup confirmed the ignored-file removal behavior on Git 2.56.0 across a
+controlled matrix: flat and nested ignored files, invoked from inside and outside the target, were
+all removed by plain `git worktree remove` together with their ignored contents. The same probe
+sequence nevertheless refused twice with "contains modified or untracked files" while
+`git status --porcelain --ignored` showed only ignored entries; four later verbatim reruns and an
+eight-case matrix all succeeded. The mechanism is unconfirmed; shared-filesystem metadata timing
+during rapid create-then-remove is a candidate. The operational rule: on refusal, verify tracked
+cleanliness separately, retry the plain removal once, and preserve only if the refusal persists.
+
+The same cleanup established four supporting rules. First, worktree registration is repo-scoped,
+not path-scoped: a worktree physically under one repository's tree can belong to another
+repository, and two candidate sets were silently missed when enumeration was driven by path
+patterns instead of each owning repository's `git worktree list`. Second, a nested worktree inside
+a parent's ignored build directory was destroyed by the parent's removal before a guard existed;
+deepest-first ordering plus a registered-path guard under each removal target prevented recurrence.
+Third, detached heads held by no ref were preserved as campaign-scoped archive branches before the
+directories became removable; sole-copy repositories were bundled with explicit worktree HEADs and
+verified. Fourth, stale remote-tracking refs produced false local-only positives; per-commit
+existence queries against the forge resolved part of the candidate set and confirmed the remainder
+as sole copies. A dependency-locked cleanup CLI in the same campaign prompted per candidate over
+stdin with no non-interactive interface, so headless runs aborted at EOF; plan a guarded native
+fallback or attach a terminal, and note that the delegated tool also deletes merged branches,
+which must be scoped out when only directories are approved. No identifying repository, path, or
+PR number is retained.
 
 ## Provenance
 
