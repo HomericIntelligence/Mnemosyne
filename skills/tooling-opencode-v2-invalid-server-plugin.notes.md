@@ -168,3 +168,47 @@ generalized; no account or credential evidence is stored.
   runtime behavior the rest of the ecosystem already exercised (tool registrations,
   command handlers, event consumers). When a publisher exists, prefer the published
   port route.
+
+## Session evidence: cache contradicts the loader error; one stale server process (2026-10-16)
+
+Public software: the `@homericintelligence/athena-opencode` npm package and its public
+repository `HomericIntelligence/Athena`. One session on OpenCode v2.0.31
+(2026-10-16) supplies the evidence. A follow-up check on OpenCode v2.4.1
+(2026-12-29) re-verified the registry shape and the loaded set.
+
+- The client reported `Server plugin error` with one reference. The server log cause
+  was `SchemaError(Expected object at ["default"])`, the same cause this entry records
+  for the factory-shape release.
+- The registry tarball for the cached version 0.5.3 default-exports
+  `async function athenaPlugin()`, the V1 factory shape. The 2026-12-29 re-download
+  shows the same default export.
+- The cached package directory for the same version held a V2-shape module identical
+  to the local upstream checkout. The file modification time showed no write after
+  17:51:41 UTC on the session date, so the cache held the V2 shape during every
+  failure after that time. The session did not establish who changed the cache. The
+  registry tarball, not the cache, matched the loader error.
+- The log recorded 11 `failed to load plugin` entries from two server runs. The
+  long-running server reported two failures inside the factory-shape window
+  (17:48:38 UTC) and then eight more failures with the same cause from 17:52:34 to
+  18:11:09 UTC, after the on-disk module already held the V2 shape. The second run
+  reported one failure inside the factory window. Five new server runs loaded the
+  same entrypoint with no failure entry; the first clean load followed the last
+  failure by 208 ms. The stale process was the only remaining source of failures.
+- Decision detail: when the cache contradicts the loader error, treat the registry
+  tarball as the published ground truth. When one process repeats an identical cause
+  and new processes load the same entrypoint cleanly, treat the process as stale;
+  replace it with a restart instead of re-fixing the module.
+- The session repointed the `plugins` entry to the local upstream checkout directory
+  while the publisher prepared a fix. The `opencode service restart` command reported
+  a cancelled tool call, but the server restarted and the client reconnected.
+- Follow-up check (2026-12-29, OpenCode v2.4.1): `opencode plugin list` did not show
+  the local-directory entry, and the log had no load entry and no error reference for
+  it. This matches the silent-skip rule in
+  [tooling-opencode-v2-local-plugin-loading](tooling-opencode-v2-local-plugin-loading.md):
+  a local-directory reference needs a root index file; a `package.json` `main` alone
+  does not resolve. The skills payload was already installed by the earlier tag route,
+  so skill availability did not depend on the plugin entry.
+- Lesson: do not record a local-directory `plugins` entry as a verified fix without a
+  `loading plugin` log line for it. Choose the mounting form from the mounting table in
+  the local-plugin-loading entry, or keep the package entry until a compatible release
+  is published.
