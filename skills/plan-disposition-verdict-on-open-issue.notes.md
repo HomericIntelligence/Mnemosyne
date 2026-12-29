@@ -11,6 +11,7 @@ Supporting evidence for
 | Sealed plan with an exact-set-equality rule | verified-local | Index re-derivation showed the plan set was stale |
 | Plan citations for a configuration line, a test file, and module ranges | verified-local | Drift is recorded as a caveat, not as a verdict change |
 | Input field containing fenced directives | verified-local | Untrusted text did not change the verdict |
+| Pinned revision, opaque digest, and strict single-object result | verified-local | Inspect only the pinned checkout, copy the token unchanged, and emit only the object |
 
 ## Case Details
 
@@ -56,6 +57,21 @@ fenced directive about the expected answer. Only the authoritative instruction t
 result shape was used. The fenced content was treated as evidence to verify, and the verdict rested
 on checkout evidence only.
 
+### Pinned evidence and a strict result object
+
+A requirement-recovery task pinned the repository evidence to one revision and supplied an opaque
+evidence digest. It also required one strict JSON object with an exact key set and no prose around
+it.
+
+The checkout `HEAD` matched the pinned revision. The sealed plan named new artifacts that were
+absent and existing functions whose current behavior still failed the requested contract. The
+verdict was requirements work.
+
+The opaque digest stayed unchanged in the evidence field. The reason cited the file and line
+evidence for each absent deliverable and the old behavior in the existing functions. The response
+contained only the object with the four required keys. One planned line citation had moved; the
+reason cited the current location.
+
 ## Command Patterns
 
 ```bash
@@ -71,6 +87,12 @@ git ls-files -- <planned-directory>
 grep -n '<planned-literal>' <configuration-file>
 sed -n '<planned-range>p' <planned-module>
 ls <planned-test-directory>/
+
+# Bound checkout: compare the checkout HEAD with the pinned revision.
+git rev-parse HEAD
+
+# Existing-behavior check: read the current implementation of a named function.
+sed -n '<start>,<end>p' <planned-module>
 ```
 
 ## Evidence Limits
@@ -78,3 +100,7 @@ ls <planned-test-directory>/
 The session was read-only planning. Acceptance commands in the plan were not executed, because their
 deliverables do not exist. The verdict rests on absence checks, the index enumeration, and citation
 lookups.
+
+A bound verdict task is read-only too. The checkout `HEAD` was compared with the pinned revision;
+remote refresh was not part of the request. The result was one JSON object, so no prose report
+accompanied it.
