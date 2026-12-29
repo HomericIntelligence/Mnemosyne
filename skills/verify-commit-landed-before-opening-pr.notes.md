@@ -77,3 +77,30 @@ the complete output.
   not depend on them.
 - No CI evidence was collected for the related skills. The commit-graph check
   is local and deterministic.
+
+## Second incident: rejecting gate behind a piped commit
+
+A later session hit the same "No commits between \<base\> and \<head\>"
+error from a different abort cause.
+
+- The command was `git add -A && git commit -S -s -m "<message>" 2>&1 | tail -2 && git push ...`.
+- The pre-commit type checker rejected one un-narrowed union annotation in a
+  test file. The commit aborted; the tree was unchanged and there was no
+  formatter rollback.
+- The pipeline exit status was `tail`'s 0. The `&&` chain therefore ran the
+  push, which created the remote branch at the base commit.
+- The tail slice showed the last passing hook line only, so the failure looked
+  like success.
+- The next pull-request creation failed with "No commits between \<base\> and
+  \<head\>" because the branch had no commits above the base.
+- Inspection with `git log --oneline -2` and `git status --porcelain` showed the
+  base head and the still-modified files.
+- Recovery: fix the reported diagnostic and commit again (the commit then
+  landed), then replace the remote head with a leased force-push bound to the
+  observed remote commit: read the remote head with `git ls-remote`, then
+  `git push --force-with-lease=refs/heads/<branch>:<remote_oid> --no-follow-tags`.
+  A bare force was not used.
+
+The durable check is unchanged: `git log --oneline <base>..HEAD` before the
+push. The addition is to keep the commit's own exit status in the control
+flow.
