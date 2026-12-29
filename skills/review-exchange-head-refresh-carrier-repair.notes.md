@@ -874,3 +874,56 @@ validated candidate, add the missing answers in ledger order, recompute the
 visible digest, and reduce again. For untouched paths, byte-identity between
 the two reviewed heads plus the unchanged receipts is a sufficient revalidation
 record.
+
+## Variant (2026-11-01): caller-omitted required answers withheld
+
+In a parallel author-response invocation on the same exchange state (round 2,
+`awaiting_author`; one open required finding, two `resolved` required findings,
+three nonblocking findings; the head moved inside the declared path scope),
+the caller instruction authorized an answer for the open required finding
+only. It stated that the nonblocking findings need no answers and gave no
+answer for the two terminal required findings.
+
+### Verification before preparation
+
+- The forge target resolved `OPEN`; the base was unchanged; the head was the
+  new revision.
+- Three carriers were present in provider order (a round-1 state, the round-1
+  author event, and the round-2 state). Each extracted and verified. Reducing
+  the round-1 state with the round-1 author event derived exactly the round-2
+  state's recorded `prior_state_sha256`.
+- The reviewed-scope digest recomputed from the live pull-request metadata
+  equaled the round-2 state's `artifact_binding.sha256`. The head commit's
+  changed paths were a subset of the declared scope set, so
+  `scope_change_reason` was null.
+- The retained requirements digest was reproduced only with the same explicit
+  requirement selection as the earlier rounds (one non-closing
+  requirement-issue binding). A collector run with no requirement flag bound
+  the empty set and a different digest.
+- The candidate `author_response` event bound the current logical state
+  digest, the new head revision, the unchanged scope set, and the single
+  instructed answer.
+
+### Rejection and withholding
+
+`review_exchange.py reduce` on the candidate event exited 1:
+
+> The author response must cover every required finding that needs an answer
+> or artifact revalidation.
+
+The event changed `artifact_binding.revision`, so the reducer also required
+answers for the two `resolved` required findings. Those answers had no caller
+authorization, and the instruction was not inferred from the repair evidence,
+the prior carrier, or the commit message. The transition was withheld with
+zero forge writes (no carrier, no label, no thread change), and each
+unanswered finding was reported by identifier and state for explicit caller
+instructions. The verified chain replay, covered binding values, and the
+prepared answer for the open required finding were kept for reuse.
+
+### Reusable point
+
+Enumerate the required-answer set from the verified state, not from the
+instruction list. A missing caller-authorized answer for any active or
+terminal required finding makes the transition incomplete; do not invent it.
+Confirm the coverage rejection with the offline reducer, withhold with zero
+forge writes, and report the unanswered findings by identifier and state.
