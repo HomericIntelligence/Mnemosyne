@@ -22,7 +22,7 @@ tags:
 | ------- | ------- |
 | **Date** | 2026-12-29 |
 | **Objective** | Keep only the replicas that the load needs, down to the floor, and fill each replica before you keep another one. |
-| **Outcome** | The moving-average and waiting-aware rule passed unit tests, simulation and code review. It did not run in production. An earlier rule that added a replica only after a queue wait did run, and latency rose several-fold. The multi-path drain rules come from code review. |
+| **Outcome** | The moving-average and waiting-aware rule passed unit tests, simulation and code review. It later ran in production, where the desired count did not come down while a few requests waited. An earlier rule that added a replica only after a queue wait let latency rise several-fold. The multi-path drain rules come from code review. |
 
 ## When to Use
 
@@ -124,6 +124,7 @@ release   = one replica, only after `fits` held for the full idle window
 | 9 | Add a drain to each stop path and test each path alone. | Found in review: two correct paths could remove every route of a pool in one pass, and a floor check counted replicas that were leaving. | Share the removal count, exclude leaving replicas and test the combination. |
 | 10 | Remove the route and read the engine as idle in the same pass. | Found in review: a request on its way can be invisible, so the replica could stop at once. | Take the first idle reading in a later pass. |
 | 11 | Give the new rule the credit for the drop in held accelerators. | A restart in the same period had cancelled most of the held capacity. | Compare periods with no restart or manual change, or state the confound. |
+| 12 | Let waiting requests under the target release a replica, but keep `waiting == 0` on the step that lowers the desired count. | In production the desired count only rose: many up steps and no down step. It stayed at more than twice the planned total while replicas were about one third full. | Use one release condition on every path that lowers a count. Test that the desired count falls under light waiting load. |
 
 ## Results & Parameters
 

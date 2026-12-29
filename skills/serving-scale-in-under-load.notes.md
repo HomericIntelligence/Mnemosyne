@@ -69,3 +69,13 @@ fleet-wide floor count that included replicas that were leaving; a restart drain
 that could accept an idle reading in the pass that removed the route; and two
 borrowed nodes that drained at the same time after two parts were combined. Each
 path had passed its own tests.
+
+## Production observation of the moving-average rule
+
+One pool, read-only, after several days. The desired count was more than twice
+the total that the planner itself asked for, and more than three times the
+serving count. The serving replicas were about one third full and a few requests
+waited in the engine. The step that lowers the desired count required zero
+waiting requests, so it did not run: the log held many up steps and no down step.
+A useful first check for this fault is to count up and down steps over several
+days. Why requests waited at this low fill was not measured.
