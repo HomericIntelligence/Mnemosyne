@@ -418,3 +418,33 @@ the published plan comment controls when the two differ.
 
 Limit: read-only knowledge capture from the session record and pull-request history. No
 private identifiers are retained in this entry.
+
+## v3.22.0 — premise confined to a preserved-work branch (2026-12-29)
+
+Source evidence: one planning session for a defect record filed during an incident. The
+issue body claimed the defect was present on the default branch and in a named deployed
+release. The file the issue cited existed at the base commit, but no line in it used the
+attribute the issue named, and no call site used the helper signature the issue assumed.
+
+Checks and results (generalized):
+
+- The premise token had zero matches in the cited file and in the repository tree at the
+  base commit.
+- `git log --all --oneline -S '<token>' -- <file>` returned exactly one commit, dated before
+  the issue, on a branch held by an open pull request marked "do not merge" that preserved
+  uncommitted incident bring-up fixes for later porting.
+- The named deployed release commit also had zero occurrences of the premise token.
+- The base commit already carried the issue's required behaviors. Four existing test nodes
+  covering the withdrawal round trip, the absent-record return value, the generation guard,
+  and a parametrized lock case passed at the base commit in a detached worktree.
+- Triage of the issue's test list found one uncovered bullet: a stored record that belongs to
+  another owner must be preserved rather than withdrawn. The production code enforced a
+  stronger whole-identity check, but no test called the withdrawal function with a mismatched
+  record. The plan added one residual behavior test (tamper one schema-valid identity field,
+  assert the refusal exception and that the record file remains) and kept the rest as a
+  verified closeout with a port-guard note for the future port.
+- The reviewed plan then received a reviewer GO and stopped for finalization.
+
+Limits: the local test run covered the four cited nodes only; full-suite green at the base
+came from a hosted CI run bound to the exact base commit. The review round was not performed
+by the author session.
