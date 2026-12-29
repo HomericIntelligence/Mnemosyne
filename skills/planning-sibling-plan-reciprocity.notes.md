@@ -19,6 +19,8 @@ Privacy-safe session details for [planning-sibling-plan-reciprocity.md](planning
 
 5. **Sibling state claims.** Each sibling plan stated that the other siblings had no published plan at its plan time. Direct `gh issue view` reads showed both siblings carried plan-approval labels and published plan comments, and that the adjacent issue and parent index had no plan comment yet.
 
+6. **Misattributed boundary row.** A second authoring session in a similar wave attributed one excluded boundary assignment to two approved sibling plans in its evidence bullet after the row was read in one. A per-comment phrase lookup found the row in one sibling plan comment only; the second sibling plan's boundary named different concerns. The review recorded a minor nonblocking finding; a terminal approval sealed the plan, so the correction stayed in the review record. The plan scope, boundary table, and subject assignment were unchanged.
+
 ## Verification commands (generalized)
 
 ```bash
@@ -26,6 +28,8 @@ git log --all --oneline -- <path>                 # empty output = path absent f
 git log --all --oneline -- <other-path> | head -1 # last change to the sibling artifact
 gh pr view <pr> --json files --jq '.files[].path' # changed-file list of the named PR
 gh issue view <n> --json state,labels,title       # live state, label, and tier
+gh api repos/<owner>/<repo>/issues/comments/<plan-comment-id> --jq .body \
+  | grep -io '<row phrase>'                       # per named comment: confirm the attributed item
 grep -m1 '^version:' <knowledge-checkout>/skills/<lesson>.md
 git -C <knowledge-checkout> rev-parse HEAD
 ```

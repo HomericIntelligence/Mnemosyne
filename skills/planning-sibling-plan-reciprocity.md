@@ -1,9 +1,9 @@
 ---
 name: planning-sibling-plan-reciprocity
-description: "Plan one issue in a wave of concurrently planned sibling issues whose plans are already approved. Use when: (1) the new plan must declare what it does not own and which component or sub-component owns each excluded concern, and sibling plans already publish boundary tables; (2) two sibling plans name different owners for the same excluded concern; (3) a sibling plan carries a provenance claim (file-history attribution, live issue state, knowledge-base lesson version) that the new evidence base would cite; (4) two sibling pages both describe one shared mechanism and need an explicit ownership split."
+description: "Plan one issue in a wave of concurrently planned sibling issues whose plans are already approved. Use when: (1) the new plan must declare what it does not own and which component or sub-component owns each excluded concern, and sibling plans already publish boundary tables; (2) two sibling plans name different owners for the same excluded concern; (3) a sibling plan carries a provenance claim (file-history attribution, live issue state, knowledge-base lesson version) that the new evidence base would cite; (4) two sibling pages both describe one shared mechanism and need an explicit ownership split; (5) the evidence base attributes a boundary row or provenance sentence to one or more named sibling plans, and you did not read the quoted item in each named plan comment."
 category: tooling
 date: 2026-12-29
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 tags:
   - planning
@@ -13,6 +13,8 @@ tags:
   - provenance
   - evidence-base
   - verify-before-cite
+  - attribution-verification
+  - claim-source-lookup
   - ownership-split
 ---
 
@@ -33,6 +35,7 @@ tags:
 - Two sibling plans name different owners for the same excluded concern.
 - Two sibling plans both describe one shared mechanism, state machine, or evolution, and the new plan must say which page owns what.
 - You intend to copy a file-history attribution, a live issue state, or a knowledge-base lesson version from a sibling plan into the new evidence base.
+- The evidence base attributes a specific boundary row, owner reference, or provenance sentence to one or more named sibling plans, and you did not yet read the quoted item in each named plan comment.
 - Sibling plans disagree on whether the other siblings have published plans or which labels they carry.
 
 ## Verified Workflow
@@ -55,6 +58,11 @@ git log --all --oneline -- <path>             # empty output = path never existe
 gh pr view <pr> --json files --jq '.files[].path'    # what the named PR actually changed
 grep -m1 '^version:' <knowledge-checkout>/skills/<lesson>.md   # version actually present
 git -C <knowledge-checkout> rev-parse HEAD    # bind lesson citations to this revision
+
+# 4. Confirm each evidence attribution in the exact comment named as its source;
+#    repeat for every cited comment.
+gh api repos/<owner>/<repo>/issues/comments/<plan-comment-id> --jq .body \
+  | grep -io '<row or claim phrase>'
 ```
 
 ### Suggested Approach
@@ -71,7 +79,9 @@ git -C <knowledge-checkout> rev-parse HEAD    # bind lesson citations to this re
 
 6. **Verify sibling state claims before using them as dependency context.** Sibling plans can contradict each other about which siblings already have published plans, and their plan-time snapshots predate the new plan. List the live labels and plan comments for each sibling cited, and record that quote-time fact.
 
-7. **Keep the checks inside the new plan's evidence base.** Report the command, its actual output (including empty output), and the base commit or checkout revision that produced it. Do not request edits to the sibling plans; their boundary rows and provenance belong to their own reviews.
+7. **Attribute each claim to the exact sibling plan comment where you read it.** When an evidence sentence names a sibling plan as the source of a boundary row, an owner reference, or a provenance claim, confirm that the item occurs in that comment body. Search each named comment separately with a case-insensitive phrase match; a table row capitalizes its first word. Do not extend an attribution from the sibling you read to another sibling with a similar table. Cite only the sibling plan comment that carries the item. A wrong attribution leaves the plan scope and boundary table intact and is a minor nonblocking finding; after a terminal GO the sealed plan cannot change, so the correction stays in the review record.
+
+8. **Keep the checks inside the new plan's evidence base.** Report the command, its actual output (including empty output), and the base commit or checkout revision that produced it. Do not request edits to the sibling plans; their boundary rows and provenance belong to their own reviews.
 
 ## Failed Attempts
 
@@ -82,6 +92,7 @@ git -C <knowledge-checkout> rev-parse HEAD    # bind lesson citations to this re
 | Combine two sibling owner references for one concern | Two sibling plans excluded the same concern but named different owner issues. | One reference was the sub-component page and the other the parent component index; combining them mis-states ownership. | Read the live issue titles and select the reference whose tier matches the plan boundary; note the sibling divergence. |
 | Trust sibling boundary tables without the reverse check | Named sibling owners in the new table but did not verify the sibling rows that point back at the new subject. | The reciprocal ownership existed only in the siblings; the new page could claim more or less scope than the approved siblings assigned to it. | Check the reverse rows: every subject that a sibling delegates to this plan must appear as owned here, with the split stated. |
 | Treat an approved sibling plan as verified evidence | Assumed every provenance sentence in a reviewer-approved sibling plan was current and correct. | Reviewer approval covers the plan at its base commit; a direct reading still found an inaccurate attribution and version citations that did not reproduce. | Verify each claim that is cited; approval is not evidence for a provenance sentence. |
+| Attribute a boundary row to two sibling plans after reading it in one | The evidence bullet named two approved sibling plans as the source of the same boundary assignment. | A per-comment lookup found the row in one sibling plan only; the other sibling plan's boundary named different concerns. Review recorded a minor nonblocking finding, and a terminal approval sealed the plan before correction. | Cite only the sibling plan comment where the row was read; run the case-insensitive phrase lookup against each named comment before publication. |
 
 ## Results & Parameters
 
@@ -92,6 +103,7 @@ boundary_row:   excluded concern | owning component or sub-component (issue)
 reverse_check:  every sibling "not owned here -> <this subject>" row is owned here
 split_row:      shared mechanism | page A owns X | page B owns Y (mirrored in both plans)
 provenance:     claim | re-derived command | observed output | base commit or checkout revision
+attribution:    claim or row | exact sibling plan comment where read | per-comment lookup output
 owner_ref:      one live issue reference whose tier matches the plan boundary
 ```
 
@@ -99,6 +111,7 @@ owner_ref:      one live issue reference whose tier matches the plan boundary
 
 - A boundary table that agrees in both directions with every approved sibling plan, with one owner reference per excluded concern.
 - An evidence base whose file-history facts come from `git log --all` and named-PR file lists, and whose lesson versions come from the inspected knowledge checkout revision.
+- An evidence base whose claim attributions exist in the exact sibling plan comment named for each claim.
 - One recorded note for each sibling contradiction that was resolved, with the evidence that decided it.
 
 ## Verified On
@@ -106,6 +119,7 @@ owner_ref:      one live issue reference whose tier matches the plan boundary
 | Project | Context | Details |
 | --- | --- | --- |
 | Multi-session documentation wave planning | Two approved sibling plans with reciprocal boundary rows, one conflicting owner reference, one inaccurate file-history attribution, and lesson version citations that differed from the local checkout | [notes](planning-sibling-plan-reciprocity.notes.md) |
+| Multi-session documentation wave planning — claim attribution | An evidence bullet attributed one boundary row to two sibling plans after reading it in one; the reviewer confirmed one source and filed a minor nonblocking finding under a terminal approval | [notes](planning-sibling-plan-reciprocity.notes.md) |
 
 ## References
 
