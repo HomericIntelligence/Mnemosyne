@@ -713,3 +713,72 @@ carrier review on the artifact, so no replacement exchange on that artifact
 unblocks delivery. Stop with one blocker comment, keep the state label, leave
 the valid source-review findings in place, and route to owner human-decision
 completion or an authorized record repair.
+
+## Source case (2026-10-08): decision-required derivation and authority-payload pre-verification
+
+A v2-envelope pull-request exchange carried a state carrier (round 1), one
+author-event carrier, and a state carrier at round 2 whose compressed fence
+decoded to a `decision_required` state with `next_action = human_decision`.
+The head had moved twice since the round-2 binding. The derivation was
+read-only: it produced the record a person must publish, with zero forge
+writes.
+
+### Chain replay
+
+- `extract` accepted all three carrier bodies with exact forge bytes. Two
+  non-carrier prose reviews and the empty reviews rejected with "The document
+  must contain exactly one review-exchange carrier."
+- `verify` accepted all three envelopes and replayed the complete ledger. The
+  intermediate state derived by reducing the round-1 state with the author
+  event is never published; its derived digest equals the next reviewer
+  event's recorded prior-state binding. Reducing that derived state with the
+  round-2 event reproduced the published round-2 envelope digest byte-exact.
+- The round-2 decision record reported `phase = decision_required`,
+  `next_role = human`, `reason = scope_growth_without_progress`. The recorded
+  `stop_reason` field on the round-2 reviewer event is the explicit string
+  `scope_growth_without_progress`. In an earlier exchange the recorded field
+  was null while the decision reason derived the same string.
+
+### Gate probes (dry runs)
+
+- An author-response head-refresh event with all finding answers rejected with
+  "A decision-required state accepts only an authoritative decision or
+  reframe." Evaluating the refresh predicate directly showed every precondition
+  true (author response event, decision-required phase, pull request surface,
+  round below the limit, changed artifact revision); the recorded stop reason
+  alone made the predicate false.
+- A reframe event with the retained requirements digest rejected with "A
+  reframe must bind a new requirements identity."
+- A human decision with an `accept_risk` item on an open finding rejected with
+  "Risk acceptance must answer an author risk request." A `select_closure`
+  decision for all active required findings reduced cleanly to
+  `awaiting_author` at the same round with findings in `still_present`, but the
+  surface authority-transition workflow requires the retained artifact revision
+  to equal the current head and stops stale state before reduction.
+
+### Requirements digests and candidate records
+
+- The strict evidence collector exited 0 at the exact base and head for two
+  candidate selections: no requirement flag (the pull request closed no issue,
+  so this bound the empty set) and one explicit requirement-issue flag. Neither
+  live digest reproduced the exchange's retained requirements digest; the
+  requirement source had been edited after the exchange started.
+- Candidate reframe records used a fresh exchange identifier, prior state null,
+  the current logical state digest as the superseded state binding, the current
+  artifact binding, the superseded exchange identifier list, and an empty
+  decision list. Both reduced with exit 0 and the state-level action-context
+  verifier accepted each canonical record body against its resulting envelope.
+- Contract check: the action-context verifier builds its expected record from
+  the resulting state, so the record must carry the new live requirements
+  digest, the new exchange identifier, and the superseded state digest. A
+  record carrying the retained digest fails there (observed in an earlier
+  exchange) even when the reduce accepted the event.
+
+### Reusable outcome
+
+For a decision-required exchange at a moved head, the member can compute the
+exact reframe authority payload offline: prove the recorded stop-reason gate,
+collect the live requirements digest for each candidate selection, dry-run the
+reframe reduce, and run the action-context authority check on the candidate
+record. The person publishes the record. No agent-side write substitutes for
+it.
