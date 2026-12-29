@@ -58,6 +58,34 @@ The member count of a closed state vocabulary comes from `__members__` on each e
 from the union of names: several stages can declare `ENTER`. A source-derived pin test can assert
 both numbers and the equality of each stage's enum members with its handler table.
 
+## Deriving the member set from the handled-state source
+
+- The handled-state set is the key set of the stage's state-to-handler dispatch table. The quoted
+  literals in the stage module are not a complete source: a collaborator module can own most
+  handlers, and the module only forwards to the table. A literal sweep of the module missed most
+  handled states in the review case that produced this note.
+- Entry states come from the entry branch. A branch that accepts both an empty state and one entry
+  name, such as `state in ("", ENTER)`, must be enumerated too, and the dispatch filter that uses
+  the same comparison belongs in the sweep.
+- Substring matching is unsafe. A short state name can be a substring of longer compound state
+  names, so a plain text sweep reports hits for a member that no handler owns. Use whole-token
+  matching, and compare the result with the dispatch table.
+- Pin both counts and the equality: each stage enum equals the dispatch-table keys plus its legacy
+  members; the handled-state set equals the enum members; sum the member counts across enums and
+  pin the total. The startup preflight enforces the equality at runtime; the test enforces it at
+  review time.
+
+## Legacy durable states
+
+- A durable record stores the state name. When code removes a flow, durable items can still hold
+  the removed state after a restart or a rollback to an older binary.
+- The closed enum must include the removed state as a member, the stage must keep its handler or
+  reroute branch, the handled-state set must include it, and a restart test must drive a durable
+  item from that state to the reroute target.
+- Keep the legacy member until the durable format ages out. A decision record states this
+  retention rule. Without the member, validation rejects the resumed item and the reroute branch
+  never runs.
+
 ## Cost model observed in the source work
 
 - Comparison and branch sites: about 165. They need no edit after the `StrEnum` change.
