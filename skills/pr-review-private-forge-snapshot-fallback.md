@@ -1,15 +1,16 @@
 ---
 name: pr-review-private-forge-snapshot-fallback
-description: "Bind immutable pull-request review evidence when the bounded snapshot materializer cannot authenticate to a private forge. Use when the helper prints only its generic failure text on a private repository, when the local checkout is shallow, when a complete checkout under the caller's control already holds both reviewed revisions, or when a complete authenticated clone can supply the same verification invariants."
+description: "Bind immutable pull-request review evidence when the bounded snapshot materializer fails closed. Use when the helper prints only its generic failure text on a private or public repository, when the local checkout is shallow, when a complete checkout under the caller's control already holds both reviewed revisions, or when a complete authenticated clone can supply the same verification invariants."
 category: tooling
-date: 2026-10-27
-version: "1.1.0"
+date: 2026-12-29
+version: "1.2.0"
 user-invocable: false
 verification: verified-live
 tags:
   - pr-review
   - snapshot
   - private-repository
+  - public-repository
   - authentication
   - credential-helper
   - sanitized-git-environment
@@ -24,19 +25,20 @@ tags:
 | Field | Value |
 | ------- | ------- |
 | **Date** | 2026-10-27 |
-| **Objective** | Bind the exact reviewed base and head for a pull request on a private forge when the bounded snapshot materializer cannot fetch, with verification invariants equivalent to the helper. |
-| **Outcome** | Successful. Strict evidence collection bound the pull request artifact after the helper failed. The terminal review delivery passed its exact-head checks. A later exchange bound the same invariants from an existing complete checkout: the strict collector took its local path, so no fetch and no credentials were necessary. |
+| **Objective** | Bind the exact reviewed base and head for a pull request on a private or public forge when the bounded snapshot materializer cannot fetch, with verification invariants equivalent to the helper. |
+| **Outcome** | Successful. Strict evidence collection bound the pull request artifact after the helper failed. The terminal review delivery passed its exact-head checks. A later exchange bound the same invariants from an existing complete checkout: the strict collector took its local path, so no fetch and no credentials were necessary. A third exchange on a public repository also got the generic helper failure; the existing-checkout branch bound the evidence with no fetch. |
 
 ## When to Use
 
 Use this skill when all or some of these conditions apply:
 
-- The snapshot materialization helper fails on a private repository and prints only a generic failure message. Its bounded child discards the git stderr, so the true diagnostic stays hidden.
+- The snapshot materialization helper fails on a private or public repository and prints only a generic failure message. Its bounded child discards the git stderr, so the true diagnostic stays hidden.
 - The forge rejects anonymous HTTPS reads. The helper sanitizes the git environment of its child process: it sets the global and system configuration to `/dev/null`, removes credential helpers, and disables terminal prompts. On a private repository the fetch then fails with an authentication error.
+- A public repository also gets the generic failure. Credential removal cannot cause it there. Use the no-fetch branch when a non-shallow checkout holds both revisions, and report the child cause as unverified.
 - The local checkout is shallow, so strict evidence collection fails closed with a non-shallow requirement before it can use local objects.
 - A normal host-authenticated fetch to the same repository succeeds outside the sanitized environment.
 - A non-shallow checkout under the caller's control already holds the base and the head revisions as objects. Run the strict collector from that checkout: it binds the snapshot from the local object database. This path starts no fetch, so it needs no credentials.
-- Do not use this skill when git objects are absent but the forge can serve them. For that failure mode, use [prematerialize-git-objects-before-fail-closed-verification](prematerialize-git-objects-before-fail-closed-verification.md). The two recovery branches are different: this skill repairs authentication; the other repairs an incomplete object store.
+- Do not use this skill when git objects are absent but the forge can serve them. For that failure mode, use [prematerialize-git-objects-before-fail-closed-verification](prematerialize-git-objects-before-fail-closed-verification.md). The two recovery branches are different: this skill bypasses the bounded materializer when both revisions are already local; the other repairs an incomplete object store.
 
 ## Verified Workflow
 
@@ -83,7 +85,7 @@ python3 <skill-scripts>/collect_evidence.py \
 
 ### Suggested Approach
 
-1. Do not infer the cause from the generic message. Replay the failing fetch outside the bounded sandbox, first with the normal environment and then with the helper's exact git environment. The sanitized-environment run is the discriminating test. If it fails with an authentication prompt-disabled error, the cause is credential removal, not resources, network, or missing objects.
+1. Do not infer the cause from the generic message. Replay the failing fetch outside the bounded sandbox, first with the normal environment and then with the helper's exact git environment. The sanitized-environment run is the discriminating test. If it fails with an authentication prompt-disabled error, the cause is credential removal, not resources, network, or missing objects. On a public repository the sanitized fetch cannot fail on credentials. If it succeeds, the child failure has another host-side cause. Do not diagnose that cause further when a non-shallow checkout holds both revisions: use the no-fetch branch and report the cause as an unverified limit.
 2. Isolation and quota settings are not the cause when the manual bounded steps pass. Recreate them once to rule them out, then stop repairing them.
 3. Prefer the no-fetch branch. When a non-shallow checkout under the caller's control already holds the base and the head revisions as objects — the shallow check prints `false` and both object identifiers resolve — run the strict collector from that checkout with every `--expected-*` binding. The collector binds the snapshot from the local object database and never starts its isolated fetch; this path needs no credentials. Skip steps 4 and 5. Do not use this branch for a clone that another process can move.
 4. Acquire the snapshot under normal host permissions only after the identity of the review target is bound: captured base OID, captured head OID, host, repository, number, and URL. Fetch named scratch refs. Do not reuse a pre-existing clone that another process can move.
@@ -100,6 +102,7 @@ python3 <skill-scripts>/collect_evidence.py \
 | Attempt 2 | Replicated the bounded materialization steps by hand, but with the normal shell environment. | Every step passed, so the failure was first attributed to the sandbox itself. | A replication that drops one significant variable selects a false cause. Replicate the full environment of the child, not only its commands. |
 | Attempt 3 | Ran strict evidence collection from the local shallow checkout to avoid a new clone. | The collector failed closed: it requires a non-shallow repository. | The shallow-cancellation check runs before the object reads. The fallback must supply complete history, not only the two commits. |
 | Attempt 4 | Re-ran the strict collector from outside any checkout of the target repository, although a complete checkout with both revisions existed on the host. | With no local object database in reach, the collector started its isolated fetch; the sanitized environment removed the credential configuration and the private forge rejected the anonymous read. | Try an existing checkout first: when it is non-shallow and holds both revisions, the collector binds the snapshot from local objects and needs no credentials. Re-materialize only when no such checkout exists. |
+| Attempt 5 | Ran the strict collector outside any checkout of a public repository. The materialization helper failed with its generic message again. | A direct fetch of the same base branch and pull request head from the same host succeeded, so credential removal was not the cause. The bounded child hides its own diagnostic. | The generic failure is not limited to private forges. When a non-shallow checkout holds both revisions, run the collector from it. Report the unverified child cause as a limit. |
 
 ## Results & Parameters
 
@@ -136,6 +139,7 @@ collector_bindings:
 | --------- | --------- | --------- |
 | Private automation monorepo (privacy-generalized) | Architecture-first review of a lifecycle fix on a private forge; the bounded materializer could not authenticate; evidence bound through this fallback; a terminal GO was delivered on the exact reviewed head. | See [pr-review-private-forge-snapshot-fallback.notes.md](pr-review-private-forge-snapshot-fallback.notes.md). |
 | Private automation monorepo (privacy-generalized) | Evidence binding for a chained review round: the strict collector ran from an existing complete checkout, bound the exact base and head with no fetch, and the reviewer carrier published and readback-verified byte-exact. | See [pr-review-private-forge-snapshot-fallback.notes.md](pr-review-private-forge-snapshot-fallback.notes.md). |
+| Public repository (privacy-generalized) | The bounded materializer failed with only its generic message; a direct fetch to the same repository succeeded. The strict collector ran from the review worktree, which held both revisions, and bound the reviewed-scope and requirements digests with no fetch. | See [pr-review-private-forge-snapshot-fallback.notes.md](pr-review-private-forge-snapshot-fallback.notes.md). |
 
 ## References
 
