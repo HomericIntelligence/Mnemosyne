@@ -118,3 +118,35 @@ same timestamp+count trick can be applied to a synthesized header.
   crontab denied by policy, no systemd user bus), so the operational mode
   delivered was a manual re-run command; the 12 s incremental cost makes that
   acceptable.
+
+## HTTP session export path (verified 2026-12-29)
+
+A second export path uses the service API instead of the database file. Values
+come from one fleet export on a running OpenCode V2 service that reported
+version 2.0.24.
+
+- Endpoint: `opencode api get /api/experimental/session/<session-id>/export`.
+  Response shape: `{"data": {"info": {...}, "messages": [...]}}`. The endpoint
+  ignores a `?format=jsonl` query parameter and returns the same JSON object.
+- Output layout: `<root>/<year>/<month>/<session-id>.jsonl`, with the year and
+  month taken from `info.time.created`. Each file has one
+  `{"type": "info", ...}` line, then one `{"type": "message", ...}` line per
+  message.
+- Authentication: a direct HTTP request to the service URL without the CLI
+  credentials returned HTTP 401. `opencode api` worked without extra setup.
+- Command lookup: a Python subprocess got `FileNotFoundError` for `opencode`
+  even though the interactive shell resolved the same command. The verified run
+  used the absolute binary path.
+
+### Truncation measurements
+
+| Attempt | Configuration | Result |
+| --- | --- | --- |
+| First fleet run | 16 parallel subprocess workers, no payload validation | Worker output often failed JSON parsing (`malformed export response`), and the run crashed with `UnicodeDecodeError: 'utf-8' codec can't decode byte 0xe2 in position 327679: unexpected end of data` |
+| Serial re-check of three failed sessions | One request at a time | Complete payloads: 5,361,420 bytes / 1,250 messages; 1,280,342 bytes / 89 messages; 799,091 bytes / 133 messages |
+| Rerun | 4 workers, parse validation before writing, up to 6 retries with backoff | 617 JSONL files present under one month directory; sampled lines parsed as valid JSON |
+
+The truncation was intermittent and load-dependent: the same session that
+failed under 16 workers returned a complete payload in a serial request. The
+recovery is parse-validate and retry at a lower worker count, not a change to
+the request.
