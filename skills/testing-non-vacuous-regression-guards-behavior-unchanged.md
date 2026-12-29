@@ -1,10 +1,10 @@
 ---
 name: testing-non-vacuous-regression-guards-behavior-unchanged
 license: BSD-3-Clause
-description: "Assess whether regression guards distinguish meaningful behavior changes when the implementation stays unchanged; use discriminating inputs and optional mutation checks. When an upstream validation layer rejects the same invalid input first, bind the guard test to the layer that owns the decision. When the guarded branch selects between two derivation rules, choose a fixture where the two rules produce different values. When a review-helper default selects the guarded branch or its root set, verify that the fixture pins the production root explicitly."
+description: "Assess whether regression guards distinguish meaningful behavior changes when the implementation stays unchanged; use discriminating inputs and optional mutation checks. When an upstream validation layer rejects the same invalid input first, bind the guard test to the layer that owns the decision. When the guarded branch selects between two derivation rules, choose a fixture where the two rules produce different values. When a review-helper default selects the guarded branch or its root set, verify that the fixture pins the production root explicitly. When an earlier guard in the same function consumes the fixture value, choose a reachable value that reaches the branch under test and keep a separate test for the guard."
 category: testing
 date: 2026-11-24
-version: "1.4.0"
+version: "1.5.0"
 user-invocable: false
 verification: unverified
 tags:
@@ -18,6 +18,8 @@ tags:
   - rule-selection-guard
   - coincident-fixture
   - helper-default-selection
+  - guard-sequence
+  - fixture-reachability
   - test-targeting
   - planning
   - hephaestus
@@ -34,7 +36,9 @@ history-cleanup-date: "2026-09-20"
 > Exception: the "Layered-validation targeting" and "Rule-selection
 > discriminator" branches below were verified in operation with executed
 > removal-and-rerun mutation checks. The "Helper-default selection" branch
-> was found by static review of a shipping test and was not executed.
+> was found by static review of a shipping test and was not executed. The
+> "Sequential-guard fixture reachability" branch was verified by a source
+> trace and a focused test run.
 
 ## Overview
 
@@ -79,6 +83,10 @@ without proving it would fail under a plausible mutation gates nothing.
   helper resolves from a default when the test omits an argument. A review
   found the test passing only because the default resolved a different store
   than the production call site, so the new guard never ran.
+- The test claims to cover an age, freshness, or window-exit branch, but an
+  earlier guard in the same function returns first for the fixture value. The
+  store's check constraint or ingest validation also forbids that value, so
+  the fixture cannot occur in operation.
 
 ## Verified Workflow
 
@@ -133,6 +141,14 @@ For a behavior-UNCHANGED (docstring/doc-only) fix whose tests "guard" the contra
    production keeps the branch dormant, so the test passes with the guard
    removed. If the unregistered case is itself a supported case, keep one test
    for it and name the case in the docstring.
+
+9. SEQUENTIAL-GUARD FIXTURE REACHABILITY — trace the fixture through each
+   earlier guard in the function before the branch under test. A non-positive
+   guard consumes a negative fixture before an age comparison runs, and a
+   storage CHECK such as `>= 0` forbids the value in production. Use the
+   nearest reachable value on the far side of the target boundary (for
+   example, a positive stale epoch older than the window). Keep one named test
+   for the guard itself.
 ```
 
 ### Detailed Steps
@@ -189,6 +205,15 @@ For a behavior-UNCHANGED (docstring/doc-only) fix whose tests "guard" the contra
    Do not count the test as coverage for the guarded branch until you know the
    branch executed.
 
+9. **Trace the fixture to the branch under test.** Read the guards in order.
+   Stop at the first guard that returns for the fixture. A non-positive guard
+   before an age comparison consumes a negative fixture, so the age branch
+   never runs. Compare the value with the producer and storage constraints
+   (ingest clamp, column CHECK, schema minimum). A value that the store cannot
+   hold proves a state that cannot occur in operation. Choose the nearest
+   reachable value that still crosses the boundary. Give each guard its own
+   named test, and do not rely on a comment to close the gap.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -199,6 +224,7 @@ For a behavior-UNCHANGED (docstring/doc-only) fix whose tests "guard" the contra
 | Boundary-level guard assertion under layered validation | Asserted only the end-to-end delivery error for an earlier selection guard | An upstream validator rejected the same input first, so the test passed with the guard deleted — mis-targeted, not vacuous | Remove the guard to expose the masking; assert on the layer that owns the decision, then repeat the mutation spot-check against that guard |
 | Round trip on a coincident fixture | Wrote a plan with a fixed count of 2 and ran it through a budget rule whose parameters also produced 2 shards; the comment claimed the budget "would pick one shard" | The two rules agreed on the fixture, so deleting the rule-selection guard left the test green. A reviewer found this after merge, and the guard's removal would have reached production untested | Compute both rules' outputs for the fixture. Choose parameters where they differ (a large budget gives 1, the fixed count is 2) and assert the budget-derived value in the test |
 | Helper-default root in a store-selection test | A test omitted the admin-root argument of the shared authoring helper; the new cross-root selection guard never ran | The helper default resolved the deployment's live root while the fixture staged models under the test root, so the guard's root sets stayed equal and the test passed with the guard removed | Bind the test to the root the production call site passes; when the default's own case is supported, keep a named test for it instead |
+| Window-exit test with a negative fixture | Named the test for the age window but fed a negative epoch; the non-positive guard returned first and the column CHECK `>= 0` forbade the value | The test exercised only the earlier guard, so the age-exit branch had no test while the suite stayed green | Use a positive stale value on the far side of the window, and keep a separate named test for the guard |
 
 ## Results & Parameters
 
@@ -320,6 +346,32 @@ Before trusting such a test, resolve the helper default against the production
 call site. If the values differ, the branch is dormant. Pass the production
 value explicitly, or keep a separate named test for the default's case.
 
+### Sequential-guard fixture reachability (branch verified by source trace)
+
+A function can have more than one early return in front of the branch named by
+the test. A non-positive guard (`value <= 0`) before an age comparison consumes
+a negative fixture before the age branch runs. If the store also declares the
+range (`CHECK (value >= 0)`, a schema minimum, or an ingest clamp), the fixture
+state cannot occur in operation.
+
+```python
+# WEAK — the non-positive guard returns first; the age branch never runs.
+stale = {"epoch": -1.0}
+assert fold([stale], now=1200) == []
+
+# STRONG — a reachable stale value crosses the age boundary.
+stale = {"epoch": 100.0}   # age 1100 > window 900
+assert fold([stale], now=1200) == []
+
+# Guard coverage stays in its own named test.
+assert fold([{"epoch": 0.0}], now=1200) == []
+```
+
+Trace each fixture through the guards in order, and compare it with the
+producer and storage constraints. When the fixture is outside the declared
+range, the test covers a state that the store cannot hold. Keep the guard's own
+test separate, so a later change to either branch fails a named test.
+
 ### Residual risks the reviewer should still watch
 
 - The mutation table is a **reasoning aid, not executed proof.** The plan has not
@@ -343,3 +395,4 @@ value explicitly, or keep a separate named test for the default's case.
 | ProjectHephaestus | Issue #1509 re-plan (NOGO → revised) — document the silent `format_type` fallback in `format_output`/`format_system_info` | Planning-only; not executed. Distinct from PR #2853 (which captured the separate "Arm B: document the fallback" learning in `error-message-consistency-optional-dependency-pola` v2.1.0). |
 | Internal CI test-plan runner | Post-merge review finding: a fixed-count round trip did not prove the rule-selection bypass, fixed by a test-only follow-up PR | Executed: with the rule-selection guard removed, the corrected test fails at that guard's error; the guard was restored. The changed test file passed locally; every CI shard passed. |
 | Static review of a cross-root refresh guard | A new strict-store-selection test omitted the helper's admin-root argument while the guard depended on which registered store each pin named | Not executed: static review traced the helper default to a live root while the fixture staged models under the test root, so both root sets stayed equal and the guard never ran. The fix passed the production roots explicitly and named the default's case in a separate docstring. |
+| Internal implementation review | Review thread on a stale-value test for a time-bounded alert lane | Verified by source trace: the `-1.0` fixture hit the non-positive guard, and the `100.0` fixture at `now=1200` hit the window-exit branch. The focused suite passed (71 tests). The stored-value path did not run against a live database. |
