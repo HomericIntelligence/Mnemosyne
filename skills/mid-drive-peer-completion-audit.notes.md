@@ -319,3 +319,73 @@ Observed loop signatures (identifiers generalized):
   review exchange).
 - Commands run: bounded selector and open-PR list at the delivery base;
   validation results are recorded in the pull request and commit.
+
+## Peer commit absorbs the worktree's dirty baseline (2026-11-01)
+
+Environment: a shared repository under parallel agent operation. An assigned
+review-round worktree started on the task branch with uncommitted edits in the
+target file. The edits matched the open review findings and looked like work
+from an interrupted prior attempt.
+
+Observed sequence (identifiers generalized):
+
+- The session recorded the start head, read the forge state, built a harness
+  from the target file's own command blocks, and validated the uncommitted
+  edits against the findings. It added one small prose correction and ran the
+  covering tests.
+- Mid-session, a peer lane committed the pre-existing edits on the same
+  worktree and branch, pushed the commit, resolved all review threads, and
+  posted the round report. The peer snapshot did not include the session's
+  late prose correction.
+- The session later ran `git checkout -- <path>` to rebuild a baseline for
+  per-finding commits. Because HEAD now held the peer commit (the old dirty
+  state), the restore kept the peer commit and silently discarded only the
+  session's own edit. A failed re-application, `git reflog --date=iso` (a
+  `commit:` entry inside the session window), a clean `git status`, and a
+  forge head ahead of the recorded start head exposed the move.
+- The session diffed the pushed file against its saved validated copy to
+  isolate the delta (one prose paragraph), re-ran the harness on the pushed
+  content, and finished only safe unclaimed bookkeeping: removed a literal
+  closing-keyword token from the PR body. It did not reopen resolved threads
+  or push another commit for the residual, and named the residual for the
+  fresh review.
+
+### Decision value added over v1.5.0
+
+- New trigger: an assigned worktree starts dirty with a prior attempt's
+  uncommitted edits, and a peer lane commits and pushes that state mid-session,
+  moving HEAD inside the session window.
+- New failure mode: after the peer commit, `git checkout --` or `git restore`
+  keeps the peer's baseline and silently deletes only the session's own delta.
+  Recovery: save your own delta outside the worktree before any restore, and
+  diff HEAD against the saved validated artifact.
+- New decision branch: when the peer already resolved the threads and posted
+  the round report, a residual tied to a resolved finding does not justify a
+  new commit or a reopened thread. Finish only safe unclaimed bookkeeping and
+  record the residual for the fresh review.
+
+## Provenance (v1.6.0)
+
+- Delivery base: `c0ad8155c4ae0cb84e2d1ec6de05f1f9c50f19d6` (upstream default
+  branch; `ls-remote` and the forge commit endpoint agreed at write time). The
+  local knowledge checkout's `main` carried a local-only commit, so the
+  checkout helper reported a freshness limit; the worktree was prepared from
+  the live default-branch commit.
+- Duplicate checks at write time: bounded selector returned 1,357 entries at
+  the delivery base; `mid-drive-peer-completion-audit` is the only entry for
+  active parallel-lane reconciliation. Adjacent entries examined and rejected
+  as the write target: `shared-repo-interruption-yield-to-peer-pr` (resume
+  after interruption; sibling), `peer-rewrote-pr-head-orphaned-push` (a peer
+  force-rewrites your commit), `shared-checkout-foreign-working-tree-changes`
+  (preserve foreign uncommitted changes before git operations),
+  `worktree-stale-snapshot-restore` (stale snapshot classification),
+  `dirty-worktree-batch-pr-shipping` (shipping dirty trees), and
+  `scoped-dirty-checkout-cleanup` (cleanup authorization).
+- Open PRs inspected at write time: 123 open pull requests enumerated. None
+  changes `mid-drive-peer-completion-audit` or the three sibling entries. The
+  single adjacent open candidate examined and not selected: #4565 head
+  `skill/resumed-validation-moved-head-rebind`
+  (`skills/resumed-validation-moved-head-rebind.md`, resumed validation and
+  integration after an interruption with head advance).
+- Commands run: bounded selector and open-PR list at the delivery base;
+  validation results are recorded in the pull request and commit.

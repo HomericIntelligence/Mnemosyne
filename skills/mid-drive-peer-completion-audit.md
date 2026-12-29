@@ -1,12 +1,12 @@
 ---
 name: mid-drive-peer-completion-audit
-description: "Reconcile live forge state against a stale snapshot while driving an issue-to-merge queue that parallel lanes also work. Use when: (1) your queue map or status snapshot is minutes-to-hours old and the repository moves under you, (2) a peer lane can complete a review round or merge on your PR while you wait, (3) you must decide between redoing and auditing-plus-finishing leftover bookkeeping, (4) more than one review process can race on one PR, (5) a plan decision table can make a merged PR partial so the issue must stay open, (6) a single-PR directive carries a mergeability premise captured at issuance (conflicting state, red checks) and a peer may have delivered the whole task before you start, (7) an assigned review round targets an artifact that was already merged, (8) a peer session reports a PR number and its blocking state (a missing owner-applied label, red checks) and the artifact may already be closed-unmerged because another change superseded it, or (9) an automation loop fails at worktree creation with writer_transition or writer_receipt on a PR-bound item while a peer lane moves the branch, or finishes with push landed after ownership failure; treated as published and skips PR review."
+description: "Reconcile live forge state against a stale snapshot while driving an issue-to-merge queue that parallel lanes also work. Use when: (1) your queue map or status snapshot is minutes-to-hours old and the repository moves under you, (2) a peer lane can complete a review round or merge on your PR while you wait, (3) you must decide between redoing and auditing-plus-finishing leftover bookkeeping, (4) more than one review process can race on one PR, (5) a plan decision table can make a merged PR partial so the issue must stay open, (6) a single-PR directive carries a mergeability premise captured at issuance (conflicting state, red checks) and a peer may have delivered the whole task before you start, (7) an assigned review round targets an artifact that was already merged, (8) a peer session reports a PR number and its blocking state (a missing owner-applied label, red checks) and the artifact may already be closed-unmerged because another change superseded it, or (9) an automation loop fails at worktree creation with writer_transition or writer_receipt on a PR-bound item while a peer lane moves the branch, or finishes with push landed after ownership failure; treated as published and skips PR review, or (10) your assigned worktree starts dirty with a prior attempt's edits and a peer commits and pushes them mid-session, so a later restore drops only your own delta."
 category: tooling
 date: 2026-10-31
-version: "1.5.0"
+version: "1.6.0"
 license: BSD-3-Clause
 user-invocable: false
-tags: [parallel-lanes, stale-snapshot, peer-completion, adopt-pr, refs-vs-closes, partial-scope, label-hygiene, review-race, immutable-artifact, lane-record, rebase-audit, force-push-timeline, zero-delta, peer-report, closed-unmerged, supersession, automation-loop, branch-contention, published-without-review]
+tags: [parallel-lanes, stale-snapshot, peer-completion, adopt-pr, refs-vs-closes, partial-scope, label-hygiene, review-race, immutable-artifact, lane-record, rebase-audit, force-push-timeline, zero-delta, peer-report, closed-unmerged, supersession, automation-loop, branch-contention, published-without-review, dirty-baseline-absorption, restore-drops-own-delta]
 ---
 
 # Mid-Drive Peer-Completion Audit
@@ -33,6 +33,7 @@ tags: [parallel-lanes, stale-snapshot, peer-completion, adopt-pr, refs-vs-closes
 - An automation loop fails on an open-PR item with `worktree job failed: worktree creation failed: writer_transition` (or `writer_receipt`), `3 consecutive git failures (cap 2)`, and `finished failed (git_error)`, while another agent wave is active.
 - A loop finish summary says `push landed after ownership failure; treated as published (head=<sha>)` and exits without a PR review stage.
 - A peer wave pushes to the PR branch, changes review labels, closes the issue, or merges the PR while your drive runs.
+- Your assigned worktree starts dirty with a prior attempt's edits, and a peer lane commits and pushes them mid-session.
 
 ## Verified Workflow
 
@@ -79,6 +80,10 @@ git log --oneline <known-head>..<live-head> --format='%h %an %ad %s'
 # Loop finished "push landed after ownership failure; treated as published"?
 # Confirm the PR exists at the logged head, then check whether review ran:
 gh pr view <PR> --json headRefOid,reviews,labels,statusCheckRollup
+
+# Tree dirty at start and clean now? Find the peer commit in your window:
+git reflog --date=iso -6
+git show HEAD:<path> | diff - <scratch>/saved-<path>   # isolate the delta you still hold
 ```
 
 Rule: **redo never; audit, then finish the leftovers.** When a peer delivered or advanced the artifact, your remaining work is the delta between the delivered state and your contract — usually a few bookkeeping steps, not the implementation. When the delta is empty, the audit ends in a takeover report and a stop, not in a repeat mutation.
@@ -88,6 +93,8 @@ Rule: **an assigned review of a merged artifact ends as a read-only report.** Do
 Rule: **a closed-unmerged artifact is superseded, not blocked.** Its close comment and timeline name the change that replaced it. Verify that the replacement merged, that the tracked issue closed, and that the delivered file or test exists on the default branch. Then report the supersession and stop. Do not reopen, rebase, or re-push the dead branch, and do not act on a label request for it.
 
 Rule: **a loop terminal state is a claim about the loop, not the PR contract.** When a peer wave is active, bind the live PR head and issue state. Finish a missing review after a published push, and audit peer delivery before any relaunch.
+
+Rule: **a peer commit can absorb your dirty baseline.** Save your own delta before any restore; audit HEAD against your saved artifact.
 
 ### Suggested Approach
 
@@ -103,6 +110,7 @@ Rule: **a loop terminal state is a claim about the loop, not the PR contract.** 
    - `worktree job failed: worktree creation failed: writer_transition` (or `writer_receipt`) while preparing the adopted worktree, followed by `3 consecutive git failures (cap 2)` and `finished failed (git_error)`, is branch or receipt contention, not proof that work was lost. Read the live PR head and compare it with the last known head. Inspect the preserved worktree and peer commits. If the peer already pushed, reviewed, or merged the PR, audit the delivery and finish only leftover bookkeeping. If the peer pushed a new head without review, continue the PR-bound review at that head. Do not relaunch the same item into the same contention without this read.
    - `push landed after ownership failure; treated as published (head=<sha>)` means the commit reached origin, but the loop treated the push as terminal and skipped PR review. Confirm the PR exists at the logged head, check its reviews and labels, and run or request the missing PR review. Continue the review and merge path. A loop finish is not a review verdict or a merge.
    - Re-read issue and linked PR state before every action. A peer wave can close or skip issues, merge PRs, or flip review labels while your list is stale. Record peer closures. Do not reopen them without an owner decision.
+10. **Re-baseline when a peer absorbs the worktree's dirty baseline.** An assigned checkout can start with a prior attempt's uncommitted edits; a peer lane can commit and push them mid-session, moving the head inside your window. Detect it with `git reflog --date=iso` (a `commit:` entry in your window), `git show HEAD:<path>` equal to the start baseline, and a live forge head ahead of the recorded head. Save your own delta outside the worktree before any restore, reset, or checkout: after the peer commit, `git checkout -- <path>` keeps the peer baseline and deletes only your delta. Diff `HEAD` against your saved validated artifact to isolate your delta. If the peer resolved the threads and posted the round report, do not reopen a thread or push a commit for a residual tied to a resolved finding: finish only safe unclaimed bookkeeping (for example, remove a leftover closing-keyword token from a PR body), and name the residual for the fresh review. If the publication is incomplete, continue at the live head.
 
 ## Failed Attempts
 
@@ -117,6 +125,7 @@ Rule: **a loop terminal state is a claim about the loop, not the PR contract.** 
 | Relaunch at `writer_transition` or `writer_receipt` on an existing PR | Treated the worktree creation failure as an item failure and prepared a relaunch | A peer wave had pushed to the PR branch during the run, so the adopted worktree creation failed three times; the peer head carried the new commits | Read the live PR head and peer commits before relaunch; audit peer delivery or continue the PR-bound review at the new head |
 | Treat a loop finish as completed delivery | Read `push landed after ownership failure; treated as published` as publication plus completion | The loop exited after implementation and skipped the PR review stage; the PR had no review verdict | Loop finish is not review or merge completion; confirm the PR at the logged head and run or request the missing review |
 | Act on an issue list captured before a peer wave | Used the earlier open-issue snapshot while a peer wave merged PRs and closed obsolete issues | The live open set differed from the snapshot, and some tracked items were already closed or merged | Re-read issue and linked PR state before every action; record peer closures and do not reopen without an owner decision |
+| Prepare per-finding commits by resetting the file to HEAD | Ran `git checkout -- <path>` to rebuild a clean baseline after a peer push | HEAD now held the peer commit with the pre-existing edits, so the restore silently discarded the session's own edit | Save your own delta before any restore; audit HEAD against your saved artifact after a head move in your window |
 
 ## Results & Parameters
 
@@ -185,6 +194,7 @@ peer_branch_contention:
 - A peer-reported PR whose premise was closed-unmerged ends as a verified supersession report, not as a label, a rebase, or a re-push.
 - A loop worktree `writer_transition` or `writer_receipt` failure on a peer-moved PR branch ends with a live-head audit or a review at the peer head, not a blind relaunch.
 - A loop finish with `push landed after ownership failure; treated as published` ends with the missing PR review run or requested, not with an assumption of review or merge completion.
+- A peer commit that absorbs a dirty prior-attempt baseline ends with a saved-delta audit, finished unclaimed bookkeeping, and any residual named for fresh review.
 
 ## Verified On
 
@@ -197,6 +207,7 @@ List the projects in which you tested this skill:
 | Repository with a bounded review-exchange protocol | Assigned round-1 review, 2026-11-01; a peer merged the artifact about six minutes after target resolution | Merged-artifact stop detail in [mid-drive-peer-completion-audit.notes.md](mid-drive-peer-completion-audit.notes.md) |
 | Isolated delivery repository under parallel sessions | Peer reported a PR blocked on an owner-applied label, 2026-12-01; the PR had closed-unmerged four days earlier because another change superseded it | Supersession chain detail in [mid-drive-peer-completion-audit.notes.md](mid-drive-peer-completion-audit.notes.md) |
 | Large shared repository under concurrent peer wave | Explicit-scope automation loop over PR-bound items, 2026-12-18 to 2026-12-21; a peer wave pushed to the same PR branches and closed issues mid-run | Peer-loop branch contention detail in [mid-drive-peer-completion-audit.notes.md](mid-drive-peer-completion-audit.notes.md) |
+| Shared repository with a bounded review-round workflow | Review-round worktree, 2026-11-01; a peer committed and pushed the worktree's pre-existing edits mid-session | Dirty-baseline detail in [mid-drive-peer-completion-audit.notes.md](mid-drive-peer-completion-audit.notes.md) |
 
 ## References
 
