@@ -1,13 +1,13 @@
 ---
 name: tunnel-health-probe-restart-timeout-storm
 license: BSD-3-Clause
-description: "Diagnose and fix a timeout storm that starts when a supervised tunnel health probe restarts the tunnel after short timeouts. Use when: (1) many callers log connect timeouts while direct probes of the tunnel and database answer quickly; (2) the tunnel supervisor log shows probe misses and a forward restart near the start of the timeout burst; (3) clients keep pooled connections behind the tunnel and a fresh connection takes several round trips; (4) you must choose health-probe, close and outer timeouts for a shared tunnel-backed database; or (5) the timeout storm returns after a fix merged, and the active release may still predate that fix."
+description: "Diagnose and fix a timeout storm or false negative that starts when a supervised tunnel health probe restarts the tunnel after short timeouts, or when a client probe times out on a healthy but slow route. Use when: (1) many callers log connect timeouts while direct probes of the tunnel and database answer quickly; (2) the tunnel supervisor log shows probe misses and a forward restart near the start of the timeout burst; (3) clients keep pooled connections behind the tunnel and a fresh connection takes several round trips; (4) you must choose health-probe, close and outer timeouts for a shared tunnel-backed database; (5) the timeout storm returns after a fix merged, and the active release may still predate that fix; or (6) a client probe misses its short timeout on a live route that still answers, and the client registers stale state or blames the service, key, or record."
 category: debugging
-date: 2026-12-21
-version: "1.0.0"
+date: 2026-12-29
+version: "1.1.0"
 user-invocable: false
 verification: verified-local
-tags: [ssh-tunnel, health-probe, timeout-storm, connection-pool, fail-fast, database, restart-backoff, false-positive]
+tags: [ssh-tunnel, health-probe, timeout-storm, connection-pool, fail-fast, database, restart-backoff, false-positive, client-probe, slow-route, latency-margin]
 ---
 
 # Tunnel Health-Probe Restart Timeout Storm
@@ -16,9 +16,9 @@ tags: [ssh-tunnel, health-probe, timeout-storm, connection-pool, fail-fast, data
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-12-21 |
+| **Date** | 2026-12-29 |
 | **Objective** | Stop a shared tunnel health probe from restarting the tunnel on a short latency blip, and size client timeouts so a restart cannot cause a timeout storm. |
-| **Outcome** | Operational. A tunnel supervisor restarted its SSH forward twice in 20 minutes after 1 s health probes missed twice. Each restart dropped every pooled database connection. 313 connect-timeout lines followed while a fresh probe answered in 0.15-0.32 s. |
+| **Outcome** | Operational. A tunnel supervisor restarted its SSH forward twice in 20 minutes after 1 s health probes missed twice. Each restart dropped every pooled database connection. 313 connect-timeout lines followed while a fresh probe answered in 0.15-0.32 s. A later client-side probe missed its 5 s budget on a healthy but slow route that answered in about 9.7 s; the saved credential authenticated, health was fresh, and the gateway record pointed to the live endpoint. The fix was to measure the actual route latency before blaming anything, not to rotate the credential or restart the service. |
 
 ## When to Use
 
@@ -49,6 +49,13 @@ A recurrence after the fix merge is a delivery question first:
   3. Check database connections against the server limit.
   4. Count forward restarts and timeout lines over the incident window.
 
+For a client-side probe that misses its budget on a healthy route:
+  - measure the actual client-facing route with the same credential and record latency
+  - compare the measured answer time with the client's timeout
+  - if the route answers slower than the budget, size the budget above the
+    measured latency (or accept and document a stale fallback) instead of
+    rotating credentials, restarting the service or calling the route failed
+
 Fix the probe and the timeout budget together:
   - probe timeout >= several times the measured answer time
   - retry inside one probe run; count one miss per failed run
@@ -70,6 +77,7 @@ Fix the probe and the timeout budget together:
 6. **Tolerate a short health-probe blip.** Try the SSLRequest twice inside one probe run and count one missed run only when both attempts fail. Restart the forward after three missed runs, not after two. With a 15 s interval between runs, a dead tunnel is still found in about 45 s, and one slow answer does not kill a working tunnel.
 7. **Test the race cases.** Test that a failed attempt followed by success resets the miss count, that all attempts failing adds one miss per run, that an exception is retried, that a slow layer probe or idle close does not move the fail-fast state or the reported layer, and that the outer timeout covers the whole path including close.
 8. **Check the running build before you treat a recurrence as a new probe defect.** Read the active release source revision from the runtime record, then test whether the fix commit is an ancestor of that revision. A recurrence on a build before the fix is a deployment gap: route the artifact to the release path and do not change the probe values again. A point-release tag can also predate the branch that holds the fix, so bind the running build, not the newest tag. Use the general disposition check in [defect-disposition-implement-vs-release](defect-disposition-implement-vs-release.md).
+9. **Measure the actual route before blaming anything.** A short client probe times out on a live route that answers slower than the budget: health, key acceptance and the published record can all be fresh. Run the exact client-facing route with the same credential and record the latency. If the route answers in about 9.7 s while the budget is 5 s, the probe-budget finding is the defect, not the key. Rotate a credential only after the saved key is proven invalid and `whoami` or the route is the evidence, not the first failed probe.
 
 ## Failed Attempts
 
@@ -79,6 +87,7 @@ Fix the probe and the timeout budget together:
 | Sized the outer timeout from connect and operation only | Raised connect to 10 s and the layer probe to 5 s, but kept a 35 s outer timeout and reused the connect timeout for close | The worst path also waits for close and idle drop; the outer timeout fired first and named the caller stage, not the probe layer | Cover the full path in the outer timeout, decouple the close bound, and set the fail-fast state before closing connections |
 | Restart the tunnel after any two health-probe misses | Used one 1 s probe attempt and restarted after two failed runs | Two restarts in 20 minutes dropped every pooled connection twice and caused 313 connect timeouts | Retry inside one probe run, allow more time for the answer, and raise the miss threshold before a restart |
 | Treated a recurrence on an older build as a new probe defect | The fix was merged to the default and promotion branches, but the active release and a point-release tag predated it; the storm recurred | The active release source revision did not contain the fix commit | Compare the active release source revision with the fix before you change the probe or open a new defect; a merged fix on another branch is delivery work until the running build contains it |
+| Treated a 5 s client probe miss as a credential rejection or a service failure | A short model-list probe missed its fixed timeout while the saved credential authenticated and health, key sync and the published record were all fresh | The route actually answered in about 9.7 s; the budget was too tight, not the route or the key | Measure the actual client-facing route with the same credential first. A timeout on a healthy route is a budget failure, not proof of a bad key, an outage or a stale record. Size the budget above the measured latency; do not rotate credentials or restart the service from the probe miss |
 
 ## Results & Parameters
 
@@ -98,6 +107,9 @@ connection_pool:
   idle_close: all idle connections together
   fail_fast_window_s: 30.0
   outer_timeout_s: "connect + operation + layer_probe + max_idle * close + 5 margin (43 s for these values)"
+client_route_probe:
+  answer_time_s: "measured with the same credential and route"
+  budget_s: "several times the measured answer (for example 5 s budget is too tight for a ~10 s route)"
 ```
 
 ### Expected Output
@@ -106,6 +118,7 @@ connection_pool:
 - One failed probe attempt does not restart the tunnel; three failed runs in a row do.
 - An outer timeout does not fire before the layer is recorded; the error names the true failing layer.
 - A slow close or layer probe cannot hold the fail-fast state or add one bound for each idle connection.
+- A client probe on a healthy route that answers slower than its budget is reported as a budget failure, not as a credential or service failure.
 
 ## Verified On
 
