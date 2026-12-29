@@ -473,3 +473,51 @@ canonical plan covers residual measured acceptance evidence and conditional reme
 
 Limit: one planning-author session. No over-budget shard or case was observed, so the
 remediation branch was planned but not executed. No private identifiers are retained.
+
+## v3.24.0 — closed-unmerged gate and successor-owned re-plan (2026-12-29)
+
+Source evidence: one implementation dispatch of a reviewed plan for an umbrella
+qualification issue. The dispatch directed realignment when the plan and the current tree
+conflict.
+
+Checks and results (generalized):
+
+- The plan named a dependency pull request as a merge gate. The pull request was `CLOSED`
+  on the day after the plan review, with no merge.
+- The plan target test module was absent. `git log --full-history` dated its removal to an
+  owner-approved repository change that removed the workflow-contract test modules across
+  the repository, with the recorded reason that a wrong workflow fails when it runs. The
+  private-ancestor behavior tests from the plan had existed in that module before removal.
+- The plan target documentation page was absent. History dated its removal to a later
+  documentation reorganization.
+- The cited workflow file had a different blob identity at the dispatch head. Its current
+  form used namespaced sandbox isolation, a runner-owned execution directory below the
+  system temporary directory, and a staged source clone verified against the source
+  commit. The plan mechanism (runner-owned accessible execution directory plus staged,
+  verified source) had merged through three pull requests: the first merged on the day
+  the plan was reviewed, before the plan was finalized.
+- A hosted run on the recorded source and workflow commits proved the restricted process
+  started and ran the package runner, and reported terminal test counts with zero
+  collection blocker. The remaining failure classes were split to an open child issue and
+  a successor umbrella issue; one child issue closed.
+- The open successor issue stated that it followed the prior issue and preserved its
+  reviewed history, and it held its own approved plan. An open child issue stated that
+  the parent issue remains the umbrella for the qualification work.
+- Per-required-result disposition: the start-directory ask, the private-directory and
+  isolation asks, and the exact-command ask were delivered by merged pull requests; the
+  behavior-test ask was delivered and then retired with the removed module; the start and
+  runner-execution proof came from the hosted run; the repeated hosted acceptance was
+  owned by the successor family.
+- Disposition: one evidence-backed realignment record posted as an issue comment, zero
+  source changes, no pull request, no new re-plan round, issue kept open as the umbrella.
+  A later main run failed on a different guard class that belongs to the open successor
+  lane; the record named the gap and filed no duplicate issue.
+
+Rule applied: a closed-unmerged dependency gate voids the plan permanently. When an open
+successor issue already holds the re-plan and the parent is named as the umbrella, the
+dispatch disposition is a zero-work realignment record, not implementation, not a new
+re-plan round, and not closeout.
+
+Limit: one realignment dispatch. The main-branch validation gap was recorded from the
+existing run history only; no new hosted run was dispatched. No private identifiers are
+retained.
