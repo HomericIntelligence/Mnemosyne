@@ -37,6 +37,41 @@ The repository, issue numbers, and actor names of the source session are withhel
 11. Invariants confirmed: exactly one issue comment family (one canonical plan comment), issue open,
     and the planning actor changed no label.
 
+## Second pre-review revision round (same exchange, later the same day)
+
+1. After the round-1 publication was verified and the post-publication inspection returned ready
+   with next action `prepare_review`, a second set of four authoritative decisions arrived from the
+   requirements owner through a coordinating channel, verbatim.
+2. The decisions were recorded as one append-only block appended to the same marked resolutions
+   section in the issue body: every prior body byte stayed unchanged, the round-1 block stayed in
+   place, and a new dated block quoted the decisions verbatim. The body digest before the edit was
+   recorded first.
+3. The requirements digest covers the title and the complete body, so the body-only amendment
+   flipped the digest; the acceptance-criteria and Requested sections were not edited.
+4. Inspection on a fresh snapshot: status ready, next action `prepare_plan`; the retained plan
+   comment stayed the artifact identity.
+5. Preparation with the revised visible content and a changed scope target set (empty responses,
+   null scope-change reason): status ready, action `update`, comment identity equal to the retained
+   comment.
+6. Fresh snapshot and re-preparation: identical precondition digest and identical operation digest.
+   One update applied with the exact prepared body; readback and publication verification returned
+   `verified`.
+7. Post-publication inspection: status ready, next action `prepare_review`, bound to the new
+   requirements digest and the new plan body digest.
+8. Readback invariants: exactly one comment on the issue (the retained plan comment), labels
+   unchanged, and the issue body contained both resolutions blocks.
+
+## Amendment actor condition observed in this session
+
+- The planning session's authenticated actor matched the issue author identity and held repository
+  authority, and the requirements owner relayed the decisions verbatim. The session therefore
+  applied the append-only body amendment itself under the owner's identity. The authorization
+  condition was the provenance of the decisions plus the matching actor identity.
+- The plan workflow forbids forge changes beyond the canonical plan comment. The body amendment was
+  the requirements owner's own requirements record; the plan comment changed only through the
+  prepared update operation. When the session actor is not the requirements owner, the owner
+  performs the edit.
+
 ## Later observed drift (same issue, later date)
 
 - A later session published another revision on the same plan comment bound to a different
@@ -50,7 +85,9 @@ The repository, issue numbers, and actor names of the source session are withhel
 
 ## Limits
 
-- Single live case for the pre-review revision route. The fresh-initial constraints were also
-  confirmed from the installed helper source.
+- One live issue-plan exchange with two pre-review revision rounds. The fresh-initial constraints
+  were also confirmed from the installed helper source.
 - The author-continuation fallback (revision after a round-1 review) was not observed live; it
   follows from the bounded-exchange contract.
+- Rounds beyond two were not observed live; the repeat rule follows from the verified post-round
+  inspection shape (plan-only epoch again).
