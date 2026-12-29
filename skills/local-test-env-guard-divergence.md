@@ -1,11 +1,11 @@
 ---
 name: local-test-env-guard-divergence
-description: "Attribute environment-sensitive validation failures to the shell before you search for a code regression. Use when an ownership-, mode-, or ancestor-permission-sensitive check is red in a developer shell but green in CI (or the inverse): a divergent umask, a shared or group-writable TMPDIR, an unsynchronized virtual environment, or an ambient environment variable is a first-class suspect. Also use it when a local test run is red for a host reason: a fixed runner uid, a host-only path, an ignored temporary root, a linked-worktree layout, or load flakes can each explain a red test without a code defect. Include a failing classification assertion — for example a user-vs-service-principal check — when the test runner account equals the identity the assertion speaks about."
+description: "Attribute environment-sensitive validation failures to the shell before you search for a code regression. Use when an ownership-, mode-, or ancestor-permission-sensitive check is red in a developer shell but green in CI (or the inverse): a divergent umask, a shared or group-writable TMPDIR, an unsynchronized virtual environment, or an ambient environment variable is a first-class suspect. Also use it when a local test run is red for a host reason: a fixed runner uid, a host-only path, an ignored temporary root, a linked-worktree layout, or load flakes can each explain a red test without a code defect. Include a failing classification assertion — for example a user-vs-service-principal check — when the test runner account equals the identity the assertion speaks about. Also use it when a rendered-launcher test aborts with a conflict message because the developer shell exports a run-configuration variable that the rendered script validates."
 category: debugging
 date: 2026-10-29
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
-tags: [ci-parity, umask, tmpdir, permissions, test-environment, attribution, venv, user-namespace]
+tags: [ci-parity, umask, tmpdir, permissions, test-environment, attribution, venv, user-namespace, run-configuration, rendered-fixture]
 ---
 
 # Local Test Environment Guard Divergence
@@ -32,6 +32,9 @@ Use this skill when a test or a guard fails in a developer shell and:
   inherited temporary directory; or
 - an assertion classifies the fixture account — user versus service principal —
   and the test runner account equals the identity it speaks about; or
+- the failure message names a run-configuration variable that conflicts with a
+  rendered script (for example a deployment or root variable that the developer
+  shell exports), and no product step has run; or
 - the failure appears after a runner or sync change, and imports report
   `ModuleNotFoundError` for code that is present in the tree.
 
@@ -133,6 +136,31 @@ unshare -Urm bash -c 'mount -t tmpfs none <host-only-path> && \
    per-shard counts, and every host-only failure with its passing rerun on the
    review record.
 
+### Unset exported run-configuration variables in rendered-fixture tests
+
+A test can render or execute a launcher script whose startup guard reads inherited
+environment variables and refuses a conflict before any fixture behavior runs. An
+operator shell that exports those variables (a deployment root, a cluster
+identity, or another run-configuration name) reddens the test on an unchanged
+source revision.
+
+1. Read the failure message. It names the conflicting variable and the rendered
+   expectation.
+2. Find the variable set. Read the rendered guard or the repository's
+   environment allowlist. Do not guess the names.
+3. Rerun the exact node with only the application variables removed:
+
+   ```bash
+   env -u <APP_VAR_1> -u <APP_VAR_2> <test command>
+   ```
+
+   Keep `PATH`, `HOME`, and the tool-runner environment. Unlike `env -i`, a
+   targeted removal does not break a project tool runner.
+4. Record the sanitized environment with the result: the variables removed and
+   the exact command. A red result from the unsanitized shell is an
+   operator-environment artifact, not a base failure or a regression. Do not
+   report it as evidence that a test fails at the base revision.
+
 Do not change a guard to make an environment-conformant failure silent, and do
 not commit a code change that an environment artifact produced. Keep the
 environment fix in the run wrapper, not in the product, unless the repository
@@ -150,6 +178,7 @@ itself documents such a wrapper.
 | Attempt 6 | Ran 8 database shards at once on a small allocation. | Six staging tests failed on deadlines and passed alone; 4 shards at once had no failure. | Lower the parallelism before you investigate the code. |
 | Attempt 7 | Mapped the local account into a namespace with its same uid and kept privileges, expecting group-sensitive tests to pass. | Supplementary groups were dropped; group-owned tests failed with `EPERM` and new mode/group errors. | Map a different identity, or do not map at all. Run group-sensitive tests under a faithful identity; do not expect a uid-preserving namespace to preserve the group set. |
 | Attempt 8 | Hidden the whole deployment root to remove a host-only facts file, expecting the failing file to pass. | Group-owned checks then failed in a new way and identity checks falsified. | Hide only the host-only file or directory that CI lacks. Verify the failing file passes with the rest of the root intact. |
+| Attempt 9 | Recorded a rendered-launcher behavior test as a base failure from an operator shell. | The shell exported a run-configuration root variable that the rendered script validates; the script aborted with a conflict message before any fixture step. | Remove the named application variables with `env -u` (keep the tool-runner environment), rerun at the same revision, and record the sanitized command. |
 
 ## Results & Parameters
 
@@ -160,6 +189,7 @@ itself documents such a wrapper.
 | `umask` | `022` | Default CI umask: created files are `0644` and directories are `0755`. Common developer shells use `002`, which adds group-write bits (`0664`, `0775`) and trips `mode & 0o022` style guards. |
 | `TMPDIR` | `$HOME`-owned or newly-created directory, mode `0700` | A team-shared or network-mounted temporary root can be group-writable (`1775`) or carry an unexpected setgid bit, and trips ancestor chain guards. |
 | environment | `env -i` with explicit `PATH`, `HOME`, `TMPDIR` | Prevents inherited variables and runner state from producing a second, hidden divergence. |
+| application run-configuration variables | removed with `env -u NAME ...` for the run | The rendered guard accepts its own value; the project tool runner keeps `PATH` and `HOME`. CI exports none of these variables. |
 | `unshare --user --map-user=U --map-group=G` | `U`/`G` = the uid/gid that the test asserts | Unprivileged. Makes a test that asserts a fixed runner account pass without a host change. Use per failing file. |
 | `unshare -Urm` plus an empty `tmpfs` | over a path that only this host has | Hides host-only state that CI lacks. Needs a nested `--map-user` to return to the runner uid. |
 | `unshare --user --map-user=<non-service uid>` | for classification tests | Makes a fixture identity that is not the runner identity. Preserve supplementary groups when the tests need them; root or map-only-primary is not faithful. |
@@ -171,6 +201,9 @@ itself documents such a wrapper.
   environment.
 - The guard test was red at the unmodified base revision in the developer
   shell before the fix, so the fix does not hide a real regression.
+- The rendered-fixture test is red in the shell that exports the conflicting
+  variable and green with the application variables removed at the same source
+  revision; the record names each removed variable.
 
 ## Provenance
 
@@ -199,3 +232,10 @@ The failing files all passed in a namespace with a different identity. Hide the
 host-only deployment-facts file behind a bind or tmpfs mount (not the whole admin
 root), run the failing file, and do not weaken the assertion. No product change
 was needed.
+
+A later amendment came from a plan-review session that ran a rendered-launch
+behavior test in an operator shell. The shell exported a deployment root variable,
+and the rendered guard refused the conflict before any fixture step; six cases
+failed. Removing the application root and deployment variables for the run passed
+all six at the same revision. The earlier result was an environment artifact, not
+a base failure.
