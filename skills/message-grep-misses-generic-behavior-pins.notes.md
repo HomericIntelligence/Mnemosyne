@@ -20,3 +20,11 @@ Supporting evidence for the main entry. All names, hosts, paths, job identifiers
 
 - Observed once, in one repository. The rule generalizes to any repository whose tests pin errors with generic matches, parametrized cases, or contract-describing names rather than message strings.
 - The raise-site grep (step 2 of the workflow) was not exercised in the source case — the full-file run was the discovery path that worked; the grep remains a cheaper pre-filter for larger repositories.
+
+## Second source case: widen-only refusal messages
+
+- A service validates a service-owned directory layout and refuses a divergent entry with a fixed refusal phrase. A plan proposed to append the exact path and the expected and observed metadata values to that phrase without a test edit.
+- The owning test file pinned the widened phrase only with a regex alternation. A suffix after the phrase still matched.
+- The same test file had one exact-equality pin (`str(failure.value) == "<other phrase>"`), but it asserted a different refusal raised on a rename-race path in a cleanup operation.
+- Decision: the widen-only change was safe for existing pins while the original phrase stayed a contiguous prefix; the sibling exact pin was not a blocker.
+- The plan was reviewed, not implemented, in that session. The classification rule applies to any message change that appends detail instead of rewording.
