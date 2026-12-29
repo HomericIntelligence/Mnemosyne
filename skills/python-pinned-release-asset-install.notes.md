@@ -56,6 +56,28 @@ nothing, and an `envelope['payload']` lookup that raised `KeyError`. Decoding
 `envelope.statement` produced the statement whose subject SHA-256 matched the
 local wheel digest exactly.
 
+## Interpreter-filtered index listing (added in v1.2.0)
+
+One local session requested an exact release of a public distribution with an
+organization-prefixed name. The host default interpreter was outside the
+requested release's `requires-python` range (`>=3.13,<3.14`; the host default
+was 3.14).
+
+- `pip index versions <distribution>` under the host default interpreter
+  reported an older newest release (`0.10.0`, whose `requires-python` was
+  `>=3.10`) and omitted the requested release (`0.13.2`). A verbose run showed
+  the skipped links:
+  `Link requires a different Python (3.14.6 not in: '<3.14,>=3.13')`.
+- The PyPI JSON API reported `info.version` `0.13.2` and release files for that
+  version. The release was on the index; the resolver listing filtered it.
+- `uv tool install --python 3.13 'DIST[all]==0.13.2'` installed the exact
+  release with a uv-managed 3.13 interpreter and 59 console scripts.
+- `uv tool install --all-extras ...` failed under uv 0.13.4 with
+  `error: unexpected argument '--all-extras' found`. The inline requirement
+  form `'DIST[all]==0.13.2'` worked.
+- Verification: the isolate interpreter printed `0.13.2` from `PKG.__version__`,
+  and a real console-script `--help` run exited zero with full usage output.
+
 ## Commands used, with evidence generalized
 
 ```bash
@@ -94,6 +116,13 @@ uv pip install --python ./venv/bin/python "./wheel-${VERSION}-py3-none-any.whl[a
   not cover selecting an artifact for a local install.
 - This entry covers the gap: source selection and provenance verification when
   an exact install request cannot be satisfied by the configured index.
+- v1.2.0 adds the availability branch inside this entry: a resolver listing
+  under an incompatible interpreter hides releases whose `requires-python`
+  excludes that interpreter. Check index JSON metadata before a release-asset
+  fallback, and install from the index with a compatible interpreter
+  (`uv tool install --python` for a CLI-only tool) when the version exists.
+  `python-multi-env-install-consolidation` still covers enumeration and removal
+  of divergent copies.
 
 ## Privacy note
 
