@@ -62,6 +62,27 @@ The remaining exotic corner (a leaf that both consumes `--help` as a value and p
 before reading state) was not present in the reviewed surface, and the strict-state-first ordering
 removes the process-state half of that risk for future leaves.
 
+## Amendment: callback scope for local read-only commands
+
+Added from an independent review of a change that resolved the full operator target in the group
+callback on every invocation:
+
+- An early group callback called full target resolution, which read group membership, registry
+  entries, the service principal, and the root locator. On a host with no registered deployment,
+  every subcommand refused with exit 2, including `--help` and local read-only commands.
+- A non-member account hit this path before the operation ran, so the process raised an unhandled
+  permission traceback instead of a concise refusal.
+- The eager resolution performed side effects before a later operation refused its input and broke
+  the fail-closed contract for refused operations.
+- Fix: keep full target resolution lazy in the stateful operation path. The group callback records
+  help, returns for resilient parsing, and loads only the registry as the minimal preflight. A lane
+  with no registered deployment still refuses with exit 2 and the folded cause before any socket
+  or state effect; help and local read-only commands exit 0 with the full target resolver not
+  called.
+- Regression evidence: focused CLI tests pass after the fix, including help with no registered
+  deployment, a typed refusal with the named cause, and local read-only commands with the full
+  target resolver patched to fail. The session was offline; no live environment was used.
+
 ## Utility parameter record
 
 | Parameter | Value | Reason |

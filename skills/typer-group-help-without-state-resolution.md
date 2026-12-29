@@ -1,13 +1,13 @@
 ---
 name: typer-group-help-without-state-resolution
 license: BSD-3-Clause
-description: "Keep Typer (Click) group help trees renderable without resolving operation state. Use when a Typer group callback resolves configuration, credentials, or environment selectors on every invocation and a group or subcommand --help then crashes with a raw traceback whenever that state is missing, stale, or invalid; when real operations must refuse invalid state as one concise usage error (exit code 2) instead of a traceback; when considering ctx.protected_args for help detection (deprecated in Click 8.2+); or when Click usage-error output must be asserted renderer-independently in tests."
+description: "Keep Typer (Click) group help trees and local read-only subcommands renderable without resolving privileged operation state. Use when a Typer group callback resolves configuration, credentials, or environment selectors on every invocation and a group or subcommand --help then crashes with a raw traceback whenever that state is missing, stale, or invalid; when local read-only subcommands fail, raise an unhandled permission error, or cause resolution side effects on a host without the privileged state; when real operations must refuse invalid state as one concise usage error (exit code 2) instead of a traceback; when considering ctx.protected_args for help detection (deprecated in Click 8.2+); or when Click usage-error output must be asserted renderer-independently in tests."
 category: architecture
 date: 2026-11-09
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 verification: verified-local
-tags: [typer, click, cli, help-tree, group-callback, parse-args, ctx-meta, typergroup, badparameter, traceback, fail-closed, documentation-path, option-value-consumption, click-usage-panel, clirunner]
+tags: [typer, click, cli, help-tree, group-callback, parse-args, ctx-meta, typergroup, badparameter, traceback, fail-closed, documentation-path, option-value-consumption, click-usage-panel, clirunner, local-read-only-command, lazy-resolution, preflight]
 ---
 
 # Typer Group Help Without State Resolution
@@ -17,20 +17,27 @@ tags: [typer, click, cli, help-tree, group-callback, parse-args, ctx-meta, typer
 | Field | Value |
 | ------- | ------- |
 | **Date** | 2026-11-09 |
-| **Objective** | Make `--help` a read-only documentation path: it must render even when the state that a group callback resolves for real operations is missing, stale, or invalid, and it must not touch that state. |
-| **Outcome** | Operational. Group and leaf `--help` exit 0 with no state access; real operations refuse invalid state with one concise usage-error line and exit code 2; the strict process-state discipline (for example, a private-record umask) stays in effect even when help detection misfires. |
+| **Objective** | Make `--help` and local read-only subcommands independent of privileged operation state: they must run when the state that a group callback would resolve is missing, stale, or invalid, and they must not touch that state. |
+| **Outcome** | Operational. Group and leaf `--help` and local read-only commands exit 0 with no privileged state access; real operations refuse invalid state with one concise usage-error line and exit code 2; the strict process-state discipline (for example, a private-record umask) stays in effect even when help detection misfires. |
 
-The core rule: **documentation paths must not require the state that operations need.** Click runs a
-group callback *before* it parses the subcommand arguments, so a callback that resolves state on
-every invocation crashes `group --help` whenever that state is bad — precisely the moment an
-operator needs the command surface. Root `--help` is different: Click processes it eagerly, so the
-callback never runs.
+The core rule: **documentation paths and local read-only subcommands must not require the
+privileged state that operations need.** Click runs a group callback *before* it parses the
+subcommand arguments, so a callback that resolves full operation state on every invocation crashes
+`group --help`, refuses local read-only commands, or raises an unhandled permission error whenever
+that state is bad — precisely the moment an operator needs the command surface or a diagnostic.
+Root `--help` is different: Click processes it eagerly, so the callback never runs. Keep full
+target resolution lazy in the stateful operation path; do only the minimal preflight that must
+refuse a command before any effect.
 
 ## When to Use
 
 - `mycli <group> --help` or `mycli <group> <leaf> --help` exits nonzero with a traceback when the
   selector, config file, or credential the group callback resolves is absent or stale, while
   `mycli --help` works.
+- Local read-only subcommands, such as reports, builds, or validation, fail or exit 2 on a host
+  without the registered deployment state, even though they need no privileged target.
+- A group callback that resolves the full target turns a non-member account into an unhandled
+  permission traceback, or runs resolution side effects before a later operation refuses input.
 - An operator or regression suite must read command help without environment authority.
 - Real operations with invalid state should print one short message and exit with usage-error code 2,
   not raise a library traceback.
@@ -103,15 +110,32 @@ def require_operation_state(command_context: typer.Context) -> None:
 4. **Present refusal as one concise line.** Wrap the resolution call in `typer.BadParameter` (usage
    error, exit code 2) with the embedded error text whitespace-folded to one line —
    `" ".join(str(error).split())` — so a multi-line registry/library error cannot break the contract.
-   Keep the strict refusal for operations; only documentation paths skip resolution.
-5. **Test renderer-independently.** Click 8.3+ usage errors render inside a display-width panel even
+   Keep the strict refusal for operations; only documentation paths and local read-only commands
+   skip resolution.
+5. **Scope the callback to authority that help and local read-only commands do not need.** When a
+   CLI has both local read-only subcommands and stateful operations, do not resolve the full
+   operation target in the group callback. A full target resolution reads group membership,
+   registry entries, the service principal, and the root locator; a host that lacks any one of
+   them refuses every local command, and a non-member account raises an unhandled permission error.
+   Move the full target resolution into each stateful operation. Keep in the callback only the
+   minimal preflight that must refuse a command before any effect — for example, load the host
+   registry so a selector that resolves to no registered deployment still fails with exit 2 and
+   the named cause before the operation opens a socket or writes state. The callback snippet above suits a
+   CLI whose every non-help command needs the resolved state; for a mixed CLI, preflight the
+   registry and resolve the full target later.
+6. **Test renderer-independently.** Click 8.3+ usage errors render inside a display-width panel even
    under capture. Wish assertions on flat text: `click.unstyle`, drop the panel border glyphs
    (`╭╮╰╯│─`), then `" ".join(output.split())`, and substring-match. Never assert on physical line
    boundaries. Regression matrix with `typer.testing.CliRunner`, RED first:
    - group and leaf `--help` × state unset / stale / non-canonical → exit 0, resolver patched to
      `pytest.fail` to prove no state access;
    - the same matrix through the explicit option form of the selector;
-   - operations with invalid state → exit 2, no traceback, one folded error line;
+   - local read-only commands × state absent → exit 0, and the full target resolver patched to
+     `pytest.fail` to prove that no privileged resolution runs;
+   - operations with invalid state → exit 2, no traceback, one folded error line, and no effect
+     function called before the refusal;
+   - a non-member account on a stateful operation → exit 2 with a concise refusal, not an
+     unhandled permission traceback;
    - option-consumed `--help` (`leaf --str-opt --help` with all required options otherwise filled)
      must NOT start the operation — the leaf refuses on the unbound state;
    - one help invocation leaves the process umask unchanged.
@@ -124,6 +148,7 @@ def require_operation_state(command_context: typer.Context) -> None:
 | Shell-completion regression test | Expected a completion invocation to hit the unfixed callback | Click resolves completion contexts without invoking group callbacks (verified on 8.4.x), so the test passed on unfixed code | A completion test is not RED evidence; keep a one-line `resilient_parsing` guard for version drift only |
 | Line-exact refusal assertions | Asserted the one-line error as exactly one physical output line | Click 8.3+ wraps usage errors in a boxed panel at display width, splitting the text mid-message | Normalize before asserting: de-style, drop border glyphs, whitespace-fold, then match |
 | Help skip before strict process state | Returned early for help before setting the private-record umask, to keep help side-effect free | A false-positive skip (help token as option value) would run leaves with the ambient umask, and a leaf not reading bound state loses the record discipline | Strict state first; help then differs only by skipping authority, which still renders with zero durable side effects |
+| Help guard only, full target still eager in the callback | Added the help skip but kept the full target resolution in the group callback | Local read-only commands still exited 2 on a host without a registered deployment; a non-member account produced an unhandled permission traceback; resolution side effects ran before a later refusal | Keep full target resolution lazy in stateful operations; the callback does only the minimal preflight that must fail before any effect |
 
 ## Results & Parameters
 
@@ -137,6 +162,9 @@ help_detection:
 callback_order:
   strict_process_state: "before the help/completion skip; restored on command close"
   skip_condition: "ctx.resilient_parsing OR recorded help flag"
+callback_scope:
+  mixed_cli: "preflight only the host state needed to refuse before effects; full target resolution stays in stateful operations"
+  local_read_only_commands: "no privileged state access; target resolver provably not called"
 refusal_contract:
   exception: "typer.BadParameter"
   exit_code: 2
@@ -147,8 +175,10 @@ refusal_contract:
 
 - `<group> --help` and `<group> <leaf> --help` exit 0 and print `Usage:` with the selector unset,
   stale, or invalid, and the resolver is provably untouched.
+- Local read-only commands exit 0 on a host without the privileged state, and the full target
+  resolver is provably not called.
 - A real operation with an invalid selector prints a usage error (`Invalid value ... : <one-line
-  message>`), exits 2, and shows no traceback.
+  message>`), exits 2, and shows no traceback. No effect starts before the refusal.
 - The process umask after any help invocation equals the value before it.
 
 ## Verified On
@@ -156,6 +186,7 @@ refusal_contract:
 | Project | Context | Details |
 | --------- | --------- | --------- |
 | A Typer operations CLI (Typer 0.20.x, Click 8.4.x, Python 3.12) | Offline `CliRunner` regression suite plus static gates on 2026-11-09; no live environment access | [notes.md](typer-group-help-without-state-resolution.notes.md) |
+| An operations CLI (Typer/Click, Python 3.12) | Offline reproduction on a host with no registered deployment on 2026-11-07; focused tests passed after lazy resolution and callback preflight | [notes.md](typer-group-help-without-state-resolution.notes.md) |
 
 ## References
 
