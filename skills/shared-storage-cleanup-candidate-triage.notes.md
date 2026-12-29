@@ -1,6 +1,6 @@
 # Shared-Storage Cleanup Candidate Triage — Notes
 
-Privacy-safe evidence from the 2026-12-03 analysis.
+Privacy-safe evidence from the cleanup analyses.
 
 ## Case evidence
 
@@ -55,10 +55,36 @@ grep -rn <pattern> <repository> > <output-file> 2>&1 &
 - The deletion path was exercised for the approved categories. Final verification showed that the active cache subtree and every unapproved candidate remained.
 - A cleanup report recorded the selected paths, commands, errors, and retained items.
 
+## Scheduler, local-edits, and quota evidence pass (v1.2.0)
+
+- Source operation: an owner-approved deletion of old model build directories, run outputs, logs, and temporary build trees under a quota-limited shared home directory.
+- The check host was a login node. A process scan of the login node showed no match. Running scheduler jobs existed on other nodes, so the pass read each live job's work directory and submit command. No job named a candidate path. Candidate directories also had no recent modification time.
+- Two temporary version-control checkouts held uncommitted modifications. The pass saved each diff and the modified file to a backup directory outside the candidate paths before deletion, then confirmed that the backup existed.
+- The deletion ran as one background command with a log line at the start and end of each target. It completed without error. Each target was confirmed absent afterwards.
+- The quota decrease after the pass was larger than the size of the deleted set. Other cleanup processes were active on the same storage and freed other data at the same time. The report named the concurrent space change and did not assign the full decrease to this pass.
+- Size measurement of large shared trees was slow. The pass used long timeouts and background commands for these measurements.
+
+Probe commands:
+
+```bash
+# Live scheduler jobs and their work directories
+squeue -u <user> -o '%i %Z %j'
+scontrol show job <id> | grep -E '^   (WorkDir|Command)='
+
+# Local edits in a candidate checkout, saved outside the delete target
+git -C <candidate> status --porcelain
+git -C <candidate> diff > <backup>/checkout.diff
+
+# Per-target deletion record
+rm -rf -- <exact-path> && echo "done <path> $(date -u +%FT%TZ)"
+```
+
 ## Limits
 
-- The original triage did not exercise deletion. The later owner-approved pass did.
+- The original triage did not exercise deletion. The later owner-approved passes did.
 - Access-time evidence depends on the mount options. A `noatime` mount does not update atime.
 - A process check shows only the current instant. A binary can be live between releases without an open file.
 - A process can start after the path check. Rerun the check immediately before each destructive step when timing allows.
+- Scheduler job metadata shows the current work directory and submit command. A job can still reach a candidate path through a script, mount, or child process. Treat the check as one evidence source, not a full consumer inventory.
+- A job that starts after the scheduler check can still use a path. Rerun the check immediately before deletion when timing allows.
 - The observing user can read the atime but cannot prove why another identity read the file. Treat recent access as a keep signal, not as a full consumer inventory.
