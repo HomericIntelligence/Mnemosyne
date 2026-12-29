@@ -63,6 +63,20 @@ registry. The behavior test asserts the selector argument, and a fake child
 records the identity that it receives. Already-rendered jobs keep their baked
 selector.
 
+## Nested child shell and caller parity
+
+A reviewed probe shell script runs its inner check through a launcher that wraps the command in a child shell. The outer script computed two expected runtime identities. It passed the first identity and an optional interpreter as positional arguments, but the inner `bash -euo pipefail -c` body read the second identity from the environment. The value was never exported. The inner shell exited with `unbound variable` before the import check, and the qualification record had an empty import set.
+
+The probe also accepted the second identity as an optional positional argument after the optional interpreter. The build path already passed an empty interpreter placeholder and the identity. The standalone qualification path passed only the first value and omitted the identity. The build record did not carry the identity, so the operator had to supply it.
+
+The fix did three things:
+
+- Pass the identity into the inner shell after `--` as a positional argument.
+- Add the identity to the standalone qualification caller and its command-line option, and pass an empty placeholder when the interpreter is absent.
+- Reject the option for an engine whose probe declares no such input, so the option is not silently ignored.
+
+The derived command-surface policy row for the command listed only the old options. A review caught that the policy check failed until the new option row was added. Focused projection tests and the surface check passed after the update. The failed job log was discarded by the qualification runner, so the diagnosis came from the probe body and a stub-run reproduction of the inner shell error.
+
 ## Privacy note
 
 This note records the general pattern only. It omits project, repository, host, account, and issue identifiers.
