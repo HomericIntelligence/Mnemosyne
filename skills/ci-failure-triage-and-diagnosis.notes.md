@@ -23,6 +23,7 @@ SHA-256 `dbfeed396bb4cb23d547fc0d9077a6e5756b9f71b820cda2b4e2ee6acd83e592`.
 | Run-gated job logs | Promotion-lane validation, 2026-11 (public project; identifiers withheld) | verified-local | A concluded failing job still refuses its log until every sibling job finishes; gate on run status |
 | Stale tested source and incomplete open-PR fix | Promotion-lane validation, 2026-11 (public project; identifiers withheld) | verified-local plus a merged correction | Test fix ancestry before attribution, and read an open diff against every failing condition instead of trusting the open state |
 | Gated promotion across reruns | Promotion-tier validation, 2026-12 (public project; identifiers withheld) | verified-local; the gate was still pending at capture time | A repeated red required-checks gate is a defect signal, not a retry trigger: classify the failure mode, repair each mode with exactly one pull request to the default branch, and never merge past a red gate |
+| Changed-test budget from one manifest | Test-budget triage, 2026-12 (public project; identifiers withheld) | verified-local | Read every shard manifest and all changed definitions; mark every over-budget slow test, one signed delta, and fresh delta review before auto-merge |
 
 ## Detailed Case Notes
 
@@ -177,6 +178,18 @@ evidence is a local run per condition.
 The source case identifiers and operational details are intentionally omitted. The
 ancestry and per-condition checks are verified-local; the merged pair was later confirmed by
 a successful run of the full profile.
+
+### Changed-test budget from one manifest
+
+A mechanical import/module move marked every test in the touched modules changed. A duration gate
+reported violations inconsistently from run to run because the workflow repeated one default-action
+`--manifest` option per shard and only the last manifest reached the parser. The safe repair is to
+read every execution manifest, enumerate the changed definitions from the base, list every observed
+node above the threshold or a small safety margin, and mark each with a valid integration reason.
+The fix was kept as one small signed delta and reviewed against the new head before re-arming
+auto-merge. A report showing only two violating tests can miss the other shards; a check for one
+condition is not evidence for the whole budget. Source names and operational details are omitted;
+the guidance is the useful result.
 
 ### Gated promotion across reruns
 

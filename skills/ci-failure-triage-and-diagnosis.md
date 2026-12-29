@@ -2,12 +2,12 @@
 name: ci-failure-triage-and-diagnosis
 description: "Diagnose CI failures from run logs and revision-specific workflows. Distinguish source defects, missing required contexts, infrastructure failures, stale runs, rerun identity rejections, and runs that merge conflicts suppressed. Also use when a concluded job still refuses its log because the run is unfinished, when a red run is still in progress and every failing job must be read before a fix is dispatched, when a red run predates repairs already on main, when an open PR already owns the failing node and its diff must be checked against every failing condition, when a task's stated defect may already be reverted so the patch has no base, or when a gated release or promotion run fails repeatedly and each failure must be classified by mode with one repair pull request per defect class."
 category: ci-cd
-date: 2026-12-16
-version: "2.9.0"
+date: 2026-12-28
+version: "2.10.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: verified-local
-tags: [ci-failure, triage, log-analysis, core-dump, forensics, gdb, podman, mojo, libkgen, github-actions, rate-limit, subprocess, signal, cpu-survey, workflow-dispatch, merge-conflict, log-gating, run-status, fix-ancestry, open-pr-audit, premise-staleness, gated-delivery-loop, per-job-log-api, escape-sequences, full-failure-set]
+tags: [ci-failure, triage, test-budget, manifest-input, changed-test-duration, integration-marker, log-analysis, core-dump, forensics, gdb, podman, mojo, libkgen, github-actions, rate-limit, subprocess, signal, cpu-survey, workflow-dispatch, merge-conflict, log-gating, run-status, fix-ancestry, open-pr-audit, premise-staleness, gated-delivery-loop, per-job-log-api, escape-sequences, full-failure-set]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/ci-failure-triage-and-diagnosis.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -44,6 +44,8 @@ are indexed in [the notes](ci-failure-triage-and-diagnosis.notes.md).
 - A parallel runner hangs, ignores shutdown, or corrupts the caller's terminal.
 - Diagnostic API loops approach rate limits, debug instrumentation should be opt-in, or a stale
   lockfile failure needs a current-SHA rerun.
+- A refactor or import-only test change makes a changed-test duration gate count every test in the touched
+  modules; the loaded manifest may cover only one shard, and only the reported violations look actionable.
 
 Do not use a stale issue narrative as the source of truth. Reconcile the run's workflow snapshot,
 action versions, current main, and repository dependency declarations before proposing a fix.
@@ -161,6 +163,26 @@ gh api rate_limit --jq '.resources.core | "used:\(.used)/\(.limit) resets:\(.res
 
 The log retrieval and current-main checks were exercised locally. Any implementation inferred
 from them remains unverified until its own tests or CI run succeed.
+
+### 1a. Read every changed-test budget manifest
+
+1. Recognize the setup: a mechanical import/module move can make a changed-test duration gate
+   count every test in the touched modules as changed, not only the edited definition. If the
+   gate builds repeated `--manifest` arguments with a default `store` action, it silently keeps
+   only the last manifest. Treat the loaded count as the proxy for the full set only after
+   checking the full manifest inventory and the wrapper argument contract (see
+   `argparse-repeated-multivalue-flag-overwrites`).
+2. Download and parse every execution manifest for the head, not just the summary report.
+   Enumerate changed definitions from the base, then list every observed node above the budget
+   threshold that is not already marked valid. Include parametrized cases and prefer a small
+   safety margin over the hard threshold so run-to-run variation does not flip the outcome.
+3. Repair every listed test with one valid `integration(reason=...)` marker. The reason must
+   name the real process/filesystem boundary the test crosses. Do not lower the threshold,
+   change the test body, split the case, or suppress the budget job. One marker on a
+   parametrized test covers all of its cases.
+4. Verify the targeted files pass, keep the delta small and signed, and require fresh delta
+   review before arming or re-enabling auto-merge. Re-arm only with an exact head lease; do not
+   disable, replace, or overwrite another actor's queue entry or auto-merge request.
 
 ### 2. Classify ownership and recurrence
 
@@ -337,6 +359,7 @@ branch.
 | Open PR treated as the finish line | Recommended merging the open fix for a two-trigger failure without reading its diff | The open diff covered one trigger only and would have left the node red | Read the open diff against every condition in the assertion; merge both or amend one |
 | Rerun-chasing a red gate | Re-ran the promotion with failed-job reruns across many attempts while the promotion pull request was still open | Every attempt re-executed the same defective source; the gate failed identically and the promotion never landed | Classify each failure by mode, repair each mode with one pull request to the default branch, and re-promote from the fixed tip; never merge past a red gate |
 | Stale task premise repaired | Rebased a green-at-the-time patch onto the current default branch for a defect the task named | Another lane had already reverted the helper the patch extended, so the rebase resolved everything toward the default branch and left nothing to land, and the stated failure no longer reproduced | Confirm the subject symbol still exists on the default branch before diagnosing; a zero count means the defect was retired, so report the patch as superseded and re-derive the current red |
+| Repair only reported budget violations | Marked the flagged test(s) from one report and assumed the full budget was green | The loaded report covered only one manifest/shard; other shards carried additional changed tests above the threshold | Enumerate all manifests and changed definitions and mark every test above the safety margin |
 
 ## Results & Parameters
 
@@ -357,6 +380,7 @@ branch.
 | gdb signals | SIGILL, SIGABRT, SIGSEGV, SIGBUS, SIGFPE |
 | Debug input | Boolean, `default: false`, dispatch-only |
 | API reserve | Stop bulk logs below 500; nonessential calls below 100 |
+| Changed-test budget | Enumerate all manifests and all changed definitions over the hard threshold plus a small safety margin; mark valid `integration(reason=...)`; fresh delta review before auto-merge |
 | CPU survey | Same image/reproducer, repeated runs, model/flags/exit histogram |
 
 ## Companions
