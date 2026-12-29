@@ -103,3 +103,22 @@ forward from a non-serving one.
 Verification limit: the 502 was observed during a restart window, so a single upstream error does
 not prove a stale address. Probe the record's address directly, and probe again after the planned
 restart.
+
+## Profile renewal and one-shot repair (verified live)
+
+1. A reconnect request after the login profile expired found a valid login status. The supervisor
+   log tail still ended with repeated `cycle skipped: tsh profile expired` lines and a
+   `next pass in 900s` line. Three of four forward ports were listening, and one forward tmux
+   window was missing while three remained.
+2. One supervisor `--once` pass repaired four rows. It logged a down warning for each affected
+   row, restarted the edge for each, and re-armed each forward. The cycle summary reported
+   `healthy (4 repaired)`. No setup re-run or forward-session kill was used.
+3. All four forwards then reported top-level health ok with `record_ok: true` and
+   `credential_ok: true`. An authenticated model listing through each returned HTTP 200.
+4. Decision: after profile renewal, force one repair pass instead of waiting for the scheduled
+   interval. The login status command is current profile truth. The log tail can hold older skip
+   lines until the next cycle appends new lines. A partial listener set is a normal gap state.
+
+Verification limit: the session did not wait for the scheduled pass, so it does not show whether
+that pass would have repaired the same rows. The live evidence is that the forced pass repaired
+all rows and all forwards served immediately afterward.
