@@ -1,12 +1,12 @@
 ---
 name: verification-closeout-plan-review
 license: BSD-3-Clause
-description: "Independently review a verification-and-closeout issue plan that claims an already-merged change satisfies the issue, then choose GO or NO-GO with base-bound evidence. Use when: (1) the plan has an empty-diff disposition and cites exact file and line claims as satisfied at a base commit; (2) the plan cites a red-checked regression test with local and hosted evidence; (3) the newest hosted run is broadly red and a disclosed unrelated node fails at the base; (4) the push-triggered CI profile excludes the tested module; (5) a reviewer must decide whether a disclosed pre-existing failure blocks the closeout or is an out-of-scope follow-up; (6) the plan claims a check or validation runs before a protected action and the statement order is the control; (7) a fresh push CI run at the exact base head is green while a newer wider run is red at an ancestor of the base with failures in unrelated modules; (8) the plan restores exact skipped test node IDs by removing temporary-exception manifest entries and cites hosted per-case passes inside scheduled runs whose whole-run conclusions are failure; or (9) the reviewer host has no host-enforced execution boundary, or the plan excludes the red state through a cited tracker issue or policy document."
+description: "Independently review a verification-and-closeout issue plan that claims an already-merged change satisfies the issue, then choose GO or NO-GO with base-bound evidence. Use when: (1) the plan has an empty-diff disposition and cites exact file and line claims as satisfied at a base commit; (2) the plan cites a red-checked regression test with local and hosted evidence; (3) the newest hosted run is broadly red and a disclosed unrelated node fails at the base; (4) the push-triggered CI profile excludes the tested module; (5) a reviewer must decide whether a disclosed pre-existing failure blocks the closeout or is an out-of-scope follow-up; (6) the plan claims a check or validation runs before a protected action and the statement order is the control; (7) a fresh push CI run at the exact base head is green while a newer wider run is red at an ancestor of the base with failures in unrelated modules; (8) the plan restores exact skipped test node IDs by removing temporary-exception manifest entries and cites hosted per-case passes inside scheduled runs whose whole-run conclusions are failure; (9) the reviewer host has no host-enforced execution boundary, or the plan excludes the red state through a cited tracker issue or policy document; (10) an issue-named test is absent at the base and the plan discloses its contract moved; or (11) the declared selection fails at the base on an unrelated invariant owned by another open issue."
 category: evaluation
 date: 2026-12-29
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
-tags: [issue-review, plan-review, verification-closeout, already-merged, empty-diff, base-commit, detached-worktree, red-check, mutation-probe, junit, per-case-outcome, ci-profile-absence, merge-provenance, preexisting-failure, out-of-scope, order-dependent-test, review-exchange, ordering-claim, statement-order, hosted-run-ancestry, worktree-ownership, zero-finding-go, quarantined-test-restoration, exception-manifest, skip-hook, hosted-only-verification, testcase-disjointness, cited-review-records, tracker-attribution, nonblocking-fyi]
+tags: [issue-review, plan-review, verification-closeout, already-merged, empty-diff, base-commit, detached-worktree, red-check, mutation-probe, junit, per-case-outcome, ci-profile-absence, merge-provenance, preexisting-failure, out-of-scope, order-dependent-test, review-exchange, ordering-claim, statement-order, hosted-run-ancestry, worktree-ownership, zero-finding-go, quarantined-test-restoration, exception-manifest, skip-hook, hosted-only-verification, testcase-disjointness, cited-review-records, tracker-attribution, nonblocking-fyi, test-relocation, pickaxe, selection-failure]
 ---
 
 # Verification-and-Closeout Plan Review
@@ -16,16 +16,9 @@ tags: [issue-review, plan-review, verification-closeout, already-merged, empty-d
 | Field | Value |
 | --- | --- |
 | **Date** | 2026-12-29 |
-| **Objective** | Prove a verification-and-closeout plan's claims independently at the base it binds, adjudicate its disclosed pre-existing failures, and deliver a defensible GO or NO-GO verdict. |
-| **Outcome** | Operational. One independent round-1 review re-verified every cited line, re-ran the named test node and module at the base, reproduced the RED claim, read the newest nightly JUnit per-case outcomes, proved module absence from the push-triggered profile, checked merge provenance and merge-time checks, and delivered GO with zero findings after adjudicating one disclosed pre-existing failure as an out-of-scope follow-up. |
-| **Date** | 2026-12-29 |
-| **Objective** | Add statement-order proof for ordering claims, hosted-run currency adjudication when a red wider run predates the base, reviewer worktree ownership, and the zero-finding round-1 exchange boundary. |
-| **Version** | 1.1.0, minor bump: a plan can cite both sides of an ordering claim correctly while the order is wrong, and a red wider run that predates the base does not block a green base plan (carries the 1.0.0 workflow). |
-| **Verification** | verified-local: one independent round-1 review of a zero-diff closeout plan confirmed every cited range and statement order at the base, re-ran the named refusal node and its module (33 passed), confirmed the base push CI green while the red wider run head preceded the base with failures in unrelated modules, and published a zero-finding GO through the exchange helpers. |
-| **Date** | 2026-12-29 |
-| **Objective** | Add the hosted-only route for restored quarantined test nodes: skip-hook proof, per-case artifact checks, testcase-granularity red-run adjudication, repair provenance, cited review-record checks, and tracker-attribution disposition. |
-| **Version** | 1.2.0, minor bump: a red whole-run conclusion and a red module do not refute per-case hosted passes for exact restored nodes, and a cited tracker attribution check stays non-blocking when the policy record supports the exclusion (carries the 1.1.0 workflow). |
-| **Verification** | verified-local: one independent round-1 review had no local execution boundary and verified from immutable hosted artifacts that two restored quarantined nodes passed in four scheduled runs whose whole-run conclusions were failure, the repair merge touched only test-surface files and the manifest, cited pull-request review records and a terminal exchange GO existed at the cited head, and one imprecise tracker attribution became an FYI finding under a GO verdict. |
+| **Objective** | Prove a closeout plan's claims at the bound base, adjudicate its disclosed failures and anomalies, and deliver a GO or NO-GO verdict. |
+| **Outcome** | Operational. Round-1 reviews verified base-bound citations and statement order, re-ran named tests, reproduced red proofs, read hosted per-case artifacts and run ancestry, checked merge/repair provenance, verified named-test relocations and disclosed selection failures, and delivered zero-finding GO verdicts via the exchange helpers. |
+| **Verification** | verified-local: hosted-only restoration (two nodes unskipped in four red runs), zero-diff mode control (33 passed), and evidence-only profile review (removed named test verified by pickaxe; replacement pins 10 passed; `-k` selection 11 passed, one disclosed unrelated sentinel owned by an open issue). |
 
 ## When to Use
 
@@ -52,6 +45,10 @@ tags: [issue-review, plan-review, verification-closeout, already-merged, empty-d
 - The plan's scope exclusion rests on a cited tracker issue or policy document, or an open
   acceptance item names independent review records that the reviewer must confirm on the pull
   request.
+- An issue acceptance criterion names a test absent at the base and the plan discloses its contract
+  moved.
+- The declared selection (module or `-k` filter) fails at the base on an unrelated invariant owned
+  by another open issue.
 - You are the independent reviewer in a structured issue-plan review exchange, and you must deliver
   GO or NO-GO.
 
@@ -82,6 +79,8 @@ Testcase disjoint  a red whole run and a red module do not refute per-case pass;
 Repair provenance  repair merge ancestor of the base; changed files only on the test surface and the manifest, so production stays untouched
 Cited review       read plan, implementation, and rebase-resolution GO records plus a terminal exchange GO from the pull request at the cited head
 Tracker check      verify a cited tracker's live scope; a wrong attribution is non-blocking when the policy record supports the exclusion
+Renamed test       absent issue-named test: pickaxe the name; removing commit explains move; run replacement pin
+Selection failure  selection node fails on unrelated invariant owned by open issue: read assertion; keep GO, residual risk
 Exchange delivery  canonical snapshot, prepare-review, fresh snapshot, identical re-prepare, publish once, verify readback
 ```
 
@@ -155,7 +154,19 @@ Exchange delivery  canonical snapshot, prepare-review, fresh snapshot, identical
    isolation and fails in module context, record that order dependence as a separate
    failure-analysis concern; it strengthens the follow-up routing and does not change the verdict.
 
-9. **Deliver the review in the exchange format.** Build the issue snapshot only with the canonical
+9. **Verify a disclosed test relocation with the pickaxe.** When an issue criterion names a test
+   absent at the base, confirm the absence and run `git log -S '<test-name>' -- <test-path>`. The
+   removing commit must be the change that satisfied the issue or explain the move. Read the
+   replacement test or pins at the base, re-run them green, and accept the criterion only with
+   this evidence.
+
+10. **Adjudicate a disclosed unrelated failure in the declared selection.** When the selection
+    fails at the base on one node and the plan names another issue as owner, read the failing
+    assertion. If its invariant is disjoint from the requirement and the owning issue is open
+    with matching scope, record residual risk with exact counts and keep GO; do not ask the plan
+    to fix another owner's test; do not report all-pass.
+
+11. **Deliver the review in the exchange format.** Build the issue snapshot only with the canonical
    snapshot producer. Run the installed exchange helpers as scripts by absolute path from a
    working directory that contains no helper copies; a copied sibling module can shadow a helper
    import and produce a false malformed-carrier diagnostic. State the architecture decision first
@@ -238,6 +249,8 @@ the issue's own acceptance criterion from immutable hosted artifacts.
 | Accept a green aggregate conclusion as restored-node proof | Used a successful job or workflow conclusion as evidence that the restored nodes passed | A quarantined listed node is marked skipped and can never report a pass; a conclusion covers only the selected, unskipped set | Require an unskipped PASS testcase for each exact node |
 | Trust the plan's review-record summary | Repeated the plan's claimed independent review verdicts without reading the pull request | The records exist, but a plan summary is not the record; the review had to bind each verdict to its head and terminal state | Read the pull request body, review records, and terminal exchange carrier at the cited head |
 | Repeat a cited tracker attribution without checking it | Accepted the plan's statement that one tracker owned the red state | The live tracker owned a different remediation; the policy document recorded the red state | Keep GO when the exclusion evidence stands and record one non-blocking FYI for the wrong attribution |
+| Fail on a removed issue-named test, or trust the move from prose | Raised a finding on the stale name, or accepted the relocation claim | Removing commit was the satisfying change; replacement pins pass at base | Pickaxe the name; require the removing commit to explain the move; re-run the replacement test |
+| Blame the selection's one failure, or call it all-pass | Asked the plan to fix the failing assertion, or ignored it | Its assertion compared a different invariant and an open owner issue covered it | Read the assertion; when disjoint and owned, record residual risk with exact counts |
 
 ## Results & Parameters
 
@@ -276,6 +289,10 @@ Restored-node hosted evidence:
   # JUnit: <testcase name="<node>"> with zero failure, error, or skipped children
   # failing testcase set disjoint from target node IDs (testcase granularity)
   # cited review records: pull-request body, review records, terminal exchange carrier at cited head
+Relocated test: git log -S '<test-name>' -- <test-path>   # removing commit matches satisfying change
+  git show <plan-base>:<test-path> | grep -n '<test-name>' || echo absent
+  <runner> '<replacement-node>'                           # green pin count
+Selection failure: read assertion at <plan-base>; gh issue view <owner-issue> --json state,title
 Exchange:
   python3 <installed-skill>/scripts/mk_issue_snapshot.py --repo <owner>/<repo> --number <issue> > snapshot.json
   python3 <installed-skill>/scripts/issue_exchange.py inspect snapshot.json
@@ -294,6 +311,8 @@ Exchange:
 - One unskipped hosted PASS result for each restored node, with artifact source and base ancestry.
 - One testcase-granularity disjointness result for each red artifact the plan cites.
 - One disposition for a cited tracker attribution: non-blocking FYI or required finding.
+- Relocation result per absent issue-named test: removing commit and green run.
+- Selection-failure adjudication with exact passed and failed counts.
 - Residual risks and evidence limits, including each count not recollected.
 - A verified publication receipt when the review comment is published.
 
@@ -304,6 +323,7 @@ Exchange:
 | Private repository | One round-1 issue-plan review of a verification-and-closeout plan for an already-merged change | Base-bound line verification, RED reproduction, nightly JUnit per-case read, profile absence check, merge provenance check; verdict GO with zero findings (`verified-local`) |
 | Private repository | One round-1 issue-plan review of a zero-diff closeout plan for an existing owner-only mode control | Statement-order proof at the base (refusal before read; re-check before atomic replace), re-execution of the named refusal node and module (33 passed), base push CI green with a red wider run at a base ancestor and disjoint failing modules, zero-finding GO published and verified (`verified-local`) |
 | Private repository | One round-1 issue-plan review of an evidence plan for restored quarantined tests, with no local execution boundary | Four scheduled runs concluded failure from unrelated environment-sensitive suites; both restored nodes passed unskipped in every JUnit artifact at ancestor heads; repair merge touched only the test surface and the manifest; cited review records and terminal exchange GO verified; GO with one FYI finding on an imprecise tracker attribution (`verified-local`) |
+| Private repository | Round-1 review of an evidence-only closeout plan for an already-satisfied profile; the issue named a removed test | Named test absent at base, removed by the satisfying commit; replacement pins 10 passed; `-k` selection 11 passed with one disclosed unrelated sentinel owned by an open issue; zero-finding GO published and verified (`verified-local`) |
 
 ## References
 

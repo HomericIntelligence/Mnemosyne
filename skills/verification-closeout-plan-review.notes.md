@@ -110,3 +110,33 @@ that only an evidence record, re-verification, and closure steps remained.
   action finalize. Limits: no local test execution; the four cited runs predate the base, and the
   plan's re-verification step covers one scheduled run after the current default-branch state
   before closure.
+
+## Fourth source case (v1.3.0)
+
+One independent round-1 issue-plan review in a private repository, for an evidence-only closeout
+plan on an issue whose requested value had already moved to the target account in a promotion
+merge and whose superseding change request had merged. The plan proposed no code change.
+
+- Base binding: the plan base equaled the current default-branch head at review time. The cited
+  superseding merge commit and the cited promotion merge commit were both ancestors of the base.
+- Cited claims: the profile file at the base declared the requested account values in both blocks
+  named by the issue; the cited consumer lines read those values into the rendered allocation
+  header; the sibling profile was unchanged, with its last change predating this work.
+- Relocated test name: the issue acceptance criterion named a regression test that no longer
+  exists at the base. `git log -S '<test-name>' -- <test-path>` located the removal in the same
+  promotion commit that moved the profile. The replacement contract lives in an identity-pin test
+  module; its base pins were read, and the identity test node ran 10 passed at the base.
+- Selection failure: the plan's declared `-k` selection ran 11 passed and 1 failed. The failing
+  node asserted a trusted-group allowlist required of every peer context, and another context file
+  lacked the key at the base. That invariant is disjoint from the account values under review, and
+  the named owner issue was open with matching scope. The failure was recorded as a residual risk,
+  not a closeout blocker.
+- Hosted context: the most recent scheduled nightly was red across all database shards at a commit
+  that is an ancestor of the base; the current base push checks were green. Recorded as residual
+  risk only.
+- Exchange delivery: round-1 assessment with coverage complete, zero findings, and an empty scope
+  list. A fresh snapshot and identical re-prepare produced the same precondition and operation
+  digests; the create operation was published and the publication readback verified. The
+  post-review inspection reported next action `finalize`; the issue was later closed by the
+  authorized actor. The detached review worktree was removed and the shared checkout stayed
+  untouched.
