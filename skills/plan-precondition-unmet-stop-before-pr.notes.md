@@ -55,3 +55,44 @@ Boundaries:
 - A generated draft that the pass rule compares against an unpublished
   artifact is not a substitute for the operator step. This step only checks
   the rule.
+
+## v1.2.0 — inherited external-tool blocker verification (step 2a)
+
+Source: one session that received an approved operational issue whose only
+deliverable was live repository governance state.
+
+Pattern, with repository identifiers removed:
+
+- The approved plan said to make no source change. Its work was a live
+  transition of repository settings, an active branch ruleset, and branch
+  protection, followed by queue and health evidence.
+- The last issue status said a guarded fleet apply had stopped before mutation
+  with an evidence-verification mismatch. The status named a defect record in
+  the fleet tool repository and said the issue was blocked on that correction.
+- The tool verifier accepted neither the pull-request run identity nor the
+  pull-request versus merge-group job result parity for the repository's
+  self-adopted workflow.
+
+What the recheck showed:
+
+- The defect record was open and had no closing pull-request references.
+- The tool default branch had one merged change after the blocked revision that
+  touched the verifier path. Its description corrected the reusable-workflow
+  tag evidence, one part of the recorded root cause. The run-identity and job
+  parity part had no merged correction.
+- Read-only live state readback showed that all required settings and rules
+  matched the baseline except one merge-queue parameter. The live value
+  remained the value from the blocked run.
+
+Decision: the block stood. The report named the partial correction, the
+uncorrected causes, the unchanged live field, and the exact remaining
+transition for the operator. The session did not run the active apply, because
+the session boundary prohibited hosted writes and merge-queue operations. A
+partial correction could also satisfy the remaining gate and perform the live
+write.
+
+Limits:
+
+- No active apply was attempted in this session.
+- The correction coverage came from the merged change description and the
+  recorded root-cause text, not from a rerun of the verifier.
