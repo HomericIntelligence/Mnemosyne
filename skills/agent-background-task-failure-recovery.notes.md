@@ -134,3 +134,34 @@ model-keyed comparison identified the bound resource in one query and
 separated it from a payload failure that looked identical by lane. A rebind or
 a schedule change to a model with measured capacity is the action that removes
 the backpressure.
+
+## v1.6.0 evidence: model-starting admission and restart (2026-12-29)
+
+### Context
+
+A direct skill invocation dispatched a skill-bearing spawn from the main
+session. The spawn failed at admission with an explicit no-ready-replica
+message naming one bound model id — "it is starting, retry later" — and the
+harness scheduled a retry. A server restart landed in the same window; the
+pending retry did not fire.
+
+### Recovery discipline and outcome
+
+- The session did not wait on the scheduled retry. The schedule was
+  harness-resident and the restart had cancelled it.
+- The bounded read-only retrieval ran inline with the same machinery: resolve
+  the checkout (read-only), list the corpus, list the open pull requests.
+- The session reported the exact state it verified: the bound checkout
+  revision, the freshness limit (the best-effort fetch had timed out), the
+  corpus size, and the open-PR count. No task intent was given, so the report
+  was `no-local-guidance` — not ranked guidance.
+
+### Why the rule is stated narrowly
+
+The evidence is the admission message, the scheduled-retry notice, the restart,
+and the absence of any fire — not a measured retry success or failure. The
+scheduled-retry branch of the rule covers the case where the message and the
+schedule are live but the next step has not happened yet; the restart branch
+covers the case where the schedule is dead before the retry can fire. The
+bound-the-retry-at-one-then-degrade discipline from the earlier signatures
+bounds the attempt in both cases.
