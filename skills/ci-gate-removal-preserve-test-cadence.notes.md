@@ -86,6 +86,49 @@ worktree failed the same two tests. Hosted shards passed them.
   ran the tier runner with a JUnit path. The dedicated one-case proof artifact
   was a gate-only construct and did not return.
 
+## Second measured case (container-image scan job)
+
+A private repository whose pull-request workflow carried a per-pull-request
+job that built a container image and reported its build timing, plus a scan
+step over the built image. The change deleted that whole job because it was
+redundant with another gate. The removed job ran no pytest modules, so the
+tier-cadence audit found no lost pre-pull-request test execution; the removal
+was different in kind, not in degree.
+
+The deletion was paired with a fix to a known dependency vulnerability
+inside the image's bundled package tree: the vulnerable package was pinned at
+the fixed version in the image definition, the attribution notice was updated
+for the pinned version, and the fix was documented alongside the image.
+
+### Review round 1 result
+
+An independent reviewer returned GO with one finding: the PR body and the
+docs had not stated that the removed job was the only CI scan of the image.
+The residual posture was local verification only. The author updated the PR
+body and the docs to state that explicitly. That was the only required fix;
+the scan loss was then named in the record.
+
+### Chronology of the closure
+
+1. The PR removed the job, its wrapper script, and three test files whose
+   only subject was the removed job: two wrapper-script test files and one
+   file of step-level regression tests for the removed job's scan-adjacent
+   step. Tests of surviving modules and steps were kept.
+2. Review round 1 found that the docs and PR body had not stated the residual
+   posture. The fix named the loss in the PR body and in the docs, including
+   that no CI scan of the image remained.
+3. Re-run hosted checks were green on the corrected head, and the change was
+   enqueued through the merge queue rather than merged directly.
+
+### Why this case is distinct
+
+The first case is a cadence problem: modules that lost per-pull-request
+execution through the gate are re-tiered or named. This case is a posture
+problem: a removed check carried a security scan of an artifact that no other
+check carried, so the loss must be named in the PR body itself and the body
+must not claim redundancy. The record-only closure of the first case does not
+cover the second case — same intent, different decision branch.
+
 ## Limits
 
 - Single measured case. The wall-time cost of the move was measured on one
@@ -93,3 +136,7 @@ worktree failed the same two tests. Hosted shards passed them.
 - The record-only closure was reviewed and accepted in a later round, but the
   owner chose to restore execution before delivery; the record-only path was
   not delivered alone.
+- The second case is one measured repository and one removed check. The shape
+  of the deletion and the review finding generalize, but the missing-scan
+  audit is not itself an automated check; it remains a human audit against the
+  workflow file's job list.
