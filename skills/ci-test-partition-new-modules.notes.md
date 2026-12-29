@@ -101,3 +101,25 @@ Measured cases from two Python monorepo deliveries on 2026-10-26 and
 - Retrieval boundary: byte counts, case counts and shard counts above are
   measurements from one repository. Treat the ordering and the abort signal as
   general; treat the exact numbers as case-specific.
+
+## Measured case 4: new test in an already-classified heavy-tier module (2026-10-31)
+
+- Change: a tests-only pull request added one regression test to an existing
+  module that the heavy (nightly) tier already selected. There was no new
+  module and no inventory row, so the partition gate stayed green and no
+  configuration error occurred.
+- The fast pull-request profile reported green on all checks. The module path
+  was in the heavy list, not the fast list, so no fast-profile shard collected
+  the new test node.
+- Repair check: the loader requires the fast and heavy lists to be disjoint
+  and to cover every root module. A row in both lists fails the loader. A move
+  to the fast list removes the module from the nightly selection.
+- Cost measurement: the full module ran on a developer host in 2740 seconds
+  (45 minutes 40 seconds), with 193 pre-existing environment failures that were
+  unrelated to the change (a shared directory permission gate).
+- Outcome: the new test stayed heavy-tier only. The review recorded the
+  merge-gate coverage limit instead of moving the module or claiming
+  pull-request coverage.
+- Retrieval boundary: the runtime and failure counts are measurements from one
+  host and one repository. Treat the exclusivity rule and the merge-gate
+  coverage check as general.
