@@ -7,8 +7,8 @@ description: >-
   or auditing a refactor whose estimates, exception contracts, shared state, or
   test wiring may be stale.
 category: architecture
-date: 2026-07-26
-version: "2.1.0"
+date: 2026-12-29
+version: "2.2.0"
 user-invocable: false
 verification: unverified
 license: BSD-3-Clause
@@ -23,6 +23,7 @@ tags:
   - shared-state
   - signature-verification
   - complexity
+  - function-length-budget
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/python-module-decomposition-and-refactor-patterns.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -50,6 +51,8 @@ Use this skill when one or more of these conditions hold:
 
 - A module is over roughly 800–1000 lines, a class has several cohesive method clusters, or a
   function exceeds the repository's size or cyclomatic-complexity threshold.
+- You add a function-length budget over legacy code and must freeze current violations without a
+  repository-wide rewrite.
 - An extraction must preserve imports, console entry points, `patch.object` targets, module-local
   mocks, constants, or an existing façade.
 - Startup fails with a partially initialized module, an eager `__init__.py` re-export, or a
@@ -115,6 +118,20 @@ Before editing:
 
 An issue's line count, signature, or claimed root cause is a hypothesis. Read the current substrate
 and revise the plan when evidence differs.
+
+For a legacy function-length gate:
+
+1. Measure each function with the same span calculation as the gate.
+2. Record each function above the default limit with its measured span as a per-function cap. Fail
+   a new over-limit function and fail an allowlisted function that exceeds its cap.
+3. Key the allowlist by the file and the qualified function path when the scanner supplies that
+   path. If the key uses the file and bare function name, keep every same-named definition. Do not
+   collapse them into a `name -> size` mapping where a later definition replaces an earlier span.
+   Check each definition against the cap.
+4. Use the maximum span across all matching definitions to decide whether an allowlist entry is
+   stale. Fail the entry when the function is absent or when every matching definition is at or
+   below the default limit. Remove the entry in the change that brings the function below the
+   limit.
 
 ### 2. Choose the Smallest Cohesive Boundary
 
@@ -327,6 +344,7 @@ does not establish new operational verification.
 | Size-only first slice | Chose the largest or highest-complexity method cluster | Maximized coupling and review risk | Choose the most cohesive, least state-coupled slice first |
 | Trust issue estimates | Planned from stale LOC and symbol locations | Budgets and migration tables were wrong before implementation | Measure the current substrate and cite immutable evidence |
 | Append-only shim | Added a delegate without replacing the old body | Duplicate definitions caused `F811` or left dead logic active | Replace the body and keep exactly one compatibility symbol |
+| Bare-name span dictionary | Indexed abstract syntax tree function spans by `node.name` in one dictionary | A later method with the same name replaces an earlier span, so the gate can lose a definition | Keep every matching span; check each definition against the cap and use the maximum for stale-entry checks |
 
 ## Results & Parameters
 
@@ -336,6 +354,7 @@ Use repository-specific limits, but make them explicit and machine-checkable:
 | --------- | -------------------------- | ------------- |
 | Module review threshold | 800–1000 physical lines | Inspect for cohesive clusters; not an automatic extraction |
 | Function review threshold | Repository limit, often 80–100 lines | Count decorators/docstrings according to the actual guard |
+| Legacy length allowlist | File plus qualified symbol, with the current span as the cap; bare-name keys must retain every definition | Fail new violations and growth; fail absent or stale entries |
 | Complexity threshold | Repository limit, commonly CC > 15 | Remove suppression only after the measured value passes |
 | First PR | One cohesive slice | Prefer a single-state cluster; defer high-coupling C901 carriers |
 | Compatibility | Thin façade/delegation wrapper | Retain until callers and patch sites are migrated |
