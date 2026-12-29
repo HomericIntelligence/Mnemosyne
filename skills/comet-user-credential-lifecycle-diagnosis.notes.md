@@ -264,3 +264,35 @@ cluster, deployment, path, or key identifier is recorded.
 - Verification limit: these observations come from one live deployment. The
   administrator reconciliation and rotate-conflict branches were not
   exercised.
+
+## Addendum (2026-12-29): key that worked before a gateway generation move
+
+Evidence for the v1.6.0 wording and restoration-branch additions. No account,
+host, cluster, deployment, path, or key identifier is recorded.
+
+- A client provider failed with `invalid or missing API key`. Public reads and
+  the new gateway generation were healthy (`key_sync: fresh`, authority
+  available). A key-state probe with the holder's saved Bearer key returned
+  `not_accepted`; the same gateway returned `active` for another holder's key,
+  and a status call with that other key returned 200. An isolated client call
+  with the other key completed with the expected answer.
+- The affected holder's saved key had served client requests on the previous
+  gateway generation. The gateway record then moved to a new generation at a
+  new endpoint. Every post-move call with the saved key failed with HTTP 401.
+  A key-state probe without a credential also returns `not_accepted`, so send
+  the saved key with Bearer before using that answer as evidence.
+- The stored lifecycle journal with the fixed name belonged to a different
+  deployment and had an unfinished phase. The client leaves a journal owned by
+  another deployment in place and uses the selected deployment's
+  per-deployment journal. Holder rotation (`request-key --rotate --wait 420`)
+  completed register, acknowledge, and reconcile, reported the new key active,
+  returned a successful identity check (200), and key-state returned `active`.
+  One isolated client run with the new key returned the expected short answer.
+  No store edit or journal move was needed, and no long-lived client processes
+  remained to reload.
+- Verification limits: the previous gateway generation was no longer
+  reachable, so its acceptance of the key is evidence from stored client
+  outcomes, not a live probe. The authority-side reason that the key was absent
+  from the new accepted set was not inspected.
+- Privacy screening applied: no account names, host names, endpoints, cluster
+  or deployment names, paths, or key identifiers are recorded.
