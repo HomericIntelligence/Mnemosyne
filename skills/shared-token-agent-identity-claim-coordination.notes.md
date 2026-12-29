@@ -98,6 +98,35 @@ Decision value: a written category name is a claim that needs a live-list check,
 the discussion comment write path needs a GraphQL fallback when the REST endpoint
 returns 404.
 
+## Sixth evidence case: the discussion-board contract was retired
+
+A repository adopted a discussion-board coordination section in its agent
+instruction file from an operator request and a coordinator broadcast. The section
+carried the identity prefix, claim post, decision hold, an approved-model allowlist
+with legacy-model mappings, an already-complete protocol, and stop-and-report rules.
+
+Follow-up changes in the same repository:
+
+1. The model allowlist and legacy-model mapping were removed the same day. The
+   operator record said that any available model is valid for subagents and that the
+   list no longer applied.
+2. Two days later, the reuse-one-discussion rule was replaced by one discussion per
+   work item. The operator record said that the reuse rule made agents bundle
+   unrelated topics into one thread and post round-up digests. A release or milestone
+   discussion became an index only, and a drifted topic moved to a linked side
+   discussion.
+3. Three days after adoption, the whole coordination section was removed. The
+   operator record said that the process did not work in practice: it added
+   coordination overhead, produced duplicate bookkeeping, and did not prevent
+   duplicate work better than the existing issue and pull-request records.
+   Coordination stayed in issues and pull requests.
+
+Decision value: keep coordination in existing issue and pull-request records when
+they carry ownership and state. A parallel board contract adds overhead and duplicate
+bookkeeping. If a board is used, scope each discussion to one work item. Do not copy
+ephemeral broadcast configuration or work-state lists into durable repository
+instructions.
+
 ## Verification limits
 
 - `verified-local`: the contract text is on the shared branch of a single repository;
@@ -107,3 +136,5 @@ returns 404.
 - The cause of the REST discussion comment 404 was not isolated. The same token could
   read and write the thread by GraphQL. The guidance covers that observed fallback,
   not a root cause.
+- The sixth case comes from the Git history of a single repository; no
+  cross-repository measurement of the board overhead is recorded.
