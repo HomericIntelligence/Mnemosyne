@@ -1,13 +1,13 @@
 ---
 name: agent-background-task-failure-recovery
 license: BSD-3-Clause
-description: "Recover unfinished agent work when completion messages contain API failures or expected edits are missing. Also use when skill-bearing subagent spawns fail repeatedly with infrastructure errors while a minimal probe succeeds, and the failed lane carries a verdict that gates a merge. Also use when background-lane dispatches fail at admission near a measured concurrent-lane ceiling on a loaded host, and the lane queue needs a throttled, guarded readmission instead of a mass relaunch or inline degradation. Also use when admission-slot timeouts persist after the concurrent-lane count falls well below the ceiling, because the bound resource is one model or deployment rather than the host."
+description: "Recover unfinished agent work when completion messages contain API failures or expected edits are missing. Also use when skill-bearing subagent spawns fail repeatedly with infrastructure errors while a minimal probe succeeds, and the failed lane carries a verdict that gates a merge. Also use when background-lane dispatches fail at admission near a measured concurrent-lane ceiling on a loaded host, and the lane queue needs a throttled, guarded readmission instead of a mass relaunch or inline degradation. Also use when admission-slot timeouts persist after the concurrent-lane count falls well below the ceiling, because the bound resource is one model or deployment rather than the host. Also use when a dispatch fails at admission with an explicit no-ready-replica message naming one bound model as starting, and a scheduled retry may be pending or may be cancelled by a server restart."
 category: tooling
 date: 2026-04-17
-version: "1.5.0"
+version: "1.6.0"
 user-invocable: false
 verification: verified-local
-tags: [background-agent, run_in_background, api-error, connection-refused, recovery, foreground-agent, spawn-failure, inline-degradation, operator-escalation, admission-ceiling, readmission-throttle, admission-model-keyed, model-capacity-isolation, resume-stopped-session]
+tags: [background-agent, run_in_background, api-error, connection-refused, recovery, foreground-agent, spawn-failure, inline-degradation, operator-escalation, admission-ceiling, readmission-throttle, admission-model-keyed, model-capacity-isolation, resume-stopped-session, model-starting-admission, scheduled-retry-moot, retrieval-degradation]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/agent-background-task-failure-recovery.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -31,6 +31,7 @@ history-cleanup-date: "2026-09-20"
 - Deciding whether a multi-file task should use `run_in_background: true` or run in the foreground
 - The user changes requirements while a background agent is already running
 - Admission-slot timeouts continue after the concurrent-lane count falls well below the measured ceiling, and you must decide whether the host or one model is the bound resource
+- A dispatch fails at admission with an explicit no-ready-replica message — the named model is starting or unavailable and the harness schedules a retry — and the scheduled retry may be cancelled by a server restart, or the dispatch carries a read-only retrieval whose deliverable the failure loses
 
 ## Verified Workflow
 
@@ -206,6 +207,42 @@ so the recovery decision differs from the host ceiling:
   the readmission, is not an admission failure. Hold that lane and report it.
   Do not count it as evidence for either reading.
 
+**Fifth-signature branch — model-starting admission and restart (added 2026-12-29):**
+
+```text
+a harness skill dispatch fails at admission:
+the message names one bound model id as having no ready replica —
+"it is starting, retry later" — with an explicit scheduled retry pending.
+A server restart can land before the scheduled retry fires.
+```
+
+A model-starting admission failure is a capacity finding about one deployment
+that is not yet ready, not a mid-work death, and the recovery is different from
+both the verdict-lane spawn wave and the model-keyed timeout:
+
+- **Read the failure as starting, not dead.** The dispatch died at admission,
+  before any work started (zero footprint). The message names one bound model id
+  as unavailable but starting, not as a credential or spawn failure. Do not count
+  it as payload evidence, and do not treat the lane's work as lost.
+- **Treat the scheduled retry as moot under restart.** The retry schedule is
+  harness-resident and is not durable. A server restart cancels the pending retry;
+  the timer does not fire. Do not wait on the schedule, do not re-enter it, and do
+  not block the rest of the work on it.
+- **Bound the retry at one, with a matching profile.** If a re-probe is warranted,
+  run it with the same profile as the failing work and re-dispatch once. The same
+  failure ends the retry budget for the session; each further attempt samples the
+  same no-replica limit.
+- **Degrade the retrieval deliverable inline, without upgrading the claim.** For a
+  read-only retrieval task, complete the bounded read-only machinery inline with
+  the same inputs (resolve the checkout, list the corpus, list open pull requests),
+  then report exactly what was verified: the checkout revision, the freshness
+  limit, the corpus size, and the open-PR count. When no task intent is given,
+  report `no-local-guidance` — the exact limit and what is needed to continue —
+  instead of fabricating ranked guidance or a current-state claim.
+- **Report the limit exactly.** State what was verified and what was not; do not
+  upgrade the report into a recovery that the restart cancelled. The user decides
+  whether to supply an intent or move on.
+
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
 | --------- | ---------------- | --------------- | ---------------- |
 | Relaunching verdict-lane spawns without a bound | Re-dispatched a dead review spawn as soon as each failure arrived | Every replacement failed with the same infrastructure error while the gated merge decision waited | Probe with a matching profile, retry once, then degrade inline |
@@ -216,6 +253,8 @@ so the recovery decision differs from the host ceiling:
 | Relaunching replacements during the wave | Spawned new agents as soon as deaths were noticed | The credential failure was still active host-wide; each replacement died the same way | Probe first; re-dispatch only after a probe completes |
 | Assuming a dead agent left partial work | Searched for its edits and commits | The wave killed agents before their first tool call; the footprint was zero | Verify the footprint before reconciling; zero-footprint deaths need only a fresh dispatch after the wave |
 | Waiting to push until the branch was finished | Held all commits locally for a final push | A death would have lost the whole product | Push incrementally during long background runs |
+| Waiting on the scheduled retry after a no-ready-replica failure | Assumed the harness would fire the scheduled retry or resume the pending retry | The server restart cancelled the pending retry; the timer did not fire, and the rest of the work waited | Treat the scheduled retry as moot under restart; do the bounded work inline and report the limit |
+| Looping retries against an unavailable model | Re-dispatched repeatedly against the named model | Every further attempt sampled the same no-replica limit and added no evidence | Bound the retry at one, matching the failing profile, then degrade inline |
 
 **Typical failure profile:**
 - Token consumption: ~12,000–26,000 tokens
@@ -239,3 +278,4 @@ so the recovery decision differs from the host ceiling:
 | ArchIdeas | Background agent launched to fix patterns across many research files; failed silently with ConnectionRefused after ~26K tokens and 77 tool uses | Session 2026-04-17 |
 | LLM360/comet | Five skill-bearing review-dispatch spawns failed (four times `invalid or missing API key`, once a response-header timeout) while one trivial probe passed; the review completed inline as a labeled author evidence record on pull request #3239 and the operator took the merge decision | [notes](agent-background-task-failure-recovery.notes.md) |
 | LLM360/comet | Admission-slot and response-header timeouts appeared at around eight concurrent general background lanes on one loaded host, with no equivalent failures at six or fewer; four admission-failed lanes relaunched once each with a duplicate-work guard while freed slots refilled one at a time across alternating plan and implement queues; all four completed | [notes](agent-background-task-failure-recovery.notes.md) |
+| Autonomous agent host | Advise-type retrieval dispatch failed at admission with an explicit no-replica message naming one bound model id ("it is starting, retry later"); the scheduled retry was cancelled by a server restart; the session completed the bounded read-only retrieval inline and reported no-local-guidance with the exact freshness limit | [notes](agent-background-task-failure-recovery.notes.md) |
