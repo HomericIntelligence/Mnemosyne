@@ -1,9 +1,9 @@
 ---
 name: tooling-opencode-v2-invalid-server-plugin
-description: "Diagnose and resolve the OpenCode V2 server plugin error `Plugin must export a default definition with an id and an effect or setup function`. Use when: (1) a plugin shows `Server plugin error` with `Runtime: server` and a reference `err_*`, (2) a V1-era server plugin must work in OpenCode V2, (3) you must choose between removal, an upstream V2 port, or a replacement, (4) the newest published npm package has a V1 shape but the upstream repository can have an unreleased V2 port, (5) a Git-installed plugin loads without an error but has no effect, (6) a unique locally installed plugin bundle has no published or upstream V2 port and you adapt the module in place."
+description: "Diagnose and resolve the OpenCode V2 server plugin error `Plugin must export a default definition with an id and an effect or setup function`. Use when: (1) a plugin shows `Server plugin error` with `Runtime: server` and a reference `err_*`, (2) a V1-era server plugin must work in OpenCode V2, (3) you must choose between removal, an upstream V2 port, or a replacement, (4) the newest published npm package has a V1 shape but the upstream repository can have an unreleased V2 port, (5) a Git-installed plugin loads without an error but has no effect, (6) a unique locally installed plugin bundle has no published or upstream V2 port and you adapt the module in place, (7) the cached module shape contradicts the loader schema error, or one long-running server repeats the same cause while new server processes load the same entrypoint cleanly."
 category: tooling
-date: 2026-11-23
-version: "1.3.0"
+date: 2026-12-29
+version: "1.4.0"
 user-invocable: false
 tags: [opencode, plugin, server, api-migration, package-compatibility]
 ---
@@ -32,6 +32,9 @@ tags: [opencode, plugin, server, api-migration, package-compatibility]
 - The cached package is older than the newest published npm release, and that release
   already contains a V2-compatible module shape. The cache can pin an incompatible
   older release.
+- The loader schema error contradicts the cached module shape, or one long-running
+  server repeats the same failure cause while new server processes load the same
+  entrypoint without failure.
 - A plugin that a Git package specification installed loads with no
   `failed to load plugin` entry in the log, but its documented effect is absent.
 - The plugin function is static payload delivery, for example a copy of a skill corpus
@@ -61,6 +64,12 @@ opencode plugin list                   # installed state before the update
 opencode plugin update <name>          # refreshes the cached package
 opencode plugin list                   # confirm the current version is cached
 
+# 2b. If the cached shape contradicts the loader error, verify the published
+#     shape from the registry tarball
+npm view <name> dist.tarball           # tarball URL for the cached version
+curl -sSL <tarball-url> -o pkg.tgz
+tar -xzf pkg.tgz -O package/<entry> | grep -n "export default"
+
 # 3. Look for an unreleased V2 port in the upstream repository
 git ls-remote --tags <repo-url> | sort -V | tail -3   # newest release tags
 # Compare the default-export shape at the newest tag with the cached package.
@@ -83,6 +92,15 @@ the hook function. `SchemaError(Expected object at ["default"])` means the defau
 export is a factory function, for example `var plugin = async () => ({ ... })`, and
 not an object at all. A successful module load proves only the export shape: hook
 registrations and tool calls can still fail at run time.
+
+A cache and loader mismatch has two sources. The cache directory can diverge from
+what the version publishes; the registry tarball is the ground truth for the
+published shape. And one long-running server can keep re-validating a module
+namespace that it evaluated before the file on disk changed, so the same cause
+repeats with a new reference. A new server process, such as a standalone run or a
+service restart, imports the current file. If failures stop in one run and new runs
+load the same entrypoint cleanly, the module on disk is already fixed and only the
+stale process needs replacement.
 
 A Git package specification installation can succeed at module load time but have no
 effect. A publish workflow can generate the package payload, for example a bundled
@@ -107,7 +125,8 @@ error-free load has no effect.
    When the newest published release already has a V2-compatible shape and the cache
    holds an older release, an upgrade can fix the failure. Use `opencode plugin
    update <name>` and verify with `opencode plugin list` before you remove the
-   plugin.
+   plugin. If the cached shape contradicts the loader error, verify the published
+   shape with Quick Reference 2b before you conclude which shape is published.
 4. Select the remediation:
    - When the cache holds an older incompatible release but the newest published
      release has a V2-compatible shape, run `opencode plugin update <name>` to refresh
@@ -149,7 +168,9 @@ error-free load has no effect.
      For a local-only bundle, use the in-place adaptation branch above.
 5. Restart the service to apply the change: `opencode service restart`. Deleting the
    stale cache directory `~/.cache/opencode/npm/<name>@latest/` prevents a reinstall
-   attempt on restart.
+   attempt on restart. When you start the restart from a session that the service
+   hosts, the command can report cancellation even though the restart proceeds.
+   Verify the reload in the log after the client reconnects.
 
 ## Failed Attempts
 
@@ -158,6 +179,7 @@ error-free load has no effect.
 | N/A | The direct approach was successful. | N/A | Bind the diagnosis to the logged reference before you inspect the package. |
 | Install an already-configured package | Ran `opencode plugin add <name>` when `plugins` in `opencode.json` already contained the entry. | The command reported that the package is already configured and did not install it. | `plugin add` only edits configuration in that state. Use `opencode plugin list` to see the installed state. To change the source, remove the entry and add the new form. |
 | Install the V2 port from a Git package specification | Added `github:<org>/<repo>#<tag>::path:<subdir>` because the published npm package had a V1 shape. | The module loaded without a log entry, but the effect was absent: the publish workflow generates the payload directory and the Git tag does not contain it. The plugin caught the missing-payload error and wrote it only to the console. | An error-free load does not prove payload delivery. Check the cached package for the payload. Install a publish-generated payload directly from the immutable tag. |
+| Trust the cache directory alone | The cached module showed the V2 shape, but the loader kept reporting the factory-shape cause from one long-running server. | The cache had diverged from the published tarball, and the process held a module namespace it evaluated before the file changed. | Verify the published shape from the registry tarball. Compare run ids: if new processes load the same entrypoint cleanly, replace the stale process instead of re-fixing the module. |
 
 ## Results & Parameters
 
@@ -187,6 +209,7 @@ error-free load has no effect.
 | --------- | --------- | --------- |
 | OpenCode v2.0.26 (public release) | Load failure of the public `oh-my-openagent` server plugin (5.1.29 cached, 5.1.30 newest published at the time); diagnosis and removal | [notes.md](../skills/tooling-opencode-v2-invalid-server-plugin.notes.md) |
 | OpenCode v2.0.27 (public release) | V1-only published npm release 0.5.3 of a skills-delivery plugin; V2-compatible module at unreleased upstream tag v0.6.0; payload absent from the Git installation route; direct corpus installation from the tag | [notes.md](../skills/tooling-opencode-v2-invalid-server-plugin.notes.md) |
+| OpenCode v2.0.31 (public release) | Cache and registry contradiction for a skills-delivery plugin at 0.5.3; repeated factory-shape causes from one long-running server; clean loads from new processes on the same entrypoint (2026-10-16; registry re-verified 2026-12-29) | [notes.md](../skills/tooling-opencode-v2-invalid-server-plugin.notes.md) |
 | OpenCode v2.2.5 (public release) | Cached npm release 0.5.3 was incompatible with the V2 module schema; published release 0.6.0 had the V2 shape; `opencode plugin update` refreshed the cache and the plugin loaded | [notes.md](../skills/tooling-opencode-v2-invalid-server-plugin.notes.md) |
 | OpenCode v2.2.5 (public release) | In-place V1-to-V2 adaptation of a unique locally installed plugin bundle with no published or upstream source; node-harness and live server-log verification (2026-11-23) | [notes.md](../skills/tooling-opencode-v2-invalid-server-plugin.notes.md) |
 
