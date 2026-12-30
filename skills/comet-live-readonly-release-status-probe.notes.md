@@ -99,3 +99,58 @@ artifacts are the issues, comments, and this corpus entry.
   and could not enter the service job. The repair boundary was the owning
   account; no code change was needed because the fix already applied to new
   issuances.
+
+## Production admin-sweep boundary (2026-12-30)
+
+### Scope and verified evidence
+
+A production administrator prepared a comprehensive pre-gate checklist under an
+explicit instruction not to run the full suite or change production before a
+later live signal. Only two live checks ran:
+
+- An administrator status read succeeded and returned healthy supervisor,
+  ingest, key-authority, and operator-listener fields.
+- A key-inventory read succeeded and returned non-secret account and expiration
+  metadata. No key identifier or secret value entered this knowledge entry.
+
+The status also returned a context-digest drift warning and a socket-pressure
+warning. The preparation recorded both as findings instead of hiding them
+behind the healthy fields. No full sweep, smoke test, release action, production
+mutation, or pull-request write occurred.
+
+### Source-contract findings that changed the checklist
+
+Inspection of the command ledger and runbook added these decision branches:
+
+- Production mutation mode is refused. Input-dependent reads and
+  mutation-gated leaves therefore remain explicit deferrals or `NOT RUN`; they
+  cannot support a full-ledger pass claim.
+- A reviewed read-only mode included an inventory command that stores a private
+  evidence receipt. It does not change desired serving state, but it is not a
+  byte-for-byte read. The checklist names that evidence write instead of hiding
+  it under a general read-only label.
+- Some leaves are conservatively mutation-classified because an optional flag
+  has an effect. Their no-flag read forms need an exact source and argument
+  review before inclusion. Dynamic replica submission and publication options
+  stayed excluded.
+- The release-status command has a documented nonzero result for an unhealthy
+  lane. The sweep can accept that result as a valid command contract, but the
+  release health gate must reject it.
+- Role-management smoke used identity, group, granted-level, and authenticated
+  read evidence. User synchronization, role changes, and key rotation were not
+  necessary and stayed outside the boundary.
+- Recovered configuration drift required a comparison of effective config,
+  runtime registration, release identity, and serving evidence. Administrator
+  status alone did not prove recovery.
+
+### Disposition and limits
+
+Amend the canonical live read-only probe. It already owns live selector hygiene,
+read-only evidence, and status matrices. The new material adds exact-invocation
+classification, evidence-write disclosure, explicit coverage accounting, and a
+second health verdict; it does not justify another canonical entry.
+
+The full checklist was prepared but not executed. These notes do not claim a
+full-suite pass, a healthy candidate release, a role change, or a production
+repair. Account, host, model, release, issue, path, and key identifiers are
+intentionally generalized or omitted.
