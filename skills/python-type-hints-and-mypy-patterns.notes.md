@@ -42,3 +42,21 @@ Verification commands and results:
 - `ruff check` and `ruff format --check`: clean on all changed Python files
 
 Limit: the message text and error count depend on the mypy release and the configured strictness. Confirm the error class against the local mypy output before you apply the change.
+
+## Evidence: dictionary invariance in a new test (2026-12-30)
+
+A new regression test assigned a string-valued dictionary to a local variable and passed it to a helper with a `dict[str, object]` parameter:
+
+```python
+pending = {"kind": "review", "scope": "all"}
+consume(pending)
+```
+
+The focused test suite passed, and `ruff check` passed. The required lint check failed because its pre-commit run includes mypy over the test tree. Mypy reported two `[arg-type]` errors at the calls to the helper: the argument type was `dict[str, str]`, and the expected type was `dict[str, object]`. Mypy added these notes:
+
+```text
+note: "dict" is invariant -- see https://mypy.readthedocs.io/en/stable/common_issues.html#variance
+note: Consider using "Mapping" instead, which is covariant in the value type
+```
+
+The review reproduced the errors locally with `uv run --locked mypy <changed test file>` (2 errors in 1 file). Limit: the fix was not applied in that session; confirm that an explicit `dict[str, object]` annotation or a `Mapping[str, object]` parameter clears the errors with a local mypy run.

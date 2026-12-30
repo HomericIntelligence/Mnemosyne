@@ -1,9 +1,9 @@
 ---
 name: python-type-hints-and-mypy-patterns
 license: BSD-3-Clause
-description: "Repair Python type annotations and mypy failures while preserving behavior. Cover generic returns, proxy types, re-exports, PEP 561, mock targets, slotted classes that a factory classmethod creates, and pickle-guard overrides."
+description: "Repair Python type annotations and mypy failures while preserving behavior. Cover generic returns, proxy types, re-exports, PEP 561, mock targets, slotted classes that a factory classmethod creates, pickle-guard overrides, and invariant dictionary arguments."
 category: tooling
-date: 2026-12-29
+date: 2026-12-30
 version: "1.3.0"
 user-invocable: false
 tags:
@@ -33,6 +33,9 @@ tags:
   - liskov-override
   - supportsindex
   - pickle-guard
+  - dict-invariance
+  - mapping-covariance
+  - arg-type
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/python-type-hints-and-mypy-patterns.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -63,6 +66,7 @@ history-cleanup-date: "2026-09-20"
 - A class uses `__slots__`, its `__init__` raises to reject direct construction, and a classmethod factory creates instances with `cls.__new__(cls)`; mypy reports missing attributes or an unknown type for the slot names
 - A property or method that reads a factory-assigned slot causes `Returning Any from function declared to return ...`
 - A class overrides `__reduce_ex__` to reject pickle serialization, and mypy reports an incompatible override of `builtins.object`
+- Mypy reports `[arg-type]` for a `dict[str, str]` value passed to a `dict[str, object]` parameter, or adds a note that `dict` is invariant and `Mapping` is covariant
 
 ## Verified Workflow
 
@@ -330,6 +334,30 @@ Apply these rules:
 4. Keep the runtime guards unchanged. Do not remove `__slots__` and do not remove the raises in `__init__`, `__init_subclass__`, `__copy__`, `__deepcopy__`, `__reduce__`, or `__reduce_ex__`.
 5. Run mypy on the module after the annotation change. The change removes the error cluster at the class and the related errors in its consumers.
 
+#### 11. Dictionary invariance at a call site
+
+Mypy reports `[arg-type]` when a variable inferred as `dict[str, str]` is passed to a parameter typed `dict[str, object]`. `dict` is invariant in its value type, so `dict[str, str]` is not compatible with `dict[str, object]` although `str` is a subtype of `object`. Mypy adds a note that a `Mapping` type is covariant.
+
+```python
+from collections.abc import Mapping
+
+
+def consume(values: Mapping[str, object]) -> None:  # covariant parameter
+    ...
+
+
+pending = {"kind": "review", "scope": "all"}  # inferred dict[str, str]
+consume(pending)                                    # Mapping[str, object] accepts it
+
+pending_obj: dict[str, object] = {"kind": "review", "scope": "all"}  # explicit binding
+```
+
+Apply these rules:
+
+1. Annotate the variable at its definition: `pending: dict[str, object] = {...}`. Do not add a `cast` or a `# type: ignore[arg-type]`.
+2. If the callee only reads the mapping, change the parameter to `Mapping[str, object]` from `collections.abc`. `Mapping` is covariant in its value type.
+3. A focused `pytest` run and `ruff check` do not run mypy. Run mypy on the changed test file when the required lint job type-checks tests. A new regression test can pass both commands and still fail the required lint gate.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -351,6 +379,7 @@ Apply these rules:
 | Model validation by calling Claude CLI | Added validation calling Claude CLI to check model IDs | Short aliases like `"sonnet"` failed; the error message implied aliases were supported but the feature was absent | If an error message mentions a feature, that feature must be implemented |
 | Single edit on a serialization function (security hook) | Edited the whole function body including serialization code | A pre-tool-use security hook silently blocked the edit | Split the edit — change return type/docstring separately from the body — and verify it landed with `grep` |
 | Declared only `__slots__` and assigned the slots in a classmethod factory | A class with a raising `__init__` created instances with `cls.__new__(cls)`, and `__reduce_ex__` took an `int` protocol parameter | mypy reported 22 errors: missing slot attributes (`[attr-defined]`), an unknown slot type (`[has-type]`), `[no-any-return]` in property accessors, and an `[override]` Liskov error for `__reduce_ex__` | Add a bare class-level annotation for each slot name and type the `__reduce_ex__` protocol parameter as `SupportsIndex` |
+| Typed a helper parameter as `dict[str, object]` and passed a string-valued dict literal | The literal was inferred as `dict[str, str]`; mypy reported `[arg-type]` because `dict` is invariant | Annotate the binding `dict[str, object]` or accept `Mapping[str, object]` |
 
 ## Results & Parameters
 
@@ -425,6 +454,7 @@ runtime guards       -> keep __slots__, __init__, __init_subclass__, __copy__, _
 7. PEP 561 marker needs hatchling `force-include` (not just `packages`).
 8. For a slotted class that a factory creates with `cls.__new__(cls)`, add a bare class-level annotation for each slot name.
 9. Type the `__reduce_ex__` protocol parameter as `SupportsIndex`, not `int`.
+10. `dict` is invariant in its value type. Annotate a narrower dict binding as `dict[str, object]` or accept `Mapping[str, object]` at a read-only parameter.
 
 ## Verified On
 
