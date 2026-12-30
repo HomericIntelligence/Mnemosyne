@@ -1,9 +1,9 @@
 ---
 name: generated-config-helper-cross-generation-compatibility
-description: "Keep a generated configuration and the executable helper it invokes compatible across installation, refresh, fallback, and rollback. Use when an installer or updater changes their command interface while older installed helpers or running consumers can coexist with the update."
+description: "Keep a generated configuration and the executable helper it invokes compatible across installation, refresh, fallback, and rollback. Use when an installer or updater changes their command interface while older installed helpers or running consumers can coexist with the update, or when a scheduler updates the live configuration but a generated helper keeps a stale baked fallback endpoint or identity."
 category: architecture
 date: 2026-11-22
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 verification: verified-local
 tags:
@@ -15,6 +15,9 @@ tags:
   - legacy-fallback
   - identity-binding
   - rollback
+  - scheduler
+  - stale-fallback
+  - config-precedence
 ---
 
 # Preserve Generated Configuration and Helper Compatibility Across Generations
@@ -48,6 +51,10 @@ normal installation path publishes the helper.
   the same configuration generation.
 - A failure can leave a new configuration with an old helper, a new helper with
   an old configuration, or only some related artifacts rolled back.
+- A scheduler or another background writer updates the live configuration, but
+  a generated helper keeps a baked fallback endpoint or identity.
+- The live record is unavailable, and the code must choose between the current
+  configuration fields and the installed helper's baked fallback.
 
 Do not use this entry as a replacement for per-file atomic publication. Use it
 with the atomic-publication entry when a reader can also observe incomplete
@@ -62,14 +69,22 @@ Preserve this invariant at every visible step:
 > The installed helper must support the currently configured invocation, and
 > that invocation must contain a complete identity for the configured endpoint.
 
+When the live record is unavailable, prefer the identity in the current
+configuration. Accept an installed helper's baked fallback identity only when
+its endpoint also matches the current endpoint. A scheduler or background
+writer can update the live configuration without rewriting the helper bake.
+Do not let the older bake replace the newer identity or run the installed
+helper to read its fallback identity.
+
 For an additive helper interface, use this order:
 
 ```text
 enumerate every writer and observable intermediate state
 resolve the endpoint and its required credential identity
+prefer the current configuration identity; accept a helper bake only on an endpoint match
 stage the helper, configuration, and related artifacts
 prove that the new helper still supports the old configured invocation
-publish the compatible helper
+publish the compatible helper before any refresh can run it
 publish the dependent configuration and related artifacts
 on any failure, restore every artifact mutated by the attempt
 ```
@@ -101,7 +116,11 @@ or prevent staged paths from mutating the live pair until both sides are ready.
    helper needs one. Apply this validation to refresh and fallback paths as well
    as initial installation. A missing or malformed live record must not produce
    a configuration with an empty selector. Stop with an actionable recovery
-   message before the first live write.
+   message before the first live write. When the live record is unavailable,
+   use the identity in the current configuration. Read an installed helper's
+   baked fallback identity without execution, and accept it only when its
+   endpoint matches the current endpoint. If neither source matches, stop and
+   roll back; do not run the installed helper.
 5. **Regenerate after final selection.** If fallback or refresh changes the
    selected endpoint or record generation, regenerate or rebind the configuration
    after that selection. Do not reuse a command rendered for the previous
@@ -119,6 +138,9 @@ or prevent staged paths from mutating the live pair until both sides are ready.
    actual endpoint identity from A to B and verify that old and new credentials
    stay isolated. Cover valid, missing, and malformed records, identity-less
    fallback rejection, rotation, and byte-identical rollback of all artifacts.
+   Add a scheduler-move case: update the current endpoint and identity, make the
+   live record unavailable, run the update, and verify that the new endpoint
+   keeps the new identity.
 
 ## Failed Attempts
 
@@ -127,6 +149,8 @@ or prevent staged paths from mutating the live pair until both sides are ready.
 | Protect the primary install path | The new configuration and helper were correct on the main install path, but a staged refresh could write live configuration before final helper publication. | A running consumer could invoke the new command mode with the old helper, which rejected the unsupported mode. | Enumerate every writer and validate each observable intermediate state, not only the final primary-path state. |
 | Validate identity only during initial installation | An endpoint-only legacy refresh used a fallback after the live record became unavailable. | The fallback supplied an empty identity and could render a command that could not select credentials. | Resolve and validate endpoint-bound identity before every write path. Reject identity-less fallback with recovery guidance and roll back all artifacts. |
 | Test matching generations only | Tests executed the new helper with new configuration and exercised legacy record fallback separately. | They did not expose old-helper/new-command skew or prove that an actual endpoint change rebound the credential identity. | Execute the mixed-generation command matrix and an actual A-to-B identity transition. |
+| Recover identity from the installed helper when the live record was missing | An update used the installed helper's baked fallback identity after a scheduler moved the endpoint and updated the current configuration. | The current configuration held the current endpoint and auth identity. The helper bake was stale. The update wrote the old deployment identity against the moved endpoint. | Prefer the current configuration identity when its endpoint matches. Accept a helper bake only when its endpoint also matches. Test a move followed by a missing record. |
+| Run the installed helper to obtain its fallback identity before publication | The first refresh with a missing record executed the installed helper and published a new helper only afterward. | The old helper could write the previous reference form and could fail against a stale fallback URL before the new helper existed. | Publish the new helper before every refresh. Do not execute the installed helper to read its baked data. |
 
 ## Results & Parameters
 
@@ -137,6 +161,9 @@ or prevent staged paths from mutating the live pair until both sides are ready.
 | Helper contract | Preserve the old configured invocation while adding the new mode, or isolate incompatible generations behind one atomic selector. |
 | Publication order | Publish a backward-compatible helper before dependent configuration. Otherwise, prevent live mixed-generation states. |
 | Identity | Require the endpoint and its nonempty credential identity in the same rendered configuration generation. |
+| Identity source | Prefer the current configuration identity when its endpoint matches. Accept an installed helper's baked fallback identity only when its endpoint also matches. |
+| Helper read | Parse a generated helper's fallback fields without execution. Never run the installed helper to get identity for its replacement. |
+| Scheduler move | A background writer can update the configuration without rewriting the helper bake. Re-resolve identity from the current configuration after the move. |
 | Fallback | Resolve identity again after fallback selection. Reject an unresolved required identity before mutation. |
 | Failure handling | Restore the helper, configuration, catalog, and every other artifact changed by the attempt. |
 | Verification | Run generated commands across old/new generations, every writer path, identity changes, invalid records, and rollback. |
@@ -151,7 +178,9 @@ A useful test matrix has these rows:
 | New | New | The new endpoint and credential identity work together. |
 
 Add each staged and legacy writer as a separate scenario. A green final-state
-row does not prove that an intermediate row is safe.
+row does not prove that an intermediate row is safe. Add a scheduler-move
+scenario that changes the current endpoint and identity, makes the live record
+unavailable, and verifies that the moved endpoint keeps the new identity.
 
 ### Expected Output
 
@@ -159,6 +188,9 @@ row does not prove that an intermediate row is safe.
   supported update or refresh.
 - Old endpoint and credential identity remain paired until the complete new
   pair is published.
+- A scheduler-driven endpoint move keeps the current identity at the new
+  endpoint, even when the live record is unavailable.
+- The installed helper never runs to provide identity for its replacement.
 - Missing or malformed identity data causes an actionable refusal without live
   mutation; it does not produce an empty command selector.
 - A forced failure restores all mutated artifacts to their previous bytes.
@@ -170,6 +202,7 @@ row does not prove that an intermediate row is safe.
 | Project | Context | Details |
 | --------- | --------- | --------- |
 | Private installer and command-line client integration | Generated provider configuration, saved-credential helper, staged refresh, and legacy endpoint fallback | Review found staged helper-ordering and identity-less fallback defects. Focused regressions reproduced them before repair. The final 61-test targeted suite passed, independent re-review returned GO, and the change merged. |
+| Private client installer and generated credential helper | Scheduler-driven move followed by a missing live record | Review found that the helper's baked identity could replace the newer configuration identity. The final change preferred the current configuration identity, accepted a bake only on an endpoint match, published the helper before refresh, and passed move-then-missing tests. |
 
 ## Related Entries
 
