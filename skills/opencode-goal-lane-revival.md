@@ -1,10 +1,10 @@
 ---
 name: opencode-goal-lane-revival
 license: BSD-3-Clause
-description: "Revive a goal-bearing OpenCode V2 lane whose goal record and session state disagree: goal active with a dead session, or an idle lane waiting on a self-resume that never fires. Use when a monitor or coordinator must decide wait versus revive for another owner's lane, the nudge must not redo delivered work, a delivered goal retains unfinished plan phases that block closure, or a completion ceremony orders learn and a marker prefix."
+description: "Revive a goal-bearing OpenCode V2 lane whose goal record and session state disagree: goal active with a dead session, or an idle lane waiting on a self-resume that never fires. Use when a monitor or coordinator must decide wait versus revive for another owner's lane, the nudge must not redo delivered work, a delivered or resumed goal retains stale plan phases that block closure or are superseded by a later accepted decision, or a completion ceremony orders learn and a marker prefix."
 category: tooling
 date: 2026-11-07
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 verification: verified-live
 tags:
@@ -21,6 +21,8 @@ tags:
   - completion-ceremony
   - stale-plan
   - goal-closure
+  - superseded-plan
+  - blocked-goal
 ---
 
 # OpenCode Goal-Lane Revival
@@ -42,6 +44,7 @@ tags:
 - A goal lane parks idle after the condition it waits on is already true. Example: a self-resume watcher on review checks that stopped polling after every check went green.
 - You monitor or coordinate lanes that another session owns, and you must decide between wait, one revive nudge, or owner escalation.
 - The objective is delivered, but goal completion refuses because the recorded plan still has unfinished phases or tasks.
+- A delivered or resumed goal plan retains phases that cannot proceed because a later accepted decision record or current policy supersedes the objective, or because an owner decision is still pending.
 - A lane completion requires a ceremony order: durable learning first, then a marker or title prefix.
 
 ## Verified Workflow
@@ -68,10 +71,12 @@ nohup opencode run --session <lane> --model <provably-served-model> \
 #    closure in the goal store. Then run learning, then the marker prefix.
 
 # If completion refuses while stale plan phases remain:
-# - audit the delivered outcome against live state;
-# - mark each remaining task and phase completed with that evidence;
+# - audit each remaining task and phase against live state and current authority records;
+# - delivered work: mark completed with evidence that names the delivering change;
+# - superseded or blocked work: mark the task and phase blocked with the authority record;
+#   close the goal as unmet with the blocker and the decision that unblocks it;
+#   do not mark undelivered work completed to get closure;
 # - use the full task and phase IDs from the goal read, not display prefixes;
-# - retry goal completion after the plan has no open work.
 ```
 
 ### Suggested Approach
@@ -81,7 +86,7 @@ nohup opencode run --session <lane> --model <provably-served-model> \
 3. **Do not nudge a live silent lane.** An alive lane with zero output for tens of minutes is usually load-slowed, not wedged. That wait-versus-replace decision is a different branch with its own observed budgets; see the references. Your branch starts only when the session itself is dead or the wait condition is already true and the resume did not fire.
 4. **Nudge with proven served capacity, once, from the lane's own location.** Pass `--model` with a model that has a live worker now. The strongest local proof is the model your own session runs on; the fleet-standard model can sit at zero floor while a release is in flight. One parameter correction per failure class, then stop: `Model unavailable: <entry>` means the lane's stored entry is unserved (one retry on a proven entry); `no worker available for model <entry>; retry when a replica is ready` is a transient capacity state, not a delivery failure, and the fix is a different served entry rather than a follow-up loop. Launch the run from the lane's own recorded location directory. From a different launcher directory the same lane and the same proven entry can answer `Model unavailable`, because the launcher's location resolves a different provider configuration; treat that answer as a location artifact, not proof of an unserved entry. `authentication is temporarily unavailable` is a transient auth flap: gate on a cheap probe and retry later; do not change the model for it.
 5. **Give the lane audited facts and an audit-not-redo instruction.** Put the outside facts you verified into the message, for example "all checks green, zero pending, automerge not armed, session idle thirty minutes". Then require: re-read the live forge state before any mutation; if the outcome is already delivered, close the goal with evidence and stop instead of redoing the work; if the mode blocks action, say so. Delivered revivals observed so far close their own goal records, do their own housekeeping, and some deliver outstanding learning before they stop.
-6. **Reconcile a stale plan before you retry goal closure.** When goal completion refuses because planned phases still require work or verification, do not reopen delivered work. Mark each remaining task and phase completed with evidence from the live audit. Use the full task and phase identifiers from the goal read; short display prefixes are unknown identifiers. Retry completion after the plan has no open work.
+6. **Reconcile a stale plan before you retry goal closure.** When goal completion refuses because planned phases still require work or verification, do not reopen delivered work. Audit each remaining task and phase against the current default branch, live forge state, and the authority records that decide the approach. Mark a delivered task or phase completed with evidence that names the delivering change. If a later accepted decision record or current policy supersedes a phase, or an owner decision is still pending, do not implement the superseded approach and do not mark the work completed. Mark the task and phase blocked with the authority record as evidence, then close the goal as unmet with the blocker and the exact decision that unblocks it. Use the full task and phase identifiers from the goal read; short display prefixes are unknown identifiers. Retry completion after the plan has no open work, or close unmet with the blocker when work remains blocked.
 7. **Classify the outcome from the owned log, never from the launcher output.** Confirm the run attached through process state and log growth. A reply that names a mode block (for example plan mode) means only the owner can resume that lane; record it and move on. Do not send a second nudge to the same lane on the same condition; redeliver only after a new material fact appears.
 8. **Verify closure in the goal store, then run the ceremony.** A new goal status plus a closure timestamp is the completion proof; log text is a claim. When the sweep's lanes are closed or escalated, run durable learning on the episode, then apply the marker prefix with the host rename tool against titles discovered read-only from the session store. A title already marked `Done:` upgrades by replacing that prefix, not by stacking a second one.
 
@@ -94,6 +99,7 @@ nohup opencode run --session <lane> --model <provably-served-model> \
 | Launch a lane nudge from the coordinator's directory | `opencode run --session <lane> --model <proven entry>` run from the coordinator's own working directory | The run answered `Model unavailable: <proven entry>` twice, while the same lane and entry resolved when the run started from the lane's own recorded location | Launch from the lane's location; a foreign launcher turns a location mismatch into a false unserved-model verdict |
 | Treat the goal record as proof of liveness | Read `active` in the goal store and act as if the lane were running | The bound session had been dead for twelve days; the goal record was a divergent claim, not state | Cross-check the goal store against the session store before every decision; cross-store divergence is a normal failure mode after host churn |
 | Close a delivered goal with a stale plan | Called goal completion while the recorded plan still showed pending phases although another lane had delivered the objective | Completion was refused because planned phases still required work or verification | Reconcile each task and phase to completed with live-audit evidence, using the full identifiers, before retrying closure |
+| Resume a saved multi-phase plan from its original task list | A goal resumed with its weeks-old plan, which still listed strict signature-gate and per-layer policy tasks | A later accepted decision record made signatures and digests informational, and current policy marked the per-layer proposal not in force; the remaining tasks could not proceed | Audit every remaining task against current authority records and live state before you continue; mark superseded tasks blocked and close the goal unmet with the blocker |
 
 ## Results & Parameters
 
@@ -114,13 +120,15 @@ delete_candidates:
   exclude: ["your own session", "busy lanes", "terminal lanes from a superseded era"]
 ceremony:
   order: ["durable learning", "marker or title prefix"]
-  stale_plan: "mark remaining tasks and phases completed with live-audit evidence using full IDs, then retry closure"
+  stale_plan_delivered: "mark remaining tasks and phases completed with live-audit evidence using full IDs, then retry closure"
+  stale_plan_superseded: "mark tasks and phases blocked with the authority record; close the goal unmet with the blocker and the decision that unblocks it; do not mark undelivered work completed"
 ```
 
 ### Expected Output
 
 - A divergent lane wakes on the nudge, audits live state, closes its goal record with evidence, and does its own cleanup.
 - A delivered objective with a stale plan closes only after the plan tasks and phases carry live-audit evidence.
+- A goal whose remaining plan phases are superseded or blocked closes as unmet with per-task evidence, blockers, and the exact decision needed to unblock it.
 - A parked idle lane whose condition is already true concludes in minutes (merge or final report), because the missing input was a completed turn, not more compute.
 - A mode-blocked lane replies with the blocker; the coordinator records an owner action instead of looping.
 
@@ -130,6 +138,7 @@ ceremony:
 | --------- | --------- | --------- |
 | OpenCode V2 goal-mode fleet (Linux), twenty goal records | One coordinator sweep across two release eras | Timing table, verbatim failure strings, and closure classes in [notes.md](../skills/opencode-goal-lane-revival.notes.md) |
 | OpenCode V2 goal closure | Delivered objective audited after an operator relay, 2026-12 | Completion refused until stale plan tasks and phases were marked complete with evidence using full IDs. |
+| OpenCode V2 goal closure | Resumed multi-phase goal audited against a moved default branch, 2026-12 | Delivered tasks kept with evidence; superseded phases marked blocked against the accepted decision record and current policy; goal closed unmet with the blocker and the exact unblocking decision. |
 
 ## References
 

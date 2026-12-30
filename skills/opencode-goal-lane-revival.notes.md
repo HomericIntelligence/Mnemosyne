@@ -107,3 +107,18 @@ completed with live-audit evidence, and recording in that evidence that later la
 delivered the outcome, removed the blocker. The next completion call succeeded and
 recorded the closure timestamp. Plan reconciliation is not a claim that the original lane
 ran those steps; the evidence names who delivered them.
+
+## Stale plan phases blocked by later authority
+
+A different resumed goal carried a saved multi-phase plan from weeks earlier. A live audit
+found that some phases were already delivered or superseded, one phase contradicted a later
+accepted decision record that makes signatures and digests informational, and another was
+blocked because current policy marked the per-layer proposal not in force with an owner
+decision still pending on the tracked issue.
+
+The audit recorded each task and phase with live evidence. Completed tasks kept their
+delivery and closure evidence. Tasks that could not proceed were marked blocked, with the
+accepted record or policy statement as the blocker. The goal then closed as unmet with the
+blocker and the exact owner decision that could unblock it. It did not mark the undelivered
+tasks completed just to complete the goal, because that would record the objective as
+delivered against the evidence.
