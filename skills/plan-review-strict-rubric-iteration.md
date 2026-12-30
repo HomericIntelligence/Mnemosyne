@@ -1,13 +1,13 @@
 ---
 name: plan-review-strict-rubric-iteration
 license: BSD-3-Clause
-description: "Improve implementation plans with relevant engineering principles and actionable review findings. Use for design tradeoffs, incomplete handoffs, revisions that need another review, plan revisions whose amendment block or binding block carries a stale or superseded requirements identity, plan revisions after an owner directive changes an acceptance criterion mechanism or claims a carve-out from another plan (including a closure condition that scopes diagnostic audit greps to the retained survivors), plans whose file, symbol, or line locators must be proved against the tree before a verdict, plans whose cited single-line literals must be proved to bind the named entity rather than a sibling call, plans whose hosted-run failure claims or file exclusions must be proved from the run's per-node job log, and plans whose immutability or no-writer claims must be proved by enumerating the field write surface, and plans whose frozen or unchanged file list cites paths that are absent from the tree."
+description: "Improve implementation plans with relevant engineering principles and actionable review findings. Use for design tradeoffs, incomplete handoffs, revisions that need another review, plan revisions whose amendment block or binding block carries a stale or superseded requirements identity, plan revisions after an owner directive changes an acceptance criterion mechanism or claims a carve-out from another plan (including a closure condition that scopes diagnostic audit greps to the retained survivors), plans whose file, symbol, or line locators must be proved against the tree before a verdict, plans whose cited single-line literals must be proved to bind the named entity rather than a sibling call, plans whose hosted-run failure claims or file exclusions must be proved from the run's per-node job log, and plans whose immutability or no-writer claims must be proved by enumerating the field write surface, and plans whose frozen or unchanged file list cites paths that are absent from the tree, and plans that reuse a strict required-set gate for a variant whose contracted failure path is a fallback that must never fail closed."
 category: architecture
 date: 2026-06-11
-version: "1.10.0"
+version: "1.11.0"
 user-invocable: false
 verification: verified-local
-tags: [plan-review, architecture, github-issues, design-docs, rubric, requirements-identity, amendment-rebinding, stale-binding, dependency-set-drift, issue-deduplication, locator-verification, citation-verification, claim-verification, false-completion, owner-directive, mechanism-rebind, cross-plan-carveout, capability-gate, fail-closed, hosted-evidence, run-log-verification, failure-attribution, carve-out-closure, audit-grep-scope, survivor-allowlist, residual-erasure-sweep, advisory-vs-blocking, sibling-binding, literal-line-binding, enclosing-call, immutability-claim, negative-write-path, write-surface-proof, command-union, persistence-write-path, freeze-list, absent-citation, vacuous-constraint, stale-issue-inventory]
+tags: [plan-review, architecture, github-issues, design-docs, rubric, requirements-identity, amendment-rebinding, stale-binding, dependency-set-drift, issue-deduplication, locator-verification, citation-verification, claim-verification, false-completion, owner-directive, mechanism-rebind, cross-plan-carveout, capability-gate, fail-closed, hosted-evidence, run-log-verification, failure-attribution, carve-out-closure, audit-grep-scope, survivor-allowlist, residual-erasure-sweep, advisory-vs-blocking, sibling-binding, literal-line-binding, enclosing-call, immutability-claim, negative-write-path, write-surface-proof, command-union, persistence-write-path, freeze-list, absent-citation, vacuous-constraint, stale-issue-inventory, strict-gate-reuse, required-item-lifetime, fallback-waiver, never-fail-closed, checkpoint-boundary]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/plan-review-strict-rubric-iteration.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -54,6 +54,10 @@ history-cleanup-date: "2026-09-20"
 | **Objective** | Add the freeze-list absence branch: classify each absent citation by its role in the plan before you grade it. |
 | **Version** | 1.10.0, minor bump: a plan can repeat a stale frozen-file list from the issue body and call it "verified unchanged", so phase 2 treats absence in a freeze list as satisfied and absence in an action target as a missing prerequisite (carries the 1.9.0 negative write-path check). |
 | **Verification** | verified-local: one round-0 plan review proved a five-path frozen list against the tree, found three absent paths, and returned GO with one minor wording finding because absence satisfies the leave-unchanged constraint. |
+| **Date** | 2026-12-29 |
+| **Objective** | Add the strict-gate fallback check: verify that a reused strict required-set gate can accept a plan's never-fail-closed fallback path and that the waiver names the exact required items it waives. |
+| **Version** | 1.11.0, minor bump: a required-item set that spans a checkpoint or restart boundary and a waiver written as a category label can make a strict gate refuse the fallback path (carries the 1.10.0 freeze-list absence check). |
+| **Verification** | verified-local: one round-0 plan review of a plan that required five timing phases across a capture and restore boundary and accepted a fallback that waived a category of phases; the review recorded a minor finding to name the exact waived items. |
 
 ## When to Use
 
@@ -73,6 +77,8 @@ history-cleanup-date: "2026-09-20"
 - A review finding's closure condition requires diagnostic audit greps to allow only the named survivors of a carve-out and zero matches elsewhere
 - A revised plan keeps a helper in one step while another step, acceptance criterion, or test still demands its deletion
 - The plan repeats a frozen, unchanged, or out-of-scope file list from the issue body and calls the list verified
+- A plan reuses an existing strict required-set gate (a check that refuses registration or acceptance when required events, phases, or fields are missing) for a new variant whose contract says a failure falls back to normal operation and must never fail closed
+- A required-item set includes items emitted on both sides of a checkpoint, snapshot, or restart boundary, or a fallback acceptance branch waives a category of required items without naming them
 
 ## Verified Workflow
 
@@ -122,6 +128,7 @@ gh run view --job <job-id> --repo {owner}/{repo} --log | grep -E 'FAILED tests/'
    - Concreteness: real file paths, function signatures, module paths
    - Risk surface: no destructive ops, no scope creep
    - Security relaxation: when a plan replaces a fail-closed check with a tolerated capability error, prove from the platform semantics that the tolerated error makes the guarded state impossible (for example, an unsupported extended-attribute list means no stored ACL can exist). Confirm that other errors keep the existing fail-closed reply, that rejection still fires on a capable system, and that every exception type caught by the replaced clause stays caught or has a named disposition.
+   - Strict gate reuse: when a plan reuses a strict required-set gate for a variant with a never-fail-closed fallback, check that every required item is producible on the gate path and that the waiver names the exact items it removes. Apply the Phase 2 step 12 checks before you grade the verification plan and the stage handoff.
    - Verification plan: copy-paste-run commands
    - Stage handoff: implementer has everything needed
 
@@ -228,6 +235,22 @@ only after you prove each locator.
     - **Issue-inherited list.** When the plan copies the freeze list from the issue body,
       name that origin in the finding. The issue body stays the requirements authority.
       Do not attribute the stale entries to the plan's own verification.
+12. **Prove that a reused strict gate can accept the fallback path.** When a plan reuses a
+    strict required-set gate for a new variant, and the contract for that variant says a
+    failure falls back to normal operation and must never fail closed, check two items:
+    - **Required-item lifetime.** For each required item, name the process that emits it.
+      An item emitted before a checkpoint, snapshot, or restart boundary reaches a gate
+      that runs on the later side only when the record that carries it crosses the
+      boundary. If no record crosses the boundary, the required set cannot be satisfied
+      on the restore path. Report an unsatisfiable required set as a verification
+      finding.
+    - **Waiver enumeration.** Read the fallback acceptance branch. It must name the exact
+      required items that it waives. A category label such as "restore-specific phases",
+      "startup checks", or "optional fields" leaves the membership to the implementer:
+      an item that the fallback process never emits can stay required, so the gate
+      refuses the fallback path and the never-fail-closed contract fails. Report a
+      category label as a handoff and concreteness finding that asks for the exact item
+      list, and state which required items the fallback path can never emit.
 
 #### Phase 2a: First Review Round
 
@@ -250,7 +273,7 @@ only after you prove each locator.
    - Update the canonical plan when publication is authorized
 2. Re-review ONLY the revised plans (not the GO plans)
 3. Re-review when revisions or unresolved material findings justify it. Continue authorized implementation once its decisions are sufficiently clear; avoid rounds that add no useful evidence.
-4. Run the Phase 2 locator, sibling-binding, hosted-run, negative write-path, and absent-citation checks again on a revised plan. A revision can add new locators, move existing ones, change a failure claim, change an immutability claim, or repeat a stale freeze list.
+4. Run the Phase 2 locator, sibling-binding, hosted-run, negative write-path, absent-citation, and strict-gate fallback checks again on a revised plan. A revision can add new locators, move existing ones, change a failure claim, change an immutability claim, repeat a stale freeze list, or change a fallback waiver.
 
 #### Phase 4: Final Compilation
 
@@ -312,6 +335,7 @@ Round 4: Fix minor findings → post final task descriptions
 | Literal match accepted as the cited claim | A plan cited a file-mode literal on a named directory at one line, and the literal appeared at that line, so the review accepted the locator | The line was the mode argument of a sibling directory's setup call in the same routine; the named directory's call used the same literal on a later line | Read the enclosing call or assignment and resolve the argument that names the claimed entity before you accept a single-line literal citation |
 | Record shape accepted as proof of immutability | The plan cited the record definition and its two creation literals to claim that no command changes the field | The cited range proves the field shape and the creation values only; it cannot prove the absence of a write path | Enumerate the field write surface: command union, construction sites, copy/update merge path, and persistence write path; one reachable write site refutes the claim |
 | Absent path in a frozen list graded as a missing locator | A plan cited five frozen paths as "verified unchanged"; three paths were absent, and the review had only the rule that an absent key locator blocks GO | A freeze-list entry cannot be a key locator because absence satisfies the leave-unchanged constraint; the plan's verified claim was still false | Classify an absent citation by its role: an action target blocks GO; a freeze-list entry keeps the verdict with a minor wording finding that restates the path as absent |
+| Fallback waiver trusted from a "never fail closed" claim | Accepted a plan that reused a strict required-phase gate and waived a category of phases on the fallback path | The required set included phases a fallen-back start never emits, and the category waiver did not name them, so the gate could refuse the fallback path | Name the exact required items the fallback waives and check that the reporting process can emit every required item that spans a boundary |
 
 ## Results & Parameters
 
@@ -384,6 +408,16 @@ Wording finding:   "verified unchanged" on an absent path -> minor concreteness 
 Origin:            list copied from the issue body -> name the origin in the finding
 ```
 
+### Strict-Gate Fallback Check
+
+```text
+Reused gate:    the strict required-set gate the plan reuses, and the variant that activates it
+Required items: each item and the process that emits it
+Boundary:       an item emitted before a checkpoint, snapshot, or restart boundary needs a record that crosses it
+Waiver:         exact item list the fallback branch waives; a category label is a finding
+Result:         every required item is producible on the gate path, or the finding names the item and the path
+```
+
 ### Optional Verdict Format
 
 When a consuming workflow expects GO/NOGO, use its required format. Otherwise,
@@ -417,3 +451,4 @@ Verdict: NOGO — Plan needs changes before implementation (explain what in the 
 | private repository, issue-plan design-record review | Round-1 review of a prose-only design-record plan whose evidence block cited a file-mode literal on a named directory and two boundary-inclusive line ranges | The literal appeared at the cited line inside a sibling directory's setup call; the named directory's call used the same literal on a later line. Result: NO-GO with one minor required invalid-reference finding; the remaining code anchors verified exactly. |
 | private repository, documentation architecture plan review | Independent round-1 review of a plan for a registry architecture page that claimed a policy field is set only at creation and no command changes it | Enumerated the four write surfaces at the pinned base: the discriminated command union had no policy command, the only constructor was the bootstrap record, update mappings never carried the field, and the store rewrote whole projections. Claim held; review returned GO with one nonblocking citation-drift note. |
 | private repository, issue-plan review round | Round-0 review of a plan that repeated a five-path frozen file list as "verified unchanged" | Proved the frozen list against the tree: two paths were present and three were absent. The other cited file, symbol, and line anchors verified exactly. Result: GO with one minor wording finding to restate the list as two unchanged paths and three absent paths. |
+| isolated planning review | Round-0 review of a plan that reused a strict timing gate for a restore path with a never-fail-closed fallback | The required set contained five phases emitted on both sides of a capture and restore boundary, and the fallback branch waived a category of phases without an exact list. The review recorded a minor finding to name the exact waived items; result: GO with three minor findings. |
