@@ -1,13 +1,13 @@
 ---
 name: git-commit-signing-failures-and-setup
-description: "Use when required-signature policy blocks a conflict-free PR; GitHub reports unsigned, no_user, unknown_key, unverified_email, or bad signatures; local cryptographic checks disagree with GitHub; noninteractive workers silently fail to sign; a fresh headless host needs SSH signing; a restored host or later session inherits a stale signing-key path; email privacy rejects a push; amend produced a signed sibling that the PR did not adopt; a healthy signing host still yields an unsigned commit; a single-introduced-commit range needs only a tip amend; an aggregate required job fails as a cascade of the named failing job; local verify-commit reports that gpg.ssh.allowedSignersFile needs to be configured and exist; an enqueue probe on a green, armed, BLOCKED PR reports that a conversation must be resolved; a merge-queue repository never admits an armed, CI-green PR and no `merge_group` run appears for it; Diagnose with REST, align identity and registered key, re-sign every affected commit without changing content, verify an embedded signature in place after key registration, separate verification noise from a real fault, and verify the exact remote PR head before merge."
+description: "Use when required-signature policy blocks a conflict-free PR; GitHub reports unsigned, no_user, unknown_key, unverified_email, or bad signatures; local cryptographic checks disagree with GitHub; an automated repair series uses a placeholder author address with a matching DCO trailer while REST reports no_user and a ruleset requires extra approval for unattributed changes; noninteractive workers silently fail to sign; a fresh headless host needs SSH signing; a restored host or later session inherits a stale signing-key path; email privacy rejects a push; amend produced a signed sibling that the PR did not adopt; a healthy signing host still yields an unsigned commit; a single-introduced-commit range needs only a tip amend; an aggregate required job fails as a cascade of the named failing job; local verify-commit reports that gpg.ssh.allowedSignersFile needs to be configured and exist; an enqueue probe on a green, armed, BLOCKED PR reports that a conversation must be resolved; a merge-queue repository never admits an armed, CI-green PR and no `merge_group` run appears for it; Diagnose with REST, align identity and registered key, re-sign every affected commit without changing content, verify an embedded signature in place after key registration, separate verification noise from a real fault, and verify the exact remote PR head before merge."
 category: tooling
 date: 2026-12-08
-version: "2.11.0"
+version: "2.12.0"
 user-invocable: false
 license: BSD-3-Clause
 verification: mixed
-tags: [git, commit-signing, gpg, ssh-signing, required-signatures, github, identity, headless, force-with-lease, pr-head, isolated-home, gitconfig-scope, ssh-auth-sock, ssh-agent, signer-fallback, no-secret-key, merge-queue, enqueue-probe, conversation-resolution]
+tags: [git, commit-signing, gpg, ssh-signing, required-signatures, github, identity, unattributed-changes, dco-trailer, ruleset, headless, force-with-lease, pr-head, isolated-home, gitconfig-scope, ssh-auth-sock, ssh-agent, signer-fallback, no-secret-key, merge-queue, enqueue-probe, conversation-resolution]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/git-commit-signing-failures-and-setup.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -38,6 +38,13 @@ not completed through a green merge. Case evidence is in
 - REST reports `unsigned`, `no_user`, `unknown_key`, `unverified_email`, or another non-valid reason.
 - REST reports `unverified_email` while `%G?` is `G`: the signature is valid, but the commit email is
   not verified on the account.
+- An automated rebase or repair series leaves a placeholder author or committer address, a matching
+  `Signed-off-by` trailer, and a locally good signature, but REST reports `verified: false` with
+  `reason: no_user`.
+- A ruleset sets `require_extra_approval_for_unattributed_changes`, so unattributed commits need an
+  extra approval even when the signature verifies.
+- Required checks are green and all threads are resolved, but `mergeStateStatus` is still BLOCKED
+  and the introduced commits carry a non-account author address.
 - A new checkout or worktree uses a repository-local `user.email` that shadows the correct global
   identity.
 - `git log --show-signature` is good but GitHub still marks the commit unverified.
@@ -115,7 +122,7 @@ from this before changing any signing configuration.
 | REST reason | Interpretation | Next action |
 | --- | --- | --- |
 | `unsigned` | Commit has no signature | Configure/prime signing and rewrite every affected commit; a targeted amend covers a sole-commit range (see boundary below) |
-| `no_user` | Signed identity is not attributable to the GitHub user | Use a verified email or canonical noreply identity and re-sign |
+| `no_user` | The signature key is registered, but the author or committer address maps to no GitHub account | Set an attributable address on the author and committer, re-sign, then read REST `verified` for every introduced commit and read the ruleset attribution parameter |
 | `unverified_email` | Signature is valid, but the author or committer email is not verified on the account | Set the verified email or canonical noreply identity, then re-sign; inspect the config origin first |
 | `unknown_key` | The commit carries a signature, but its key is not registered for signing | Register the correct GPG/SSH signing key; the embedded signature then verifies in place |
 | `valid` | Signature policy is not the blocker | Inspect missing contexts, reviews, conversations, and issue-link policy |
@@ -172,6 +179,34 @@ For GPG, the author/committer email must be a UID attributable to the registered
 account. The canonical private-email-safe identity is
 `<numeric-id>+<login>@users.noreply.github.com`; derive both components from `gh api user`. A custom
 `+bot` suffix is not equivalent.
+
+An unattributed address is a separate blocker from an invalid signature. A registered signing key
+can produce a locally good signature and a matching `Signed-off-by` trailer while the author and
+committer address maps to no account. GitHub then reports `verified: false` with
+`reason: no_user`. The `Signed-off-by` trailer does not prove attribution; the author and committer
+do. A ruleset can also set `require_extra_approval_for_unattributed_changes: true`, so the PR needs
+an extra approval even when the signature verifies. Read the active ruleset parameters before you
+report the PR as merge-ready:
+
+```bash
+gh api repos/<O>/<R>/rulesets \
+  --jq '.[] | select(.target == "branch" and .enforcement == "active") | .id'
+gh api repos/<O>/<R>/rulesets/<id> \
+  --jq '.rules[] | select(.type == "required_signatures" or .type == "pull_request")'
+```
+
+After an automated rewrite, check REST verification for every introduced commit, not only the tip
+and not only the trailers:
+
+```bash
+git rev-list <base>..HEAD | while read -r sha; do
+  gh api "repos/<O>/<R>/commits/${sha}" \
+    --jq '[.sha[0:8], .commit.verification.verified, .commit.verification.reason] | @tsv'
+done
+```
+
+Rewrite the author and committer to an attributable identity before you re-sign. Do not add an
+extra trailer or re-sign only the tip.
 
 ### A valid signature can still fail email attribution
 
@@ -448,6 +483,7 @@ real public-key body in guidance or notes.
 | Trust `git config --global user.email` | Assumed the global identity defined the commit | A repository-local placeholder overrode it; the signature was valid but GitHub reported `unverified_email` | Read the effective value with `git config --show-origin --get user.email` before signing |
 | Sign only the tip | Amended the latest commit | Older introduced commits remained unsigned | Rewrite and verify the whole range |
 | Omit `--reset-author` | Re-signed with stale bot identity | `no_user` persisted | Reset to an attributable identity during rewrite |
+| Treat a matching `Signed-off-by` trailer and a locally good signature as hosted compliance after an automated rewrite | An automated repair series used a placeholder author and committer address while a registered key signed the commits | REST reported `verified: false` with `reason: no_user`; the ruleset also required extra approval for unattributed changes, and `mergeStateStatus` stayed BLOCKED although required checks were green and all threads were resolved | Read REST `verified` for every introduced commit and read the ruleset attribution parameter before you report signing compliance; reset the author and committer, not only the trailer |
 | Rely on default key | Multiple keys existed | A foreign/unregistered key signed the commit | Pin the registered signing key |
 | Trust GraphQL immediately | Saw transient UNSIGNED | Signature state lagged REST | Poll REST by SHA |
 | Register SSH key as auth-only | Uploaded without signing type | GitHub had no signing key for verification | Use `--type signing` |
@@ -473,6 +509,9 @@ real public-key body in guidance or notes.
 | Hosted signature | REST `verified == true`, `reason == valid` |
 | Identity | Verified email or `<id>+<login>@users.noreply.github.com` |
 | Identity source | `git config --show-origin --get user.email` resolves to a verified email or canonical noreply; author, committer, and sign-off agree |
+| DCO versus attribution | A matching `Signed-off-by` trailer does not prove hosted attribution; REST `verified` on every introduced commit does |
+| Attribution rule | Read the ruleset `require_extra_approval_for_unattributed_changes`; unattributed commits can block merge even when the signature verifies |
+| Automation rewrite check | Reset the author and committer to an attributable identity, then verify every introduced commit through REST, not only the new tip |
 | SSH key registration | Signing key, not authentication-only |
 | Signing preflight | `gpg.format` set, `user.signingkey` set, and the key file present on this host |
 | Verification preflight (SSH) | `gpg.ssh.allowedSignersFile` set and the file exists before you require a local `verify-commit` pass; a missing file blocks verification, not signing |
@@ -518,6 +557,13 @@ real public-key body in guidance or notes.
   (the ruleset strict-policy parameter was off, so behind-base was not the named cause). A
   signed fix for the flagged code, resolution of the remaining outdated thread, and a re-probe
   (`already in the queue`) admitted it; the merge queue then merged it.
+- Automated repair series with a placeholder author identity (operator review session, 2026-12):
+  verified-local. Five commits in one reviewed head were signed with a registered key and had one
+  matching DCO trailer each, but used a placeholder author and committer address. REST reported
+  `verified: false`, `reason: no_user`; the active ruleset required signatures and extra approval
+  for unattributed changes; `mergeStateStatus` was BLOCKED while the required checks were green and
+  all review threads were resolved. The review reported this blocker; the rewrite was not part of
+  that read-only session.
 
 ## Companions
 

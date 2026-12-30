@@ -19,6 +19,7 @@ prior main is archived in [history](https://github.com/HomericIntelligence/Mnemo
 | Hosted path signs or does not sign (operator session, 2026-12) | this amendment | verified-local | Added the hosted-path table: Git Data API commit is unsigned, the UI edit and the Merge API are signed; the UI path was not completed |
 | Missing allowed-signers file blocks local verification (operator session, 2026-12) | this amendment | verified-local | Added the missing-file diagnostic and bootstrap: a re-signed object verified in place after the file was built from the public key and the config was set; no second rewrite |
 | Conversation-blocked queue admission (operator session, 2026-12) | this amendment | verified-ci | Added the conversation probe row and fix-first recovery: signed fix, resolve remaining outdated thread, re-probe to already-in-queue, queue merged |
+| Automated repair series with a placeholder author identity (operator review session, 2026-12) | this amendment | verified-local; review observation, repair not applied | Added the unattributed-changes extra-approval parameter, the DCO-trailer-versus-attribution distinction, and per-introduced-commit REST verification after an automated rewrite |
 
 ## Case Details
 
@@ -127,6 +128,18 @@ Resolving that remaining thread and re-probing returned `Pull request is already
 queue`; `mergeQueueEntry` showed position 1 in `AWAITING_CHECKS`, and the queue merged the PR
 after its merge-group checks passed.
 
+### Automated repair commits with a placeholder author identity
+
+Observed in an independent review of a repaired head (operator review session, 2026-12). The five
+newest repair commits were signed with the maintainer's registered key (`git log --format=%G?`
+reported `G`), and each had exactly one matching `Signed-off-by` trailer. The author and committer
+address was a placeholder test address that mapped to no account. REST reported `verified: false`
+with `reason: no_user` for each commit. The active branch ruleset required signed commits and set
+`require_extra_approval_for_unattributed_changes: true`; `mergeStateStatus` was `BLOCKED` while the
+latest required checks were green and all review threads were resolved. The earlier commits in the
+same PR used the account's noreply identity and verified. The review recorded this as a blocking
+finding; the rewrite was not part of that read-only review.
+
 ### Merge-queue admission held by an unsigned ancestor
 
 CI-backed. `enqueuePullRequest` returned `UNPROCESSABLE` with `Commits must have verified
@@ -141,7 +154,9 @@ authors preserved), the required gate re-ran green and the merge queue admitted 
   in-place `unknown_key` repair, object-level unsigned classification, the sole-commit amend
   boundary, the email-attribution classification and config-origin preflight, the
   aggregate-gate cascade reading, the hosted-path signing table, the missing
-  allowed-signers verification bootstrap, and the conversation-admission probe row with its
-  fix-first recovery order.
+  allowed-signers verification bootstrap, the conversation-admission probe row with its
+  fix-first recovery order, the unattributed-changes extra-approval rule, the
+  DCO-trailer-versus-attribution distinction, and per-introduced-commit REST verification
+  after an automated rewrite.
 - Moved here: repository-specific PRs, incident chronology, and fleet statistics.
 - Archived only: exhaustive status-code tables, command transcripts, and repeated examples.
