@@ -39,6 +39,29 @@ Supporting evidence for the main skill. All details are generalized.
 - After the clean pass, a prune reported 0 pruned points and the correct leaf
   count.
 
+## Manifest lineage across incremental passes (2026-10-09)
+
+- The importer returns no manifest record when the destination exists and was
+  archived from the same source ("already archived from this source:
+  idempotent skip"). The pass appends a manifest record only for each item it
+  writes, then writes the manifest file given on its command line after the
+  scan. A failed pass returns before the manifest write, but records written
+  before the failure stay on disk and unrecorded.
+- The incremental refresh driver therefore writes each invocation to a
+  separate manifest path. It then merges into the canonical manifest: build a
+  map keyed by the stable leaf identity (model, runtime, topology, datatype,
+  input tokens, output tokens, concurrency, run); load the old canonical
+  records; override each key with the new invocation record; keep only
+  records whose destination record file exists on disk after the conformance
+  prune; report old, new, live, and stale counts.
+- A direct canonical manifest path is unsafe for an incremental pass: the pass
+  would replace the full record set with only the records written in that
+  pass, because idempotent skips emit no record.
+- Pre-flight evidence: the consolidated-mode dry run planned 2,443 runs across
+  10 models with 18 documented skips and 0 failures; the conformance prune dry
+  run on the already-clean archive kept 847 full points and would prune 0
+  partial points and drop 0 extra-run leaves.
+
 ## Limit
 
 The sanitize step is not wrong by itself. The defect is the exact-match
