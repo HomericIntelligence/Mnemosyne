@@ -78,3 +78,79 @@ absent-selection fallback.
 - The repair is designed and tracked in the project tracker; it was not
   implemented at the time of this entry. Treat loop-structure details as
   design guidance until the tracked change merges.
+
+## Later evidence: selected file present but unusable (2026-12)
+
+A tolerant deployment configuration tree loaded records one at a time and
+dropped malformed entries with a warning. An operator command selected one
+named file. When the selected file was present and invalid, the tolerant
+lookup returned the packaged fallback path, so the command could start an
+action with different configuration than the selected file.
+
+The merged fix added a strict lookup for that operator command only:
+
+- It validates the selected name, checks the configuration root and the
+  nested directory for broken links, non-directories, and permission
+  errors, and uses `lstat` on the selected path so a valid link to a regular
+  file is accepted.
+- It probes the current file with a parser check. Invalid YAML,
+  non-mapping content, non-UTF-8 bytes, an unreadable file, an oversized
+  file, and deeply nested input that raises a recursion error each map to
+  one bounded line. A catch-all boundary keeps an unexpected exception
+  bounded too.
+- It falls back only when the selected path has no entry and no
+  intermediate directory is a broken link. A broken selected or parent
+  link, a directory or FIFO target, and an unreadable directory are
+  present-but-unusable refusals.
+- It probes the selected file directly and does not consult the tolerant
+  reader's cached degraded paths. Those cached entries can remain after
+  the file is fixed or deleted.
+- The operator command calls the strict lookup before a tolerant context
+  read that would emit a second warning, prints one line with the path and
+  cause, exits nonzero, and starts no load or submission. The tolerant
+  reader and its other callers stay unchanged.
+
+Tests verified:
+
+- strict lookup: valid file; absent fallback; malformed refusal; last-good
+  then malformed; malformed then deleted fallback despite stale degraded
+  state; recovery after degraded state with proof that the strict lookup
+  does not call the reader; broken selected and parent links; directory and
+  FIFO targets with no read; unrelated malformed sibling ignored; partial
+  context fallback; tolerant reader still falls back on a malformed
+  selected file;
+- parser probe: valid, missing, non-mapping, invalid YAML without parser
+  dump, non-UTF-8, unreadable with root skip, oversized, deeply nested,
+  and no reader-cache mutation;
+- caller: exit code 1 with one bounded line containing path and cause, no
+  load and no submission; absent fallback path; test helpers bind the real
+  strict lookup to a fixture directory with `functools.partial` rather
+  than replacing it with a path-returning stub.
+
+Focused suite: 241 passed, 1 existing warning. Formatting, lint, type
+check, and repository hooks passed. The change merged with required checks
+green.
+
+## Freshness and duplicate discovery (2026-12-30)
+
+- The resolver in read-only and write mode reported checkout revision
+  `5967e6fd` with `freshness could not be verified or updated` ("The local
+  knowledge revision is not an ancestor of the upstream revision"). Local
+  default-branch history had one extra commit over the upstream default
+  branch. The upstream default-branch ref was verified at `c0ad8155` by a
+  read-only remote listing, and the delivery worktree was based on
+  `c0ad8155`.
+- Duplicate checks: archived entries include `config-explicit-path-fail-closed`
+  (missing explicit path versus discovery), `slurm-explicit-grant-placement-for-shared-work`
+  (present-invalid versus absent for cluster placement),
+  `edge-discovery-last-good-fallback` (last-good listing cache), and
+  `tolerant-reader-cross-version-records` (version skew tolerance). None
+  covers the stale skipped-state probe and operator/runtime split for a
+  selected configuration file. This entry already owns the
+  skip-is-not-absence rule, so it was amended.
+- Open pull-request discovery enumerated 217 open pull requests and their
+  changed flat skill artifacts. The closest new-entry candidate was an open
+  pull request adding a configuration fallback source validation parity
+  entry (head `d5ada2a1`); it covers validation parity across configuration
+  sources, not refusal for a present-but-unusable selected record. No open
+  pull request targets this entry or this intent.
