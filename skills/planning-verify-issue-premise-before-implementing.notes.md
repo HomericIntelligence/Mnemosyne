@@ -546,3 +546,33 @@ and no pull request when nothing relevant changed.
 
 Limit: one re-dispatch. The default branch moved only by unrelated commits between the
 record head and the dispatch head. No private identifiers are retained.
+
+## v3.26.0 — a negative ancestry probe in a shallow checkout is inconclusive (2026-12-30)
+
+Source evidence: one implementation dispatch that verified a reviewed plan's claim that a
+long-merged prerequisite pull request had landed on the default branch.
+
+Observation (generalized):
+
+- The plan bound a minimum base commit from the merge of that prerequisite. The local
+  checkout was shallow: `git rev-parse --is-shallow-repository` returned `true`, the
+  retained `origin/main` window held far fewer commits than the project history, and its
+  oldest retained commit postdated the prerequisite merge.
+- `git merge-base --is-ancestor <merge-sha> origin/main` returned exit 1 for the merge
+  commit that the forge pull-request record reported as `MERGED` with that exact
+  `mergeCommit`. A bare reading of that exit code suggested a rewritten default branch or
+  a false forge merge record.
+- The oldest retained commit exposed the shallow boundary. The forge pull-request record
+  (`gh pr view <n> --json state,mergeCommit`) supplied the merge authority, and the plan's
+  bound blobs were checked at the bound base commit, where they matched.
+- The ancestry probe was recorded as inconclusive because of the shallow boundary, not as
+  evidence that the merge failed.
+
+Rule applied: interpret a negative `git merge-base --is-ancestor` result only after you
+check `git rev-parse --is-shallow-repository` and the oldest retained commit. When the
+candidate predates that boundary, record the limit and use the forge merge state and
+merge-commit object. Do not conclude that the default branch was rewritten or that the
+merge record is false.
+
+Limit: one dispatch, read-only. No de-shallowing fetch was attempted on the shared
+checkout. No private identifiers are retained.
