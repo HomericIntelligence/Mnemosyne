@@ -165,14 +165,20 @@ after_start="$(read_metric "$(derive_metrics_url)" process_start_time_seconds)"
    process start time in each snapshot. Re-read the runtime record and derive
    the metrics endpoint for each capture. An old draining process can keep
    answering on its old endpoint after the replacement becomes active, so an
-   endpoint that still responds is not proof of one process. Compare snapshots
-   only when both identity values match.
+   endpoint that still responds is not proof of one process. A cached status
+   record can also stay stale while the process has rolled; read the live
+   identity metric and metrics source, not only the status text. Compare
+   snapshots only when both identity values match.
 8. **Start a new baseline after a process or generation change.** When the
    process start or generation changes between snapshots, keep the old bundle
    as historical evidence and collect a new before/after pair against the new
    process. Do not subtract counters across processes or generations. Report
    the handoff and the new identity. An external handoff needs no local restart
    command, and unchanged configuration values do not block the new baseline.
+9. **Report the limits of the counter delta.** Do not record a series that was
+   absent before the probe as a zero baseline. When other traffic moves the
+   same series during the window, report the observed movement and do not
+   claim an exact single-request delta.
 
 Edge conditions:
 
@@ -214,6 +220,8 @@ Edge conditions:
 - Endpoint source: the current runtime record for each snapshot.
 - Action on identity change: preserve the old bundle as historical evidence,
   collect a new before/after pair, and subtract no counters across processes.
+- Delta reporting: record an absent series as absent, not as zero; do not
+  claim an exact single-request delta when other traffic moved the same series.
 - Comparison policy: digest the streams and files, not the status lines.
 
 ### Expected Output

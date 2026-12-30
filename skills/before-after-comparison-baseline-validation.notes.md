@@ -107,6 +107,13 @@ time, no admission counter decreased, and the selected probes returned success.
 The report named the external handoff, the new baseline, and the unchanged
 configuration values. No local restart command ran.
 
+A class counter series was absent before its probe and was recorded as absent,
+not as zero. Concurrent background traffic moved other class series during each
+window, so the report named the observed movement and did not claim an exact
+single-request delta. During the earlier evidence window, the cached public
+status stayed stale while the live process identity and metrics were readable;
+the next baseline used the live identity.
+
 General rule from the case: bind each live snapshot to its process start time
 and generation; derive the endpoint from the current runtime record; and start
 a new baseline when either identity value changes. Do not subtract counters
