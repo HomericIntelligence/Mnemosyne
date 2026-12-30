@@ -1,11 +1,11 @@
 ---
 name: tooling-opencode-v2-plugin-install-compat
-description: "Check that an OpenCode plugin supports the installed OpenCode major version before you install it, and confirm that both the server and the TUI side are registered. Use when installing, configuring, or removing a community plugin on OpenCode v2; when a plugin appears installed but its tools, commands, or sidebar are absent; when a removal must clean up a dedicated config file, plugin state, or cached package; when an installer set a config key next to a plugin and you must decide whether to keep it; or when a plugin README tells you to add the package to both opencode.json and cli.json."
+description: "Check that an OpenCode plugin supports the installed OpenCode major version before you install it, and confirm that both the server and the TUI side are registered. Use when installing, configuring, upgrading, or removing a community plugin on OpenCode v2; when a plugin appears installed but its tools, commands, or sidebar are absent; when a version-pinned entry must be upgraded and plugin check still reports it current; when a plugin or skill change on a running host may have hot-reloaded and you must decide between reload and restart; when a removal must clean up a dedicated config file, plugin state, or cached package; when an installer set a config key next to a plugin and you must decide whether to keep it; or when a plugin README tells you to add the package to both opencode.json and cli.json."
 category: tooling
-date: 2026-10-09
-version: "1.3.0"
+date: 2026-12-30
+version: "1.4.0"
 user-invocable: false
-tags: [opencode, plugins, major-version-compatibility, configuration]
+tags: [opencode, plugins, major-version-compatibility, configuration, upgrades, hot-reload]
 ---
 
 # OpenCode v2 plugin installation and major-version compatibility
@@ -29,6 +29,9 @@ tags: [opencode, plugins, major-version-compatibility, configuration]
 - A plugin reports one half of its function only: the sidebar is present but the agent tools and slash commands are absent, or the reverse.
 - Manual edits to `~/.config/opencode/cli.json` disappear after another OpenCode instance runs.
 - A plugin README tells you to add the same package to both `opencode.json` and `cli.json`.
+- You want to upgrade a plugin whose entry is version-pinned, such as `<package>@<version>`.
+- `opencode plugin check` reports a pinned plugin as `(current)` while the registry lists a newer release, or `plugin update` does not move the pin.
+- You changed a plugin on a host with a running OpenCode service and must decide between a hot reload and a restart.
 
 ## Verified Workflow
 
@@ -112,7 +115,74 @@ Before you delete a config key that sits next to the plugin entry, check its own
 - Core key: removing the plugin does not make the key plugin-owned. Keep it, or change it as a separate deliberate decision, and record the decision.
 - Plugin-owned key: remove it with the plugin entry.
 
-After removal, verify with `opencode plugin list`, confirm the edited config files still parse, and search the config directory for leftover references to the package. A running OpenCode instance keeps the plugin loaded until restart.
+After removal, verify with `opencode plugin list`, confirm the edited config files still parse, and search the config directory for leftover references to the package. A running OpenCode instance may keep the plugin loaded until the config change hot-reloads or a restart occurs; verify with the steps in Hot reload versus restart.
+
+### Version-Pinned Entries and Upgrades
+
+A config entry can pin one version: `"plugins": ["<package>@<version>"]`. The pin lives in
+the user OpenCode configuration, not in the project repository. A pin changes how the
+management commands report staleness:
+
+- `opencode plugin check` compares a pinned entry with the pin, not with the registry.
+  It prints `(current)` even when the registry lists a newer release.
+- `opencode plugin update` targets outdated plugins. A pin is never outdated against
+  itself, so update does not move it.
+
+Compare all three sources before you conclude that no upgrade exists:
+
+```bash
+npm view <package> version                        # registry latest
+opencode plugin list                              # configured VERSION and SOURCE
+grep "<package>" ~/.config/opencode/opencode.json ~/.config/opencode/cli.json
+```
+
+Upgrade a pin with remove plus re-add. The remove argument must match the configured
+specifier, including the pinned version:
+
+```bash
+opencode plugin remove <package>@<pinned-version>
+opencode plugin add <package>                     # unpinned: fetches the current release
+opencode plugin list                              # confirm the new VERSION
+```
+
+The npm cache can keep one directory per version that was ever installed
+(`~/.cache/opencode/npm/<package>@<version>`) plus `<package>@latest`. After an upgrade,
+older version directories remain and are unused. They are harmless; do not treat them as
+leftovers that block the upgrade.
+
+To move a pin to one exact published release instead of the registry latest, confirm that
+the target version exists, then edit only the `@<version>` suffix in the configured entry:
+
+```bash
+npm view <package> versions --json                # confirm the target version is published
+# edit only the @<version> suffix in the plugins entry
+ls ~/.cache/opencode/npm/<package>@<version>/     # exact-version cache tree
+```
+
+Do not set the pin to a version that the registry does not list. Confirm that OpenCode
+fetched the target release by reading the `version` field in
+`~/.cache/opencode/npm/<package>@<version>/<timestamp>/node_modules/<package>/package.json`.
+`opencode plugin list` also shows the loaded version. Then verify the reload with the steps
+in Hot reload versus restart.
+
+### Hot reload versus restart
+
+A plugin change usually needs a restart, but a running service can hot-reload it when the
+config changes. On the verified host the service reloaded within seconds of
+`plugin remove` plus `plugin add`: the log shows `loading plugin` entries under the same
+service run identifier, the skill-corpus plugin redeployed its corpus, and skills that the
+session had reported unavailable became available again, with no restart.
+
+Before you restart, verify that the reload took effect:
+
+1. The service log shows a `loading plugin` entry for the package after your change, under
+   the same run identifier as before the change.
+2. `opencode plugin list` shows the new version.
+3. For a plugin that deploys a skill corpus into the config skills directory, the deployed
+   version marker shows the new version and the harness lists the skills as available.
+
+If any check fails, restart. Do not assume a reload happened because the CLI command
+succeeded; the command writes the config, and the running service decides whether to reload.
 
 ## Failed Attempts
 
@@ -126,6 +196,8 @@ After removal, verify with `opencode plugin list`, confirm the edited config fil
 | Accept a TUI-only registration for a dual-entrypoint package | A dual-entrypoint package was present only in `cli.json`, and `opencode.json` had an empty `plugins` array. `plugin list` showed the package, so the installation looked complete. | The server row and the agent tools and slash commands were absent. Only the TUI half was registered. Adding the package to `opencode.json` `plugins` made the server row `active` and registered the commands. | A package that exports `.` and `./tui` must have an `opencode.json(c)` entry. Confirm a server row and a TUI row before you call the installation complete. |
 | Treat config-entry removal as complete plugin removal | Removed the `plugins` entry of a context-pruning plugin and treated `opencode plugin list` as proof of removal. | The plugin's dedicated config file, per-plugin state directory, and cached npm package remained on disk. `plugin list` does not show leftover files. | Inventory the config directory, `~/.local/share/opencode/storage/plugin/`, and `~/.cache/opencode/npm/` for the plugin's artifacts. Remove each leftover explicitly. |
 | Assume a config key next to the plugin is plugin-owned | Planned to delete a compaction key that the plugin's installer had set, because the key looked related to the plugin. | The official config schema showed the key (`compaction.auto`) is a core OpenCode key with a `true` default. Deleting it would have silently re-enabled built-in compaction. | Check the owner of an adjacent key in the official config schema before you delete it. A core key needs a deliberate decision, not cleanup by association. |
+| Trust `plugin check` as the staleness oracle | Ran `plugin check` on a version-pinned entry, read `(current)` as "no upgrade exists", and left the pin in place. | The check compares a pin with the pin. The registry listed a newer release that the pin excluded. | Compare the pin with `npm view <package> version`. Upgrade with `plugin remove <package>@<pin>` plus `plugin add <package>`. |
+| Look for the plugin version pin in the project repository | Searched the project for the package name when the user asked to update a plugin version. | The project held no plugin pin; the version pin was in the user OpenCode configuration. | Resolve a plugin version pin in the user OpenCode configuration and npm cache, not in the project repository. |
 
 ## Results & Parameters
 
@@ -170,7 +242,7 @@ TUI
 - `opencode plugin add <package>` caches the package under `~/.cache/opencode/npm/` and writes one configuration file. The file depends on the plugin entrypoints and the host version. On OpenCode v2.1.1 with a package that exports `.` and `./tui`, it wrote the `plugins` array in `opencode.json`. An earlier installer on the same host wrote `cli.json` alone. Read both files after installation instead of assuming which file changed.
 - `opencode plugin list` shows the package with its version and source. For a dual-entrypoint package, a complete installation also shows the server row from `/api/plugin`.
 - The server log shows `msg="loading plugin" ... entrypoint=.../dist/server.js` for the server entry. A load with no `failed to load plugin` entry and no `err_*` reference is a clean load.
-- For a compatible plugin, the feature is visible after an OpenCode restart. Plugin changes require a restart.
+- For a compatible plugin, the feature is visible after the plugin loads. A plugin change usually needs a restart, but a running service can hot-reload it on a config change. Verify the reload with the steps in Hot reload versus restart before you restart.
 
 ## Verified On
 
@@ -180,6 +252,7 @@ TUI
 | OpenCode v2.1.1 (public release) | Dual-entrypoint package (`./server` and `./tui`) installed with `plugin add`; a redundant `cli.json` entry added from the vendor README and then removed | [notes.md](./tooling-opencode-v2-plugin-install-compat.notes.md) |
 | OpenCode v2.1.4 (public release) | Dual-entrypoint package present in `cli.json` alone with an empty `opencode.json` `plugins` array; server row, tools, and commands absent until the `opencode.json` entry was added | [notes.md](./tooling-opencode-v2-plugin-install-compat.notes.md) |
 | OpenCode v2.4.3 (public release) | Complete removal of a published context-pruning plugin: config entry, dedicated config file, plugin state directory, and npm cache removed; ownership check kept the adjacent `compaction.auto` core key | [notes.md](./tooling-opencode-v2-plugin-install-compat.notes.md) |
+| OpenCode v2.6.4 (public release) | Version-pinned skill-plugin entry upgraded with `plugin remove <package>@<pin>` plus `plugin add <package>`; the running service hot-reloaded the plugin, redeployed the skill corpus, and re-registered skills with no restart | [notes.md](./tooling-opencode-v2-plugin-install-compat.notes.md) |
 
 ## References
 
