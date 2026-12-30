@@ -1,10 +1,10 @@
 ---
 name: testing-integration-fake-binary-on-path
 license: BSD-3-Clause
-description: "Pattern for integration tests that verify subprocess environment variable propagation: create fake executable in temporary directory, prepend to PATH with monkeypatch, subprocess finds fake first. Use when: testing that subprocesses receive expected env vars (GH_TRACE_ID, custom config, etc.) and must verify behavior without mocking subprocess.run()."
+description: "Pattern for integration tests that verify subprocess environment variable propagation: create a fake executable in a temporary directory, prepend it to PATH with monkeypatch, and resolve real binaries before narrowing PATH. When a Python fake is required, use an absolute #!{sys.executable} shebang because the CI interpreter can be outside os.defpath. Use when testing that subprocesses receive expected env vars (GH_TRACE_ID, credential helpers, custom config) and must verify behavior without mocking subprocess.run()."
 category: testing
 date: 2026-05-28
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 verification: verified-local
 tags:
@@ -26,6 +26,8 @@ tags:
 | **Objective** | Verify subprocess receives expected environment variables (correlation IDs, config) via integration test with fake binary |
 | **Outcome** | Integration test confirms GH_TRACE_ID propagated to subprocess; test validated locally |
 | **Verification** | verified-local (test runs locally; CI won't have fake gh installed) |
+
+Amendment: 2026-12-30, v1.1.0 — a Python fake binary uses the absolute `#!{sys.executable}` shebang, and the test resolves real binaries before it narrows `PATH`.
 
 ## When to Use
 
@@ -99,14 +101,15 @@ def test_gh_trace_id_propagated_to_subprocess(monkeypatch, _fake_binary_on_path)
    - `tmp_path` is auto-cleaned up after test
    - Each test gets its own isolated directory
 
-3. **Create fake binary as shell script**:
+3. **Create the fake binary**:
    ```python
    fake_gh = fake_bin_dir / "gh"
    fake_gh.write_text("#!/bin/sh\nenv | grep GH_TRACE_ID || echo 'NO_GH_TRACE_ID'\n")
    ```
-   - Shebang `#!/bin/sh` tells OS to use shell interpreter
-   - Script outputs GH_TRACE_ID if present, else "NO_GH_TRACE_ID"
-   - Can be extended to output other variables or perform actions
+   - Shebang `#!/bin/sh` tells the OS to use the shell interpreter.
+   - The script outputs GH_TRACE_ID if present, else "NO_GH_TRACE_ID".
+   - You can extend it to output other variables or perform actions.
+   - If the fake must be a Python script, use an absolute shebang: `f"#!{sys.executable}\n"`. Do not use `#!/usr/bin/env python3`. A narrowed `PATH` can omit the Python interpreter.
 
 4. **Set executable permission (chmod +x)**:
    ```python
@@ -115,27 +118,37 @@ def test_gh_trace_id_propagated_to_subprocess(monkeypatch, _fake_binary_on_path)
    - **CRITICAL**: Without this, subprocess.run() will fail with "Permission denied"
    - 0o755 = rwxr-xr-x (owner execute, group/other read-execute)
 
-5. **Prepend fake bin dir to PATH**:
+5. **Resolve real binaries before narrowing PATH**:
+   ```python
+   import shutil
+   git = shutil.which("git")
+   assert git is not None
+   ```
+   - If the test calls a real external binary, resolve it with `shutil.which` before you change `PATH`.
+   - Call the resolved absolute path. For example, run `[git, "credential", "fill"]`. A narrowed `PATH` of the fake bin directory plus `os.defpath` can omit the real binary.
+
+6. **Prepend or narrow PATH**:
    ```python
    original_path = os.environ.get("PATH", "")
    monkeypatch.setenv("PATH", str(fake_bin_dir) + ":" + original_path)
    ```
-   - Prepend (not append) so fake is found first
-   - Store original_path but don't restore manually; monkeypatch handles cleanup
-   - Use `:` separator (Unix standard)
+   - Prepend, do not append, so the fake is found first.
+   - Use the `:` separator (Unix standard).
+   - If the test narrows `PATH` to a fixed value such as `fake_bin_dir:os.defpath`, resolve every required real binary first.
+   - `monkeypatch.setenv` restores the old value automatically.
 
-6. **Call subprocess normally**:
+7. **Call subprocess normally**:
    ```python
    result = subprocess.run(["gh", "pr", "view", "123"], capture_output=True, text=True)
    ```
    - subprocess will find fake gh from modified PATH
 
-7. **Assert on output**:
+8. **Assert on output**:
    ```python
    assert "req-integration-test-123" in result.stdout
    ```
 
-8. **Handle CI environments**:
+9. **Handle CI environments**:
    - Mark test with `@pytest.mark.skip_on_ci` if CI doesn't have custom PATH
    - Or: check if fake binary is being used before assertion
    - Or: simply accept that test validates locally only (document in verification)
@@ -147,9 +160,10 @@ def test_gh_trace_id_propagated_to_subprocess(monkeypatch, _fake_binary_on_path)
 | 1 | Created fake script with chmod(0o644) (read/write only) | subprocess.run(["gh", ...]) raised "Permission denied" — binary not executable | Executables must have +x permission bit set. Use chmod(0o755) or chmod(0o555 for read-only executable). |
 | 2 | Appended fake_bin_dir to PATH instead of prepending | Real gh (from /usr/bin) was found first; fake gh never called | Prepend to PATH with `:` prefix, not append with suffix. Check PATH with echo $PATH to verify order. |
 | 3 | Did not persist monkeypatch.setenv() result; PATH reverted after fixture | Fixture set PATH, but by the time test ran, PATH was restored to original | monkeypatch.setenv() automatically restores on fixture exit (yield pattern). This is correct; test runs with modified PATH. |
-| 4 | Used Python script (#!/usr/bin/env python) instead of shell script | Python startup overhead; also requires Python interpreter in PATH on CI | Use shell scripts (#!/bin/sh) for simplicity and portability. Shell is always available on Unix. |
+| 4 | Used a Python fake with `#!/usr/bin/env python3` under a narrowed PATH | The CI interpreter was outside `os.defpath`, so the kernel shebang failed with `env: 'python3': No such file or directory` | Use `#!/bin/sh` when shell is sufficient. If the fake must be Python, use the absolute `#!{sys.executable}` shebang. |
 | 5 | Tried to mock fake binary by passing it as env var to subprocess | Cumbersome; subprocess.run() doesn't accept a "binary" parameter | Let PATH lookup work naturally; that's why we modify PATH. |
 | 6 | Did not use monkeypatch; manually modified os.environ | Forgot to restore after test; subsequent tests saw modified PATH | Always use monkeypatch.setenv() for fixture-based modifications. It auto-restores on exit. |
+| 7 | Narrowed `PATH` to the fake bin directory plus `os.defpath`, then called the real `git` by name | The CI image installed `git` outside `os.defpath`, so the test failed with `FileNotFoundError` | Resolve each required real binary with `shutil.which` before narrowing `PATH`, then run its absolute path |
 
 ## Results & Parameters
 
