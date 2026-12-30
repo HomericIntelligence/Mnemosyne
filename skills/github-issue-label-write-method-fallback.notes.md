@@ -30,3 +30,30 @@ The shared writer was changed to try `PATCH`, then `PUT` with the same payload, 
 `DELETE` of the sibling followed by `POST` of the new label. Every error is kept in the error
 record. A simulated host that refused `PATCH` and `PUT` produced `commented` and `labelled` with
 the expected call sequence, and a normal host used only `PATCH`.
+
+## Partial failure in the review-delivery helper (2026-12-30)
+
+One review-delivery helper was run against one pull request. The comment write
+succeeded; the label step failed. The helper reported the delivery as failed
+even though the review comment was already on the PR.
+
+Repair used in the session:
+
+1. The comment was left in place; it was not re-posted.
+2. The label was applied through the documented CLI surface (`gh pr edit
+   <n> --add-label <label>`), which is a different API than the raw REST
+   labels collection. The raw methods (`PATCH` on the collection, and the same
+   call from the helper) both returned 404 while the GET on the same collection
+   succeeded and returned the current list.
+3. The result was verified by reading the labels back with `gh pr view`
+   (`[.labels[].name]`) before the auto-merge was armed.
+
+Two reusable details:
+
+- A failed label step in a delivery helper is a delivery-channel failure, not a
+  verdict failure. Do not re-post the comment; apply the label by hand and
+  read the label state back.
+- Read the installed script before trusting the record. The notes of the main
+  skill claim the shared writer carries the fallback chain, but the installed
+  script in this environment was PATCH-only. The fix may have landed elsewhere,
+  not on the host that runs the script.
