@@ -89,3 +89,36 @@ A later probe in the same sweep answered `authentication is temporarily unavaila
 location that had just resolved the model. That is a transient provider-auth flap, not a
 model or location verdict. Gate on a cheap probe, wait, and retry; do not change the model
 parameter for it.
+
+## Closure refusal from a stale plan
+
+An operator relay told a parked lane that its objective was already delivered by later
+lanes. The lane audited the live forge and production state, confirmed the delivered
+outcome, and called goal completion. Completion returned:
+
+```text
+cannot complete the overall goal while planned phases still require work or verification
+```
+
+The recorded plan still named its original unfinished phases. Plan edits that used short
+display prefixes returned `unknown task ID` and `unknown phase ID`. Full task and phase
+identifiers from the goal read were accepted. Marking each remaining task and phase
+completed with live-audit evidence, and recording in that evidence that later lanes
+delivered the outcome, removed the blocker. The next completion call succeeded and
+recorded the closure timestamp. Plan reconciliation is not a claim that the original lane
+ran those steps; the evidence names who delivered them.
+
+## Stale plan phases blocked by later authority
+
+A different resumed goal carried a saved multi-phase plan from weeks earlier. A live audit
+found that some phases were already delivered or superseded, one phase contradicted a later
+accepted decision record that makes signatures and digests informational, and another was
+blocked because current policy marked the per-layer proposal not in force with an owner
+decision still pending on the tracked issue.
+
+The audit recorded each task and phase with live evidence. Completed tasks kept their
+delivery and closure evidence. Tasks that could not proceed were marked blocked, with the
+accepted record or policy statement as the blocker. The goal then closed as unmet with the
+blocker and the exact owner decision that could unblock it. It did not mark the undelivered
+tasks completed just to complete the goal, because that would record the objective as
+delivered against the evidence.
