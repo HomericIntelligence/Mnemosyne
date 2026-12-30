@@ -4,6 +4,22 @@ Supporting measurements from the issue-backlog orchestration drive that produced
 skill. Kept out of the main entry per the retrieval-bounded rule. No repository names,
 issue identifiers, paths, or hostnames appear here.
 
+## Host-bound shell notification evidence
+
+A delegated read-only test-runner session ran one long test command. The command
+exceeded the foreground timeout and moved to the background. The session ended its
+turn with the shell identifier and a pending-result summary. The host resumed the
+same session on the native shell-completion notification, and the later idle result
+carried the full failure report with test source locations.
+
+This case corrects a universal reading of the one-shot handback branch. The host
+binds timeout-moved shell commands to the session and delivers each later idle
+result. Select the ended-turn branch from the host notification contract, not from
+the fact that the turn ended.
+
+Limit: one delegated session on one host. A host that sends only a one-shot handback
+keeps the direct-state and message-resume branch.
+
 ## Measurement window
 
 Two consecutive days in October 2026, one agent host, fleet-wide concurrency of many
