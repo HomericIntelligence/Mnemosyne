@@ -26,6 +26,20 @@ A probe reproduced this sequence at the reviewed head:
 The next job was the second participant slot with no resume session for the first
 slot. The expected result was a fresh first participant job with no resume session.
 
+## Roster-only regression
+
+A second probe changed only the configured reviewer roster, with the same
+provider and model, after the first participant stream completed. The create
+path recorded the roster in each stream record, but the recovery path read the
+completed stream directly and accepted it. The next job was the second
+participant slot with no resume session for the first slot. The expected result
+was a fresh first participant job.
+
+The first regression added for this fix asserted only that the next job had an
+empty resume session. It passed because the next job was a later slot whose own
+stream was incomplete. An assertion that the next job was a fresh first slot
+failed at the reviewed head.
+
 ## Verification
 
 - Focused stage and controller suites passed: 245 tests.

@@ -1,9 +1,9 @@
 ---
 name: recovery-reuse-checks-source-identity
-description: "Keep restart and reuse checks from accepting a completed result for a different input or execution selection. Use when a recovery path accepts a persisted stream, checkpoint, or cached result after a restart, after an in-memory state reset, or after a policy, selection, or source change."
+description: "Keep restart and reuse checks from accepting a completed result for a different input or execution selection. Use when a recovery path accepts a persisted stream, checkpoint, or cached result after a restart, an in-memory state reset, or a policy, selection, or source change, or when a configuration-change regression checks a later job instead of the restarted unit."
 category: architecture
 date: 2026-12-30
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 tags:
   - recovery
@@ -37,6 +37,7 @@ columns below so that the entry stays compatible with corpus retrieval. -->
 - A policy, roster, provider, model, fallback default, or source revision can change between creation and recovery.
 - A stored record carries its own configuration, selection, or source identity fields, and the recovery code compares only some of them.
 - A test proves one recovery axis but does not show that each remaining axis rejects the record.
+- A configuration-change regression checks only that a returned job has no resume session, or checks a later unit, instead of the first unit that must restart.
 
 ## Verified Workflow
 
@@ -65,7 +66,7 @@ Apply this predicate on the recovery path before it accepts a completed record. 
 3. Put all axes in one recovery predicate. Run this predicate before any "is the record completed" acceptance branch. A start or reset path that compares source identity does not protect a recovery path that reads the completed record directly.
 4. Treat an in-memory state clear as local state only. If the record key is stable across input revisions, a completed record remains discoverable. Either include the source identity in the key, or reject the record in the recovery predicate, or remove or rotate the record when the input changes.
 5. Fail closed on a missing field. A stored record without the source digest or revision is not reusable. Do not treat an absent field as a match.
-6. Test each axis alone. Change only the roster, the participant selection, the aggregate selection, the fallback model, or the source revision. For each case, assert that recovery starts a fresh job with no resume session and no reused result. Remove each comparison in turn and confirm that its test fails.
+6. Test each axis alone. Change only the roster, the participant selection, the aggregate selection, the fallback model, or the source revision. For each case, assert that recovery starts a fresh job at the first unit with no resume session and that no reused result enters the round. A later unit can be fresh for an unrelated reason when its own record is incomplete or missing, so an assertion on a later job's resume session can pass while the first completed unit stays reused. Check the restarted position and the round's accepted inputs. Remove each comparison in turn and confirm that its test fails.
 
 Supporting evidence and the capture detail are in
 [recovery-reuse-checks-source-identity.notes.md](recovery-reuse-checks-source-identity.notes.md).
@@ -78,6 +79,7 @@ Supporting evidence and the capture detail are in
 | Compare selection but not source identity | The predicate checked the roster and the effective provider and model, and the start path compared the source digest. | A new input revision cleared the in-memory round state but kept a stable record key. Recovery ran before the start path and accepted the completed record for the previous input. | Include the source digest and revision in the recovery predicate. |
 | Rely on the start path to reset changed records | The start path reset a record when the source or selection changed. | The recovery path accepted a completed record before the start path ran, so the reset never applied to that record. | Apply the same identity check on the recovery path, before acceptance. |
 | Clear in-memory round state and assume fresh sessions | A state clear removed the round object, and the code expected a complete new round. | The clear did not rotate the durable key or remove completed records. The old completed records were still present for each stable key. | A local state clear is not durable invalidation. Change the key, the predicate, or the stored records. |
+| Assert only that the next job has no resume session | Changed one axis in a regression test and checked that the next returned job had an empty resume session. | The next job was a later unit whose own record was incomplete. It was fresh for an unrelated reason, so the test passed while the first completed unit stayed reusable and its result entered the round. | Assert that recovery restarts the first unit and that no result from the old configuration enters the round. |
 
 ## Results & Parameters
 
@@ -92,6 +94,7 @@ reuse_predicate_axes:
   - source_revision
 required_tests:
   - change_each_axis_alone
+  - assert_restart_at_first_unit
   - assert_fresh_job_with_no_resume
   - assert_no_reused_result_from_old_input
 ```
@@ -99,15 +102,16 @@ required_tests:
 ### Expected Output
 
 - A changed axis rejects the completed record.
-- Recovery starts a fresh job with an empty resume session.
+- Recovery starts a fresh job at the first unit with an empty resume session.
 - A new result records the current source digest and revision.
 - A stored record with an absent identity field is not reused.
+- A regression that asserts only a later unit's resume state fails when recovery accepts the stale first unit.
 
 ## Verified On
 
 | Project | Context | Details |
 | --------- | --------- | --------- |
-| Internal automation pipeline (identifier withheld) | Review of a persisted review-stream recovery path | The probe showed a stale completed participant accepted after an input revision. See [notes](recovery-reuse-checks-source-identity.notes.md). |
+| Internal automation pipeline (identifier withheld) | Review of a persisted review-stream recovery path | The probe showed a stale completed participant accepted after an input revision and after a roster-only change. See [notes](recovery-reuse-checks-source-identity.notes.md). |
 
 ## References
 
