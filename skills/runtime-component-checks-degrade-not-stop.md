@@ -1,10 +1,10 @@
 ---
 name: runtime-component-checks-degrade-not-stop
 license: BSD-3-Clause
-description: "Keep post-launch checks from stopping, evicting, or marking unhealthy a running component. Use when: (1) a review or design adds a check on identity records, digests, manifests, mode bits, release or context drift, or a peer's state to a running component; (2) a running service exits, ends its allocation, or reports unhealthy because a verification did not agree with its records; (3) a component cannot start because a peer component is not up yet; (4) a startup guard and the request path both apply the same trust rule and one of them stops the process; (5) an author defends a launch-time refusal with the words 'fail closed' for a check that runs after the component has started; (6) you sweep a backlog of issues or plans for requested gates, receipts, or restrictive tests and must decide what to flag, rescope, edit, or close."
+description: "Keep post-launch checks from stopping, evicting, or marking unhealthy a running component. Use when: (1) a review or design adds a check on identity records, digests, manifests, mode bits, release or context drift, or a peer's state to a running component; (2) a running service exits, ends its allocation, or reports unhealthy because a verification did not agree with its records; (3) a component cannot start because a peer component is not up yet; (4) a startup guard and the request path both apply the same trust rule and one of them stops the process; (5) an author defends a launch-time refusal with the words 'fail closed' for a check that runs after the component has started; (6) you sweep a backlog of issues or plans for requested gates, receipts, or restrictive tests and must decide what to flag, rescope, edit, or close.; (7) a shared binder reads a path or configuration declaration at launch and again on every pass of a running component, and a missing or changed declaration raises."
 category: architecture
 date: 2026-11-06
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 verification: verified-local
 tags:
@@ -42,6 +42,8 @@ Apply this skill when any condition holds:
   applications stops the process.
 - An author defends a refusal that happens after start with "fail closed" without naming what the
   check protects.
+- A shared binder reads a path or configuration declaration at launch and again on every pass of a
+  running component, and a missing or changed declaration raises.
 
 Do not apply this skill to **request-time** authentication, authorization, or input rejection, and
 do not use it to weaken a **pre-launch** trust-boundary check. These stay fail-closed; see the
@@ -98,6 +100,39 @@ One-line rule: **a running component degrades; it does not stop.**
   lane's credentials), route the refusal to request time. Do not restore the exit.
 - If an owner-approved issue already names a refusal, leave it. Cite the issue in the code comment.
 
+### Running Fallback for a Missing Declaration
+
+Use this branch when one binder serves both a launch and a running component.
+
+1. **Pass the boundary explicitly.** Give the binder a launch flag, for example `strict=True` at
+   launch and `strict=False` at runtime. A path that a running component reaches on every pass
+   must not call a builder that raises unconditionally.
+2. **Refuse only at launch.** A launch refuses a declaration that omits a required path. A
+   running component records the missing declaration as drift and keeps serving.
+3. **Keep the last valid declaration.** A running component keeps the last valid declaration from
+   process memory. When this process has no valid declaration yet, the failure remains a launch
+   refusal: a first bind with no declaration has no trust anchor. Do not infer one path from
+   another path or invent a fallback.
+4. **Keep the held path on disagreement.** When the declaration differs from a path that a
+   running component already holds, log the expected and observed values and keep the held path.
+   Do not rebind and do not stop. A rebind path also keeps the retained path pair and logs drift.
+5. **Record the contract.** State in the component documentation that the declared path of a
+   running component is a drift check and not a rebind. A reviewer must not read the held path as
+   a dropped declaration.
+6. **Test both sides.** Cover the launch refusal, the runtime keep-serving branch, and the drift
+   event. Assert the expected and observed path in the drift event.
+
+```python
+try:
+    declared = load_declared_paths(config)
+except ValueError:
+    kept = last_declared_paths.get(config_id)
+    if strict or kept is None:
+        raise
+    note_drift(expected=config, observed=kept)
+    declared = kept
+```
+
 ### Backlog Triage of Requested Gates
 
 Use this when the object is a backlog of issues or plans, not a code change.
@@ -128,6 +163,8 @@ Use this when the object is a backlog of issues or plans, not a code change.
 | Made each component wait for its peer before starting | A startup order was added so a peer would always be present | The order made an independent component's availability depend on another component, and a single absent peer stopped everything downstream | A peer that is not up is a normal state. Retry and degrade instead of ordering the starts. |
 | Put a draft close list together from keyword hits and agent summaries | Issues were listed for closure because a restrictive test or gate line appeared in them | One listed issue was a plain removal chore with only a restrictive test line, and another held a reviewed plan | Read the whole ask first. Edit the restrictive line, and close only when the whole request is the gate or its target is gone. |
 | Applied the same trust check at launch and at request time | The launch check stopped the component, the request check refused the request | The launch check had no way to refuse a single request, so it stopped all of them | Keep one enforcement point, and put it where the refusal can be scoped: request time. |
+| Called a raising configuration builder unconditionally from a resolver that a running component uses on every pass | A profile that omitted one declared path raised in the running path after launch | A missing declaration stopped a serving component, and a retry repeated the same stop | Gate the refusal on the launch flag. A running component keeps the last valid declaration and logs drift; a first bind with no declaration still refuses. |
+| Replaced the held path of a running component with the newly declared path | A reviewer asked the cluster definition to select the bound public path for every caller | The running component already holds a bound path, and a registered nonproduction context can name an alternate path; switching paths stopped it or changed its identity | Keep the held path, log the disagreement as drift, and record in the component documentation that the declaration is a drift check, not a rebind. |
 
 ## Results & Parameters
 
@@ -140,6 +177,8 @@ component_check_policy:
   post_launch_record: log_and_degrade # identity, digest, manifest, mode, drift
   peer_state: retry_and_degrade       # never a start gate
   allowed_stop: only_where_owner_approved
+  launch_declaration: refuse_when_incomplete
+  running_declaration: keep_last_valid_and_log_drift
   degraded_reporting:
     log_rate: bounded
     health_field: required
@@ -151,6 +190,8 @@ component_check_policy:
 - A record, digest, manifest, mode, or drift mismatch is logged with its identity, and the component
   keeps serving; a request that depends on the mismatch is refused with a bounded error.
 - Every remaining post-launch refusal cites its authorization.
+- A launch refuses an incomplete path or configuration declaration. A running component keeps the
+  last valid declaration, logs the drift, and keeps serving.
 - A checkpoint: grep the component for exits and health transitions on the post-launch check path;
   the result is empty, or each hit names its owner-approved issue.
 

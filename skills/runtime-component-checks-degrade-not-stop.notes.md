@@ -53,6 +53,7 @@ and a defect after launch.
 | `supervised-restart-stale-worker-state-guard` | A startup state-cleanliness guard poisoning supervised restarts | That entry keeps the launch refusal and narrows its scope. This one moves post-launch checks out of the launch path entirely. |
 | `observability-readiness-closed-status-local-alert-recovery` | Health and readiness must agree on degradation | That entry describes how to report degraded. This one decides that degradation, not a stop, is the required reaction. |
 | `architecture-import-time-assert-anti-pattern` | An assert that can be stripped by an interpreter mode | Timing of evaluation, not component availability. |
+| `fatal-check-downgrade-real-load-root` | A fatal config validation converted to a drift log on its real loader | That entry maps checks to loader roots. This one keeps a launch refusal and adds a running fallback that retains the last valid declaration. |
 
 ## Failure modes observed in the source family
 
@@ -78,3 +79,28 @@ its code comment names the authorizing issue. Reject a hit whose comment says on
 
 This notes file records no person, account, organization, internal path, host, URL, repository
 name, issue identifier, or proprietary source. It paraphrases the rule and the failure shapes only.
+
+## Running fallback for a missing declaration (added 2026-12-30)
+
+Evidence from a review of a path-consolidation change in one Python service:
+
+- A shared root binder was reached with the runtime flag from two active-context resolvers and
+  with the launch flag from startup and release paths.
+- A profile that omitted one of the two declared roots raised in the runtime path after the
+  component had started. The launch path and the runtime path shared one builder.
+- The fix kept the last valid declaration from process memory for the runtime path and logged a
+  drift record for each missing or different value. The launch path raised. A first bind with no
+  declaration still raised, because that is a startup trust anchor.
+- A rebind path also called the builder unconditionally. It now keeps the retained path pair and
+  logs each disagreement with the declaration.
+- The declared public path of a running component is a drift check, not a rebind. A registered
+  nonproduction context can name an alternate public path, so the held path from the context is
+  the bound path. The documentation states this boundary.
+- Focused tests covered: launch refusal for each omitted root; runtime keep-serving with the
+  last declaration for each omitted root; public-path drift recording with the held path; and
+  rebind with an incomplete declaration. Seven focused tests passed.
+
+## Privacy review
+
+This notes file records no person, account, organization, internal path, host, URL, repository
+name, issue identifier, or proprietary source. It paraphrases the failure shapes only.
