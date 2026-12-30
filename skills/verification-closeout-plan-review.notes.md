@@ -169,3 +169,46 @@ row names.
   A fresh worktree created under a pinned restrictive umask produced the reviewed modes and the
   checks passed; see [fresh-checkout-mode-restore](fresh-checkout-mode-restore.md).
 - Outcome: round-1 GO with two nonblocking observations; publication readback verified.
+
+## Sixth source case (v1.5.0)
+
+One independent round-1 issue-plan review in a private repository, for a zero-diff
+verification-and-closeout plan whose issue body had no acceptance-criteria heading. The snapshot
+acceptance-criteria list was empty; the plan mapped the issue's own fix bullets as requirements
+(three fix behaviors, one already-delivered merge path, and one out-of-scope helper follow-up).
+
+- Base binding: the plan base equaled the current default-branch tip and passed the ancestor
+  check. Every cited line was read at that commit: a configuration field existed, the worker
+  evidence mapping carried the derived root, the port admission set held the base and two slot
+  offsets, the URL-validation mirror held the same set, and the consumer assertion raised only
+  when the derived root was absent or mismatched.
+- Re-execution: the exact named behavior node ran at the base in a detached worktree and passed
+  (1 passed in about 7 seconds); the worktree was removed after. The full containing module run at
+  the base failed broadly on the reviewer host (101 failed, 54 passed, 87 errors); every sampled
+  failure was the same host-environment permission probe in a credential key-cache snapshot check,
+  and the named behavior node was not in the red set. Hosted base CI had 60 check runs (55
+  success, 5 skipped, 0 failed), including the 32-shard test matrix, so the local cascade was
+  recorded as an environment limit and a non-blocking note about the local module gate.
+- Nightly artifact: the most recent scheduled nightly run executed at a commit nine behind the
+  base and recorded 263 failed, 14037 passed in 4:42:57. Its JUnit artifact had 242 cases in the
+  plan's own module with exactly four unrelated batch-retry permission failures; the named
+  behavior node passed there. This matched the plan's module-boundary disclosure exactly.
+- Provenance: the cited promotion merge was an ancestor of the base. `git log -L` bound the
+  port-check line to the merge, but bound the surviving evidence-field line to an earlier commit
+  already on the default branch before the merge; the merge commit removed a duplicate declaration
+  and a duplicate mapping entry and kept the default-branch copy. The end state was true and the
+  attribution was imprecise; the review recorded it as a non-blocking FYI finding.
+- Stale comment: an earlier issue comment said one pull request would not merge and named a
+  second pull request as the single landing copy. The forge records inverted both claims: the
+  first pull request merged and the second closed unmerged as superseded by the default branch.
+  The plan disclosed the inversion; the review confirmed both state records and recorded the
+  stale comment as residual risk for the closeout comment to correct.
+- Follow-up: the issue's "consider" follow-up existed as an open issue, not a pull request, and
+  was out of scope.
+- Exchange delivery: fresh canonical snapshot, prepare-review, fresh snapshot, identical
+  re-prepare, publish create, verify publication readback. Verdict GO with two non-blocking FYI
+  findings (provenance attribution; environment-sensitive local module gate); next action
+  finalize; the review stopped after the verified readback.
+
+Limits: the reviewer host could not run the containing module green; the local module gate result
+is an environment limit. The plan claimed no red reproduction, so no mutation probe was run.
