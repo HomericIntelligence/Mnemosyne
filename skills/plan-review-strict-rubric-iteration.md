@@ -1,13 +1,13 @@
 ---
 name: plan-review-strict-rubric-iteration
 license: BSD-3-Clause
-description: "Improve implementation plans with relevant engineering principles and actionable review findings. Use for design tradeoffs, incomplete handoffs, revisions that need another review, plan revisions whose amendment block or binding block carries a stale or superseded requirements identity, plan revisions after an owner directive changes an acceptance criterion mechanism or claims a carve-out from another plan (including a closure condition that scopes diagnostic audit greps to the retained survivors), plans whose file, symbol, or line locators must be proved against the tree before a verdict, plans whose cited single-line literals must be proved to bind the named entity rather than a sibling call, plans whose hosted-run failure claims or file exclusions must be proved from the run's per-node job log, and plans whose immutability or no-writer claims must be proved by enumerating the field write surface, and plans whose frozen or unchanged file list cites paths that are absent from the tree, and plans that reuse a strict required-set gate for a variant whose contracted failure path is a fallback that must never fail closed."
+description: "Improve implementation plans with relevant engineering principles and actionable review findings. Use for design tradeoffs, incomplete handoffs, revisions that need another review, plan revisions whose amendment block or binding block carries a stale or superseded requirements identity, plan revisions after an owner directive changes an acceptance criterion mechanism or claims a carve-out from another plan (including a closure condition that scopes diagnostic audit greps to the retained survivors), plans whose file, symbol, or line locators must be proved against the tree before a verdict, plans whose cited single-line literals must be proved to bind the named entity rather than a sibling call, plans whose hosted-run failure claims or file exclusions must be proved from the run's per-node job log, and plans whose immutability or no-writer claims must be proved by enumerating the field write surface, and plans whose frozen or unchanged file list cites paths that are absent from the tree, plans that reuse a strict required-set gate for a variant whose contracted failure path is a fallback that must never fail closed, and plans whose lone, only, zero, or all call-site claim must be proved with a bare-identifier search over argument and assignment forms."
 category: architecture
 date: 2026-06-11
-version: "1.11.0"
+version: "1.12.0"
 user-invocable: false
 verification: verified-local
-tags: [plan-review, architecture, github-issues, design-docs, rubric, requirements-identity, amendment-rebinding, stale-binding, dependency-set-drift, issue-deduplication, locator-verification, citation-verification, claim-verification, false-completion, owner-directive, mechanism-rebind, cross-plan-carveout, capability-gate, fail-closed, hosted-evidence, run-log-verification, failure-attribution, carve-out-closure, audit-grep-scope, survivor-allowlist, residual-erasure-sweep, advisory-vs-blocking, sibling-binding, literal-line-binding, enclosing-call, immutability-claim, negative-write-path, write-surface-proof, command-union, persistence-write-path, freeze-list, absent-citation, vacuous-constraint, stale-issue-inventory, strict-gate-reuse, required-item-lifetime, fallback-waiver, never-fail-closed, checkpoint-boundary]
+tags: [plan-review, architecture, github-issues, design-docs, rubric, requirements-identity, amendment-rebinding, stale-binding, dependency-set-drift, issue-deduplication, locator-verification, citation-verification, claim-verification, false-completion, owner-directive, mechanism-rebind, cross-plan-carveout, capability-gate, fail-closed, hosted-evidence, run-log-verification, failure-attribution, carve-out-closure, audit-grep-scope, survivor-allowlist, residual-erasure-sweep, advisory-vs-blocking, sibling-binding, literal-line-binding, enclosing-call, immutability-claim, negative-write-path, write-surface-proof, command-union, persistence-write-path, freeze-list, absent-citation, vacuous-constraint, stale-issue-inventory, strict-gate-reuse, required-item-lifetime, fallback-waiver, never-fail-closed, checkpoint-boundary, usage-count-claim, exhaustiveness-claim, bare-identifier-search, keyword-literal-grep, dict-item-assignment, call-site-inventory]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/plan-review-strict-rubric-iteration.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -58,6 +58,10 @@ history-cleanup-date: "2026-09-20"
 | **Objective** | Add the strict-gate fallback check: verify that a reused strict required-set gate can accept a plan's never-fail-closed fallback path and that the waiver names the exact required items it waives. |
 | **Version** | 1.11.0, minor bump: a required-item set that spans a checkpoint or restart boundary and a waiver written as a category label can make a strict gate refuse the fallback path (carries the 1.10.0 freeze-list absence check). |
 | **Verification** | verified-local: one round-0 plan review of a plan that required five timing phases across a capture and restore boundary and accepted a fallback that waived a category of phases; the review recorded a minor finding to name the exact waived items. |
+| **Date** | 2026-12-29 |
+| **Objective** | Add the count-claim check: prove a lone, only, zero, or all call-site claim with a bare-identifier search that finds argument and assignment forms. |
+| **Version** | 1.12.0, minor bump: a cited call site can be real while the quantifier is false, because a search for the quoted keyword literal misses a dict-item assignment, so phase 2 proves usage-count claims with the bare identifier (carries the 1.11.0 strict-gate fallback check). |
+| **Verification** | verified-local: one round-0 plan review found a plan's "lone keyword-argument call site" claim for a parameter false; the bare-identifier search found a second site that assigned the parameter as a dict item. |
 
 ## When to Use
 
@@ -79,6 +83,7 @@ history-cleanup-date: "2026-09-20"
 - The plan repeats a frozen, unchanged, or out-of-scope file list from the issue body and calls the list verified
 - A plan reuses an existing strict required-set gate (a check that refuses registration or acceptance when required events, phases, or fields are missing) for a new variant whose contract says a failure falls back to normal operation and must never fail closed
 - A required-item set includes items emitted on both sides of a checkpoint, snapshot, or restart boundary, or a fallback acceptance branch waives a category of required items without naming them
+- The plan claims a lone, only, zero, or all call site for a symbol, parameter, or flag, or bases that count on a search for one quoted keyword-argument literal
 
 ## Verified Workflow
 
@@ -251,6 +256,17 @@ only after you prove each locator.
       refuses the fallback path and the never-fail-closed contract fails. Report a
       category label as a handoff and concreteness finding that asks for the exact item
       list, and state which required items the fallback path can never emit.
+13. **Prove count and exhaustiveness claims with the bare identifier.** A claim that a
+    symbol, parameter, or flag has a lone, only, zero, or all call sites is a quantifier
+    claim. A proof of the cited site does not prove the quantifier. Search the bare
+    identifier over the changed surface, not only the literal form quoted in the plan. A
+    search for the keyword-argument literal (`flag=True`) misses a dict-item assignment
+    (`kwargs["flag"] = True`), a `**` mapping, and a variable that carries the value to a
+    later call. Read each hit and classify it as a real usage, a definition, a doc mention,
+    or a test mention. One real usage outside the cited set refutes the claim: report the
+    missed site with its line, and ask the plan to name that site or state the decision
+    that covers it. When every hit is a definition or a mention, the claim holds; cite the
+    search and the classification in the review.
 
 #### Phase 2a: First Review Round
 
@@ -273,7 +289,7 @@ only after you prove each locator.
    - Update the canonical plan when publication is authorized
 2. Re-review ONLY the revised plans (not the GO plans)
 3. Re-review when revisions or unresolved material findings justify it. Continue authorized implementation once its decisions are sufficiently clear; avoid rounds that add no useful evidence.
-4. Run the Phase 2 locator, sibling-binding, hosted-run, negative write-path, absent-citation, and strict-gate fallback checks again on a revised plan. A revision can add new locators, move existing ones, change a failure claim, change an immutability claim, repeat a stale freeze list, or change a fallback waiver.
+4. Run the Phase 2 locator, sibling-binding, hosted-run, negative write-path, absent-citation, strict-gate fallback, and count-claim checks again on a revised plan. A revision can add new locators, move existing ones, change a failure claim, change an immutability claim, repeat a stale freeze list, change a fallback waiver, or change a usage-count claim.
 
 #### Phase 4: Final Compilation
 
@@ -336,6 +352,7 @@ Round 4: Fix minor findings → post final task descriptions
 | Record shape accepted as proof of immutability | The plan cited the record definition and its two creation literals to claim that no command changes the field | The cited range proves the field shape and the creation values only; it cannot prove the absence of a write path | Enumerate the field write surface: command union, construction sites, copy/update merge path, and persistence write path; one reachable write site refutes the claim |
 | Absent path in a frozen list graded as a missing locator | A plan cited five frozen paths as "verified unchanged"; three paths were absent, and the review had only the rule that an absent key locator blocks GO | A freeze-list entry cannot be a key locator because absence satisfies the leave-unchanged constraint; the plan's verified claim was still false | Classify an absent citation by its role: an action target blocks GO; a freeze-list entry keeps the verdict with a minor wording finding that restates the path as absent |
 | Fallback waiver trusted from a "never fail closed" claim | Accepted a plan that reused a strict required-phase gate and waived a category of phases on the fallback path | The required set included phases a fallen-back start never emits, and the category waiver did not name them, so the gate could refuse the fallback path | Name the exact required items the fallback waives and check that the reporting process can emit every required item that spans a boundary |
+| Count claim accepted from the quoted call form | A plan claimed a lone keyword-argument call site for a parameter and cited its real line; the review confirmed the cited line and accepted the count | The search matched the quoted keyword form only; a second site assigned the parameter as a dict item (`kwargs["flag"] = True`) before it reached the call, and the plan had no decision for that site | Search the bare identifier, not the literal form quoted in the claim; a real cited site does not prove a lone, only, zero, or all claim |
 
 ## Results & Parameters
 
@@ -418,6 +435,16 @@ Waiver:         exact item list the fallback branch waives; a category label is 
 Result:         every required item is producible on the gate path, or the finding names the item and the path
 ```
 
+### Count-Claim Check
+
+```text
+Claim:      lone | only | zero | all call sites for <symbol, parameter, or flag>
+Search:     bare identifier over the changed surface, not only the quoted literal form
+Forms:      keyword argument | dict-item assignment | ** mapping | variable forwarded to a call | positional
+Hits:       classify each as real usage, definition, doc mention, or test mention
+Verdict:    a real usage outside the cited set refutes the claim; cite the missed site and its line
+```
+
 ### Optional Verdict Format
 
 When a consuming workflow expects GO/NOGO, use its required format. Otherwise,
@@ -452,3 +479,4 @@ Verdict: NOGO — Plan needs changes before implementation (explain what in the 
 | private repository, documentation architecture plan review | Independent round-1 review of a plan for a registry architecture page that claimed a policy field is set only at creation and no command changes it | Enumerated the four write surfaces at the pinned base: the discriminated command union had no policy command, the only constructor was the bootstrap record, update mappings never carried the field, and the store rewrote whole projections. Claim held; review returned GO with one nonblocking citation-drift note. |
 | private repository, issue-plan review round | Round-0 review of a plan that repeated a five-path frozen file list as "verified unchanged" | Proved the frozen list against the tree: two paths were present and three were absent. The other cited file, symbol, and line anchors verified exactly. Result: GO with one minor wording finding to restate the list as two unchanged paths and three absent paths. |
 | isolated planning review | Round-0 review of a plan that reused a strict timing gate for a restore path with a never-fail-closed fallback | The required set contained five phases emitted on both sides of a capture and restore boundary, and the fallback branch waived a category of phases without an exact list. The review recorded a minor finding to name the exact waived items; result: GO with three minor findings. |
+| private repository, issue-plan review round | Round-0 review of a plan that claimed one keyword-argument call site for a parameter and cited its real line | The bare-identifier search found a second usage that assigned the parameter as a dict item on a recovery-commit path. The plan had no decision for that path. Result: GO with one minor concreteness finding to name the second site or state its disposition. |
