@@ -88,3 +88,21 @@ rm -rf -- <exact-path> && echo "done <path> $(date -u +%FT%TZ)"
 - Scheduler job metadata shows the current work directory and submit command. A job can still reach a candidate path through a script, mount, or child process. Treat the check as one evidence source, not a full consumer inventory.
 - A job that starts after the scheduler check can still use a path. Rerun the check immediately before deletion when timing allows.
 - The observing user can read the atime but cannot prove why another identity read the file. Treat recent access as a keep signal, not as a full consumer inventory.
+
+## Write-failure diagnosis and recovery-copy pass (v1.3.0)
+
+- Source operation: writes to a quota-limited home tree failed while the mount reported ample free space. The client had no command that reads the directory limit.
+- Logged errors named lock files and status files. Later small writes to the same trees succeeded.
+- A retained image build workspace was the largest single item. Its final image was shorter than the size in its superblock. The owning job had failed during the copy, with no space error in its log.
+- The workspace was first reported as probably left over, from the date of its top directory. Newer files showed that an active effort had used it that day. The logs and small records were saved before removal.
+- Old database copies were opened read-only and immutable. A few row identifiers existed only in the copies. Some of those rows were on damaged pages and could not be exported.
+- Another actor removed some approved directories before the pass reached them. The report said that they were already absent.
+- The size scan reached its time limit on one tree. Per-tree output files kept the results of the other trees.
+
+```bash
+# Declared size and real size of a SquashFS image
+python3 -I -c 'import os,struct,sys; p=sys.argv[1]; h=open(p,"rb").read(48); print(struct.unpack_from("<Q",h,40)[0], os.path.getsize(p))' <image>
+
+# Newest file time in a candidate
+find <candidate> -type f -printf '%TY-%Tm-%Td %TH:%TM %p\n' | sort | tail -3
+```

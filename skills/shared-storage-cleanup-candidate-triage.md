@@ -1,13 +1,13 @@
 ---
 name: shared-storage-cleanup-candidate-triage
 license: BSD-3-Clause
-description: "Decide which data under a shared deployment root is removable without breaking the component that owns it, then delete only the approved set and report the space change. Use when: (1) a cleanup request asks which files under a shared storage root are unused, (2) a versioned directory looks stale because it is not the current pointer, (3) a toolchain cache or interpreter has no repository references, (4) an analysis proposes deletion but the executing identity cannot write the parent directory, (5) a cache tree holds the executable or current directory of a running process, (6) the owner approves only part of a cleanup inventory, (7) the storage is used by a scheduler cluster and the check runs on a login node, or (8) a report must attribute a quota change after deletion."
+description: "Decide which data under a shared deployment root is removable without breaking the component that owns it, then delete only the approved set and report the space change. Use when: (1) a cleanup request asks which files under a shared storage root are unused, (2) a versioned directory looks stale because it is not the current pointer, (3) a toolchain cache or interpreter has no repository references, (4) an analysis proposes deletion but the executing identity cannot write the parent directory, (5) a cache tree holds the executable or current directory of a running process, (6) the owner approves only part of a cleanup inventory, (7) the storage is used by a scheduler cluster and the check runs on a login node, (8) a report must attribute a quota change after deletion, (9) writes fail with ENOSPC although the mount reports free space and the full allocation is unknown, or (10) a candidate is a retained build workspace or a recovery copy of a database."
 category: tooling
-date: "2026-12-03"
-version: "1.2.0"
+date: "2026-12-30"
+version: "1.3.0"
 verification: verified-local
 user-invocable: false
-tags: [shared-storage, cleanup, retention, artifact-retirement, atime, permissions, rollback, deployment-root, process-activity, owner-scope, scheduler-activity, quota]
+tags: [shared-storage, cleanup, retention, artifact-retirement, atime, permissions, rollback, deployment-root, process-activity, owner-scope, scheduler-activity, quota, enospc, truncation, build-workspace, database-copies]
 ---
 
 # Shared-Storage Cleanup Candidate Triage
@@ -16,7 +16,7 @@ tags: [shared-storage, cleanup, retention, artifact-retirement, atime, permissio
 
 | Field | Value |
 | ------- | --------------- |
-| **Date** | 2026-12-03 |
+| **Date** | 2026-12-30 |
 | **Objective** | Decide whether each candidate under a shared deployment root is unused, before any deletion. |
 | **Outcome** | Operational. Triage rejected false candidates in a multi-gigabyte deployment root and produced keep, remove, and blocked rows. Later owner-approved cleanup passes deleted only the selected categories, kept a cache subtree that held the executable of a running process, checked live scheduler job records, saved local edits from deleted temporary checkouts, and verified each deleted target before they reported the quota change. The original triage did not exercise deletion. |
 
@@ -31,6 +31,8 @@ tags: [shared-storage, cleanup, retention, artifact-retirement, atime, permissio
 - The candidate storage is also used by a scheduler cluster, and the check runs on a login node.
 - A candidate is a temporary version-control checkout with local changes.
 - A report must state how much space a deletion reclaimed.
+- Writes fail with `ENOSPC`, the mount reports free space, and you do not know which allocation is full.
+- A candidate is a retained build workspace, or a recovery copy of a database.
 
 Do not use this skill for a repository file with a resolver fallback. Use
 [layered-artifact-removal-verify-fallback-content](layered-artifact-removal-verify-fallback-content.md).
@@ -42,12 +44,23 @@ Do not use it to relocate a tree. Use
 ### Quick Reference
 
 ```text
-map owner and mode -> read the prune and retention contract -> find every live pointer
+find the full allocation -> map owner and mode -> read the prune and retention contract -> find every live pointer
 -> check access evidence and scheduler job paths -> check delete authority
 -> verdict table -> owner-scoped deletion with a per-target log -> verify targets and quota change
 ```
 
 Core rule: a repository search and a current-pointer check do not prove disuse.
+
+### 0. Find the full allocation when writes fail
+
+`df` and `statvfs` can report the whole mount while one directory allocation is full.
+
+- Collect the failing paths from runtime errors, with their times. Exclude error text that a log or transcript only quotes.
+- Measure each tree that an error names. Write one output file for each tree, so that a scan that reaches a time limit keeps the finished results.
+- A small write that succeeds does not clear the tree. Usage near a limit can make only some writes fail.
+- Look for large transient writers, such as build workspaces that a tool was told to retain.
+- Look for truncated output. A failed copy can leave a short file and no `ENOSPC` text in the log. Compare the size that the format declares with the file size. For a SquashFS image, the superblock holds the used byte count as a little-endian 64-bit integer at offset 40. A file shorter than that count is truncated; padding can make a complete file longer.
+- State an inferred cause as an inference.
 
 ### 1. Map the root to owners and permission boundaries
 
@@ -69,6 +82,8 @@ Core rule: a repository search and a current-pointer check do not prove disuse.
 - Read the status, gateway, manifest, and release records.
 - A record that names an older revision keeps it live for migration, audit, or rollback.
 - Re-read the records immediately before the verdict. A release can move a pointer while you analyze.
+- Do not infer last use from the date of the top directory. Writes deeper in the tree do not change it. Find the newest file time in the whole candidate.
+- For a retained workspace, read the last job state and the notes of the effort that owns it. A failed job can keep its workspace for diagnosis. If you learn this after the owner approved removal, state what the removal costs and what a rebuild needs.
 
 ### 4. Check access evidence for toolchain, cache, and interpreter candidates
 
@@ -80,6 +95,16 @@ Core rule: a repository search and a current-pointer check do not prove disuse.
 - If one child cache is active, remove only the inactive sibling subtrees and report the kept child.
 - Treat a recently read binary or interpreter as live, even when no source file names it.
 - Treat a cache as regenerable only after you confirm that nothing reads or executes from it.
+- For a virtual environment beside source checkouts, judge each one. A checkout can hold commits that are on no remote while the environment is safe to rebuild.
+
+### Check database recovery copies before deletion
+
+A recovery or backup copy can hold rows that the current database does not have.
+
+1. A new copy or salvage file that appeared recently can mean that a recovery is active. Keep all copies until the owner of that recovery confirms.
+2. Compare row identifiers of each copy with a current static backup. For SQLite, open only static files, with `mode=ro&immutable=1`. Do not open the live database this way. This mode ignores a write-ahead log, so treat a copy with a separate log as incomplete.
+3. Export the rows that only the copies hold, to an owner-only file. Read row by row: an identifier can be readable while its row is on a damaged page.
+4. Report the number of rows that you saved and the number that you could not read.
 
 ### 5. Check delete authority before you promise space
 
@@ -111,6 +136,7 @@ Use these verdicts:
 - Remove the smallest entry that satisfies the request. Prefer one command for each entry.
 - When the approved set is large, run the deletion as a background command. Record the start and end time of each target and its result.
 - After the command completes, confirm that each target is absent.
+- If a target is already absent before you delete it, report that. Do not report it as your deletion.
 - Compare the storage quota before and after. Do not attribute the full quota change to the deletion: other processes can write or delete on the same shared storage at the same time. Report the size of the deleted set and any concurrent space change separately.
 - Report the blocked set with the owner command. State the space that the executing identity can and cannot reclaim.
 
@@ -122,6 +148,8 @@ Use these verdicts:
 | 2 | Treated "not the current pointer" as stale. | The component retained the previous current and the N newest versions for rollback. | Read the retention contract. The current pointer is not the only live pointer. |
 | 3 | Planned the deletion before checking parent modes. | The large candidates were in group read-only directories owned by a service principal, so the analysis could remove none of them. | Check delete authority first, and give owner commands for blocked items. |
 | 4 | Used an earlier directory listing and status record. | A new release changed the current pointer and pruned one candidate during the analysis. | Re-read pointers and listings immediately before the verdict. |
+| 5 | Called a build workspace left over because its top directory was a day old. | Files deeper in it were written hours before, by a job that had just failed. | Use the newest file time and the job state. |
+| 6 | Named some database copies and offered them as the complete set. | A later, deeper scan found more copies in sibling repair directories. | Search the whole tree for database files before you report the set. |
 
 ## Results & Parameters
 
@@ -151,6 +179,7 @@ verdict: keep | remove | blocked | unverified
 - The backup path for local edits from a deleted checkout.
 - A list of owner-approved categories and retained categories.
 - The exact owner commands for blocked items.
+- When writes failed, the failing tree, or a statement that it is not known.
 - No deletion of a retention-window entry, a live-pointer target, or a recently read or executed input.
 - A deletion log with one result for each target, and the quota change with its attribution limit.
 - A clear statement of the space that the executing identity can and cannot reclaim.
@@ -162,6 +191,7 @@ verdict: keep | remove | blocked | unverified
 | An internal multi-lane deployment root | Read-only cleanup analysis | A retention window and access times rejected false candidates. The delete path was not exercised because the executing identity lacked parent write permission. See [notes](shared-storage-cleanup-candidate-triage.notes.md). |
 | Shared home-storage cleanup pass | Owner-approved category cleanup; active cache executable retained | Approved categories deleted; active process executable subtree and unapproved categories stayed. See [notes](shared-storage-cleanup-candidate-triage.notes.md). |
 | Shared quota cleanup pass | Owner-approved deletion of build trees, logs, run outputs, and temporary checkouts | Live scheduler job records and old modification times supported deletion. Two dirty temporary checkouts were backed up before deletion. Each target was verified absent; concurrent cleanup explained a quota change larger than the deleted set. See [notes](shared-storage-cleanup-candidate-triage.notes.md). |
+| Shared home quota write failures | Diagnosis, then owner-approved deletion of a build workspace and database copies | A truncated image showed a failed write; the full allocation as its cause is an inference, because no error text was logged. Rows found only in old copies were exported first. See [notes](shared-storage-cleanup-candidate-triage.notes.md). |
 
 ## References
 
