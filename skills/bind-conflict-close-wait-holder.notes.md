@@ -24,3 +24,21 @@ Supporting evidence for the main entry. All names, hosts, paths, job identifiers
 - The holder was never identified in-session. Privileged tools were unavailable, and no new scheduler allocation existed on the affected node to run probes.
 - The peer client was not identified. Its job may have ended before observation.
 - Socket-state behavior was confirmed by observation on one node and by the failure of both bind variants. It was not re-verified on other kernel versions.
+
+## Second case shape: the listen port used as a source port
+
+- An engine step failed at socket bind on a compute node that also ran the request router of the gateway.
+- A list of LISTEN ports taken a few minutes later did not contain the engine port.
+- About 7 and 12 minutes after the failure, the all-state check showed two rows with the engine port as the local port: one ESTABLISHED connection from the router to a service port on another host, and one CLOSE-WAIT connection from a second service process to a service port on the same node.
+- The node had the Linux default ephemeral range (32768-60999) and no reserved ports. The engine port was inside that range.
+- The owners were visible because the check ran as the same user inside an allocation on the node.
+
+Recovery:
+
+- The first two starts failed at the same bind, about 12 minutes apart.
+- The placement logic takes the next port block after two consecutive failed starts on one block. The third start used that block, bound, and served requests.
+
+Verification limits:
+
+- The socket table was not read at the instant of the failed bind. The cause is the best explanation of the evidence, not a captured fact.
+- Port reservation and a move below the ephemeral range were not exercised. They come from the Linux `ip_local_reserved_ports` and `ip_local_port_range` settings.
