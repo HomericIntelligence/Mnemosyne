@@ -109,3 +109,22 @@ version (`27.0.0-alpha.0.4.0`) and failed with
 `ValueError: invalid literal for int() with base 10: '0-alpha'`. A supported
 `node` and `npm` placed on `PATH` from a directory outside the home directory
 let the hook install and run.
+
+## Amendment Evidence for v3.2.0
+
+An installed repository hook ran a broad test hook. A temporary Git fixture
+spawned Git commands with an inherited environment. The outer hook had exported
+repository selectors, a temporary index, and a hook configuration. Fixture
+`git add` and `git commit` used the real repository index, and the outer hook
+ran inside the fixture directory without its configuration file. Fixture
+`git config` also wrote the real repository-local author identity. A later
+commit inherited that test identity.
+
+The repair made the fixture helper use a finite child environment without Git
+repository selectors or command-scoped configuration. Each fixture Git command
+used the fixture directory as `cwd`, disabled GPG signing and hooks with
+repository-local `-c` options, and had a bounded timeout. The focused tests
+passed normally and with the outer hook's Git variables reproduced. Hook-created
+index, worktree, and local-configuration changes were removed; the
+configuration was restored to the user default. A signed commit ran the
+installed hooks successfully.

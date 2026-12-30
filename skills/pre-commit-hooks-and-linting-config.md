@@ -1,9 +1,9 @@
 ---
 name: pre-commit-hooks-and-linting-config
-description: "Use when adding, configuring, debugging, or enforcing pre-commit and lint hooks; reconciling local/CI tool versions and environments; diagnosing formatter, staged-file, hook-stage, file-scope, or pass_filenames false greens; or deciding whether a lint finding may be suppressed."
+description: "Use when adding, configuring, debugging, or enforcing pre-commit and lint hooks; reconciling local/CI tool versions and environments; diagnosing formatter, staged-file, hook-stage, file-scope, pass_filenames, or temporary Git fixture leakage; or deciding whether a lint finding may be suppressed."
 category: tooling
 date: 2026-07-13
-version: "3.1.0"
+version: "3.2.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: verified-precommit
@@ -37,6 +37,9 @@ Full superseded versions are in [history](https://github.com/HomericIntelligence
 - Removing a duplicate CI lint job or changing an exclusion that may be
   load-bearing.
 - A lint suppression, `--exit-zero`, or `continue-on-error` is proposed.
+- Installed hooks run tests that create temporary Git repositories, and fixture
+  Git commands fail, run the outer hook, or modify the real index or local
+  configuration.
 
 ## Core Rules
 
@@ -55,6 +58,9 @@ Full superseded versions are in [history](https://github.com/HomericIntelligence
 8. Give each hook an explicit `stages:` list. A hook without `stages:` inherits
    every type in `default_install_hook_types`, so a linter can run again in
    `commit-msg`.
+9. Isolate temporary Git repositories from the hook's repository environment
+   and hook path. Fixture Git commands must not use the real index, local
+   configuration, or installed hooks.
 
 ## Verified Workflow
 
@@ -177,6 +183,19 @@ active suppressions. Do not claim a policy is enforced before hook wiring exists
   int() with base 10: '0-alpha'`. Expose a supported `node` and `npm` through a
   `PATH` directory outside the home directory, or pin the hook language/runtime,
   then rerun the exact hook.
+- When a hook runs tests that create temporary Git repositories, isolate every
+  fixture Git command. Use a finite child environment that removes `GIT_DIR`,
+  `GIT_INDEX_FILE`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`,
+  `GIT_ALTERNATE_OBJECT_DIRECTORIES`, and command-scoped `GIT_CONFIG_*`
+  entries. Pass `-c commit.gpgSign=false -c core.hooksPath=/dev/null` only for
+  commands in the temporary repository, and set the fixture directory as `cwd`.
+- A hook can export repository selectors or a temporary index. A bare fixture
+  `git` command can then write the real index, run the outer hook in a
+  directory without `.pre-commit-config.yaml`, or write the real local
+  configuration with `git config`. Setting `PRE_COMMIT_ALLOW_NO_CONFIG=1` alone
+  hides the hook error but does not prevent those writes. Verify the fixture
+  normally and with the outer hook's Git variables present. After a failed hook
+  run, inspect the real index and local configuration for fixture values.
 
 ### 6. Treat commit failure before signature failure
 
@@ -282,15 +301,17 @@ and no uncommitted formatter changes.
 | Auto-fix trust | Assumed formatter mutation completed the repair | Some rules, including table layout, remain | Inspect the diff and rerun the exact hook |
 | Default stage inheritance | Installed `pre-commit` and `commit-msg` without hook `stages:` | Each hook without `stages:` ran under both hook types | Set `stages: [pre-commit]` on non-message hooks |
 | Home-directory runtime bootstrap | Let pre-commit discover `node` and `npm` under the user home directory | Pre-commit rejected them and nodeenv selected a prerelease default that failed integer parsing | Put a supported runtime on `PATH` outside the home directory or pin the hook runtime |
+| Shared outer Git environment | Let temporary-repository tests inherit the installed hook's Git environment and hook path | Fixture Git commands used the real index and local configuration; a failed hook run staged fixture content and changed the next commit identity | Use a finite child environment, disable hooks and signing only in the fixture, and inspect the index and configuration after hook failure |
 
 ## Results & Parameters
 
 The result is a reproducible local gate whose command, environment, stage, and
 file scope match required CI. The principles and most patterns are `verified-ci`.
 The Pixi policy-checker,
-Bandit filename, commit-abort, stage-inheritance, and runtime-bootstrap
-diagnoses were verified locally or through pre-commit as identified in the
-notes; do not upgrade them to CI evidence without a supporting run.
+Bandit filename, commit-abort, stage-inheritance, runtime-bootstrap, and
+fixture-isolation diagnoses were verified locally or through pre-commit as
+identified in the notes; do not upgrade them to CI evidence without a supporting
+run.
 Repository-specific commands and versions are examples, not universal defaults.
 
 ## References
