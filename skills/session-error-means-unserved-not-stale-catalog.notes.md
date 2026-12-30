@@ -12,6 +12,7 @@ source. The commands and values are the generic form of what was run.
 ## Provenance
 
 - Lesson date: 2026-11-07.
+- Amended: 2026-12-30.
 - Source: one agent session that diagnosed a reported model-list fault. The
   reporter said one session showed its model list as unavailable while the
   current session used the same list.
@@ -81,6 +82,18 @@ with a not-served error, which reproduced the reported symptom exactly.
 This probe changed the user session. Restore it and re-verify, or use a scratch
 session. The endpoint accepted an entry that the host does not list, so a
 selection command is not a validity check.
+
+## Historical report
+
+The session record at report time named a served entry, and the latest turn
+outcome was a success. An older failure row in the same session carried the
+model-unavailable message. The report described that older row, not the current
+state.
+
+The serving probe and one new turn succeeded with no model change. The failed
+attempt in the earlier section shows the cost of acting before this check: the
+probe changed the live session, added one failure turn, and then needed a
+restore and a re-verify.
 
 ## Relationship to the visibility-gate rule
 
