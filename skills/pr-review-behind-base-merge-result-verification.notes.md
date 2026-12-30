@@ -45,6 +45,42 @@ omitted under the privacy rules.
 - Forge mergeability is a signal, not behavior evidence. Use it to decide
   whether to materialize a merge; do not read it as a verdict.
 
+## Read-only forge audit after target-side remediation (2026-12-30)
+
+A dependency-update pull request changed only workflow action pins. Its prior
+exact head failed a required repository-wide dependency audit because the
+target lockfile was not changed by the pull request. The contribution did not
+introduce the failing dependency. A separate target-side change updated the
+lockfile. The pull request author then merged the fixed target into the pull
+request, which created a merge head with the prior reviewed head as the first
+parent and the fixed target tip as the second parent.
+
+The review was read-only. It did not create a worktree or change repository
+state. Verification against the exact merge head found:
+
+- The forge reported a valid signature and the expected parent order.
+- The comparison from the fixed target parent to the merge head changed only
+  five workflow files with 14 one-line action pin and version-comment updates.
+  Both upstream tags resolved to the pinned commits.
+- The comparison from the prior reviewed head to the merge head contained only
+  target-side commits and paths. No reviewed workflow path changed.
+- The merged lockfile blob identifier equaled the identifier at the fixed
+  target parent and at the current target. It selected the remediated
+  dependency version.
+- All 24 check runs attached to the exact merge head completed with success,
+  including the dependency audit and required aggregate gate.
+- Review threads were zero. The exact-head verdict changed from NO-GO to GO.
+  No merge was performed.
+
+Disposition: this amended the canonical skill with a read-only forge branch.
+The branch binds the contribution to the fixed target parent, binds the target
+advance to the prior head, compares affected blob identifiers, and requires
+fresh exact-head required checks before clearing a prior target-side NO-GO.
+
+Limit: the source review did not run a local merge-tree command or local test
+suite. The verdict used the forge comparisons, blob identity, exact-head hosted
+checks, and thread state. Evidence level: `verified-ci`.
+
 ## Base-refresh merge commit audit (2026-11-30)
 
 A reviewed branch was refreshed by an author-created merge of a five-commit

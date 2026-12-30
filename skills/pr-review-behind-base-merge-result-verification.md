@@ -1,12 +1,12 @@
 ---
 name: pr-review-behind-base-merge-result-verification
-description: "Verify the merge result of a pull request that is behind its target before a terminal verdict. Use when the branch delta passes on its own base, the target advanced past the branch base, the branch already contains a target-refresh merge commit, or the review must bind integrated behavior such as strict configuration loading, registries, or test inventories."
+description: "Verify the merge result of a pull request that is behind its target before a terminal verdict. Use when the branch delta passes on its own base, the target advanced past the branch base, the branch already contains a target-refresh merge commit, or the review must bind integrated behavior such as strict configuration loading, registries, or test inventories. Also use for a read-only review of a base-refresh merge head when local worktree materialization is not used, or when a prior NO-GO came only from a target-side required gate that the refresh now fixes."
 category: tooling
 date: 2026-11-01
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 verification: verified-live
-tags: [pr-review, merge-result, stale-branch, base-drift, base-refresh, merge-tree, byte-identity, worktree, strict-loader, registry, terminal-verdict]
+tags: [pr-review, merge-result, stale-branch, base-drift, base-refresh, merge-tree, byte-identity, worktree, read-only-review, forge-api, target-side-blocker, strict-loader, registry, terminal-verdict]
 ---
 
 # PR Review Behind Base: Verify the Merge Result
@@ -25,6 +25,8 @@ tags: [pr-review, merge-result, stale-branch, base-drift, base-refresh, merge-tr
 - The branch delta is internally consistent: its code, tests, and documentation agree at the branch base.
 - The target advanced past the branch base with changes that touch the same surface: removed or renamed fields, moved modules, changed registries, or changed inventories.
 - The behavior under review is computed, not stored: a loader, a registry, or an inventory check derives it from the merged tree.
+- A prior NO-GO came only from a required target-side check that failed on an unchanged path, and a target-side change now repairs that condition.
+- The review is read-only and cannot create a local worktree or merge commit. Verify the pushed base-refresh merge through forge records instead.
 
 Do not use this skill to classify the scope of a behind-base branch. Use the
 contribution-scope rule in the references for that decision. Do not use it to
@@ -79,6 +81,29 @@ that brings the target into the reviewed branch.
    file as a finding. Do not accept the refresh from file counts, a
    conflict-free status, or a green run alone.
 
+### Read-Only Base-Refresh Verification
+
+Use this branch when the review cannot create a local worktree or must not change repository state. Use forge records for the exact merge head and its parents.
+
+```bash
+# Bind the head, its parent order, and its signature state.
+gh api repos/<owner>/<repo>/commits/<merge-head> \
+  --jq '{parents: [.parents[].sha], verified: .commit.verification.verified}'
+# Show the contribution against the fixed target parent.
+gh api repos/<owner>/<repo>/compare/<target-parent>...<merge-head> --jq '.files[].filename'
+# Show the target advance against the prior reviewed head.
+gh api repos/<owner>/<repo>/compare/<prior-head>...<merge-head> --jq '.files[].filename'
+# Read the blob identity of an affected path at a selected revision.
+gh api repos/<owner>/<repo>/contents/<path>?ref=<revision> --jq .sha
+```
+
+1. Bind the exact merge head and its two parents. The first parent must be the prior reviewed head. The second parent must be the fixed target tip. Confirm the required signature state and verify that the forge records a normal merge ancestry.
+2. Read the comparison from the second parent to the merge head. The file set and hunks must contain only the intended pull request contribution. An extra path or hunk is a finding. This comparison proves that the refresh did not add target files or rewrite the contribution.
+3. Read the comparison from the first parent to the merge head. Each changed path must belong to the target advance. Reviewed paths must be absent from this comparison, which proves that the refresh kept them unchanged. If a reviewed path appears, inspect it and treat an unintended change as a finding.
+4. Compare the forge blob identifier of each affected path at the merge head with its identifier at the matching parent. A target-side path must equal the target parent. A reviewed path that changed must equal the expected reviewed result. When a target-side dependency remediation caused a prior failure, confirm that the remediated lockfile at the merge head equals the target parent lockfile.
+5. Read the check runs attached to the exact merge head. The current required checks and aggregate gate must be complete with success. Do not use a run from the prior head or from the target to clear a gate for the merge head.
+6. Confirm that no review thread is unresolved. Clear a prior target-side NO-GO only when the merge head keeps the target remediation unchanged, the reviewed contribution is unchanged, all required checks are green, and no findings remain. Keep the prior verdict when any of those facts is absent.
+
 ### Suggested Approach
 
 1. **Bind the revisions.** Record the exact target commit and head commit. A
@@ -108,6 +133,8 @@ that brings the target into the reviewed branch.
 | Read both endpoint trees to predict integration | Compared the branch files and the target files at the two endpoints | Tree comparison does not run the merged code. The loader failure needed execution to appear | Run the focused checks against the merged tree |
 | Compare the branch inventory against the branch registry | Checked the new test module against the registry as it exists on the branch | The target advanced the inventory contract, so the merged tree held a module that no merged registry row covered | Enumerate registries and inventories from the merged tree |
 | Accept a clean base-refresh merge on file counts | Saw a conflict-free merge, a plausible change count, and green CI | A clean merge can still rewrite or drop reviewed content; neither counts nor CI prove that every reviewed path kept its blob | Reproduce the merge tree and byte-compare both the target-side and reviewed path sets before the verdict |
+| Read the merge commit raw file list as the pull request contribution | Used the commit record as the diff for a merge head | The commit record compares with the first parent and includes target-side changes brought in by the merge | Compare the fixed target parent with the merge head for the contribution, and compare the prior head with the merge head for target-side changes |
+| Keep a prior NO-GO because the original pull request diff had no lockfile change | Treated an unchanged failing target path as a permanent property of the contribution | A required audit can fail on target content. A fixed target refresh can carry the remediation into the pull request | Re-bind the merge head and fixed target parent. Clear the prior blocker only when the remediation is unchanged and exact-head checks pass |
 
 ## Results & Parameters
 
@@ -125,6 +152,13 @@ verify_against_merged_tree:
   - imports and entry points of merged code
   - focused tests that cover the changed surface
 verdict_rule: branch-internal evidence and merge-result evidence must both support the verdict
+read_only_base_refresh:
+  parents: first = prior reviewed head; second = fixed target tip
+  contribution_diff: fixed-target-parent...merge-head
+  target_advance_diff: prior-head...merge-head
+  blob_identity: compare affected paths at merge head with the matching parent
+  gate_evidence: required checks attached to the merge head
+  clear_prior_nogo: only when target remediation is unchanged and no findings remain
 ```
 
 ### Expected Output
@@ -132,6 +166,7 @@ verdict_rule: branch-internal evidence and merge-result evidence must both suppo
 - The merge either completes or names the conflicting paths.
 - Each focused check passes on the merged tree, or the failure names the merged artifact.
 - The review cites the merge-base diff for the contribution and the merged-tree checks for integration.
+- In a read-only review, forge comparisons show only intended contribution paths, affected target paths match the fixed parent, reviewed paths are unchanged, and exact-head required checks pass.
 
 ## Verified On
 
@@ -139,6 +174,7 @@ verdict_rule: branch-internal evidence and merge-result evidence must both suppo
 | ------- | ------- | ------- |
 | private repository | Terminal reviews of behind-base pull requests | General pattern only. Do not record internal identifiers. See [notes](pr-review-behind-base-merge-result-verification.notes.md). |
 | private review-driven repository | An already-pushed base-refresh merge: 13 target-side paths byte-identical to the target, every reviewed path unchanged, merge tree reproduced, 3,047-test suite and nine-job exact-head CI green, fresh GO | [notes](pr-review-behind-base-merge-result-verification.notes.md) |
+| private read-only review repository | Action-pin-only dependency PR: target lockfile audit caused the prior NO-GO. The fixed-target merge kept the intended diff, matched the remediated lockfile blob to the fixed target, passed all exact-head checks, and had zero threads | [notes](pr-review-behind-base-merge-result-verification.notes.md) |
 
 ## References
 
