@@ -35,6 +35,35 @@ repository, organization, host, path, or identifier names.
   The scaffolding clone was removed after the run because it held no unique
   work.
 
+## Incident (date of record: 2026-11-13)
+
+- Target: the primary project checkout of a repository. The working tree had
+  seven tracked modified files and several untracked files.
+- Trigger: a dependency-locked delegated cleanup run.
+- Delegated result: exit code 1. The delegated tool logged a working-tree
+  cleanliness error (uncommitted changes) and ran no cleanup step.
+- Reconciliation: none. Tracked modifications cannot be hidden with
+  `.git/info/exclude`, and the run did not stash, commit, or restore the
+  owner's edits. The invocation reported the delegated error and exit status as
+  incomplete cleanup and told the owner to commit or stash the listed paths
+  before another run.
+- Dependency state: the standing automation checkout had three tracked modified
+  files, one untracked directory, and a branch diverged from its remote (one
+  commit ahead, many commits behind). It was preserved untouched.
+- Replacement destination: the primary project's `.worktrees/` directory
+  existed, but `git check-ignore -v` returned nonzero for it. A replacement
+  clone there would add an untracked entry to the target checkout. Instead, a
+  detached worktree at the resolved remote default-branch tip was added under
+  the standing dependency checkout's own ignored `.worktrees/` directory.
+- Identity checks: origin URL matched the canonical upstream, the replacement
+  worktree was clean, the checked-out commit equaled the resolved default-branch
+  tip, and the contract-required revision was an ancestor of the checked-out
+  commit (`git merge-base --is-ancestor <required-sha> HEAD`, exit 0).
+- Result: cleanup stayed incomplete because the target working tree still had
+  the owner's tracked edits. The prepared dependency worktree was left in place
+  for a later retry because it held no unique work to remove and the retry had
+  not run.
+
 ## Incident (date of record: 2026-12-10)
 
 - Target: a branch-tidy delegation prepared against the standing automation
@@ -108,11 +137,23 @@ git -C <checkout> merge --ff-only origin/<default-branch>
 git -C <checkout> status --porcelain=v1 -b
 git -C <checkout> merge-base --is-ancestor <contract-required-sha> HEAD
 
+# 5b. Tracked modifications in the target tree: stop without touching the tree
+git status --porcelain=v1 -b        # tracked M entries present
+# report the delegated error as incomplete cleanup; manual action: commit or stash
+
 # 5. Dependency replacement (dirty or diverged checkout)
+git check-ignore -v <primary-project>/.worktrees/
 git clone <canonical-upstream-url> <primary-project>/.worktrees/<dependency>-<purpose>
 git -C <clone> remote get-url origin
 git -C <clone> status --porcelain=v1
 git -C <clone> merge-base --is-ancestor <contract-required-sha> HEAD
+
+# 5c. Replacement worktree when the primary worktrees directory is not ignored
+git -C <dependency-checkout> worktree add --detach \
+  <dependency-checkout>/.worktrees/<dependency>-<purpose> <resolved-default-sha>
+git -C <worktree-path> remote get-url origin
+git -C <worktree-path> status --porcelain=v1
+git -C <worktree-path> merge-base --is-ancestor <contract-required-sha> HEAD
 
 # 6. Delegate (helper by absolute path; dependency checkout as first operand)
 python3 <installed-helper>.py <clone-path>
@@ -133,6 +174,14 @@ git status --porcelain=v1 -b
 - The cleanliness gate counted untracked directories, not only modified tracked
   files. "No modified tracked files" is not sufficient; the untracked set must
   be empty or locally ignored.
+- Tracked modifications are different from foreign untracked entries: a local
+  exclude entry cannot hide them. Stop without stashing, committing, or
+  restoring the owner's work, and report the manual action.
+- Check the destination ignore rule before you place a replacement dependency
+  checkout. An existing `.worktrees/` directory is not proof that Git ignores
+  it. A linked detached worktree under the dependency checkout's own ignored
+  `.worktrees/` directory shares the origin identity and object store while it
+  keeps a clean working tree separate from the dirty standing checkout.
 - The delegated tool auto-deletes merged branches without prompting under its
   noninteractive flag set, but it preserves dirty, unlanded, and
   detached-or-unverifiable worktrees. The reconcile-then-retry flow never
