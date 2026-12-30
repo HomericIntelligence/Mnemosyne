@@ -127,3 +127,12 @@ scope and validation until that interface retires.
 The evidence above is generalized. It omits environment, user, cluster, and
 credential identifiers. The links identify the public source review and merged
 change; no secret or private payload is copied here.
+
+## New values in an existing field (2026-12-30)
+
+- A control loop changed from one-replica steps to steps of several replicas. The event record kept its field names and types.
+- The collector that stores the events checked that an "up" event moves by exactly one, skipped any other item with `continue`, and answered success for the batch. The sender then removed the queued events.
+- A code review of the reader found this before release. The writer now records one event for each replica. A unit test covers the writer output and the unique identities.
+- The writer's duplicate filter builds an identity from an evidence identifier when a step has one. No current path sets that identifier on a new step, so the split events get distinct identities.
+
+Verification limit: the older reader was not run against the new writer output. The result comes from reading its checks.
