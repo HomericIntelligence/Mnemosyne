@@ -101,3 +101,34 @@ platform failures did not occur there.
   capacity, or qualification evidence.
 - The related policy and future-activation work stayed in separate issues;
   this lesson records only the prepublication scaffold pattern.
+
+## Correction: retired checkpoint seal step (2026-12-30)
+
+An agent-instruction task diff for the serving control plane recorded two
+facts about its image build flow: the apply flow now uses a temporary
+workspace that it removes when it finishes, and the flow writes no checkpoint
+seal.
+
+The seal fact matches a retirement recorded in the deployment's own history:
+the platform removed its seal, verification, rebind, and model qualification
+commands, and model and replica use now writes automatic provenance logs
+without a seal. The owning documentation states that no checkpoint seal runs
+and that retired sealing and qualification machinery must not be restored.
+
+The main entry carried the retired step in two places: workflow step 8 and the
+`remaining_activation_steps` list both said "stage and seal the checkpoint."
+Both now say "stage the checkpoint," and the Failed Attempts table records the
+correction and the check that prevents it: confirm the current command surface
+before you list a seal step.
+
+Scope limits:
+
+- The task evidence proved only the seal retirement. The entry also mentions
+  qualification as an owner-decision step ("qualify and set a floor only by
+  owner decision"). That wording was left unchanged because the task evidence
+  does not cover it; it is flagged for owner review before any future
+  amendment.
+- The workspace-lifecycle half of the same task diff is already covered by the
+  sibling entry
+  [Slurm multi-stage workspace lifecycle](slurm-multi-stage-workspace-lifecycle.md);
+  no change was needed there.

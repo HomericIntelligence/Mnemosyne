@@ -3,7 +3,7 @@ name: prepublication-model-enablement-scaffold
 description: "Enable the public configuration and request surfaces for a model before its checkpoint and engine support are published, using assumed recipe values and explicit non-claims while keeping fail-closed admission gates. Use when: (1) a model announcement exists but the checkpoint repository, immutable revision, manifest, or engine architecture class does not, (2) the owner asks to wire cookbook, image bindings, staging destinations, model defaults, and request guards before weights arrive, (3) a scaffold must not invent a source pin, checkpoint manifest, discovery metadata, or precision claim, or (4) a prepublication config change must keep load, stage, pull adoption, and older-reader behavior safe."
 category: architecture
 date: 2026-12-22
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 verification: verified-ci
 tags:
@@ -122,9 +122,9 @@ For engine-support proof, use
 
 8. **Replace assumptions only after publication.** Once the source exists, set
    the repository and full revision, generate the context-manifest row, record
-   engine support with an image that carries the architecture, stage and seal
-   the checkpoint, measure topology, memory, and behavior, and update the
-   assumed fields. Add discovery or modality claims only from verified
+   engine support with an image that carries the architecture, stage the
+   checkpoint, measure topology, memory, and behavior, and update the assumed
+   fields. Add discovery or modality claims only from verified
    behavior. Set a production floor only by a separate owner decision.
 
 When a required artifact check cannot run on the local host, keep the scaffold
@@ -140,6 +140,7 @@ an operator record. Do not convert an unrun check into a success claim.
 | Omit explicit limits from the guide | The initial guide listed the announced context window and native modalities without non-claims. | Readers could treat the announcement as a measured ceiling or proven behavior; review found the non-claims missing. | Add explicit non-claims beside every unverified capability or announcement-derived field. |
 | Treat local results for an older head as current | Local checks ran on the reviewed commit, then a test-only update moved the head before merge. | The validation record named the wrong commit and review flagged the mismatch. | Bind local and CI evidence to exact commits. Re-check the delta when a head changes, even when the change is test-only. |
 | Rely on local platform coverage | Proxy tests failed at fixture setup on a host without a required filesystem facility. | The failure was environmental, so the gate remained unverified locally. | Record the platform limit and verify the tests in target-platform CI instead of claiming local success. |
+| Activation list carried a retired seal step | The scaffold listed "stage and seal the checkpoint" among the remaining activation steps. | The control plane retired its checkpoint seal command. Model and replica use now writes automatic provenance logs, so a seal is neither required nor possible. A guide copied from the list would direct a retired operation. | List only steps that the current command surface supports, such as staging. Check the command surface and documentation before you list a seal step. |
 
 ## Results & Parameters
 
@@ -175,7 +176,7 @@ remaining_activation_steps:
   - pin source repository and full revision
   - generate and review the context-manifest row
   - record engine support and the matching image
-  - stage and seal the checkpoint
+  - stage the checkpoint
   - measure topology, memory, and behavior
   - qualify and set a floor only by owner decision
 ```
