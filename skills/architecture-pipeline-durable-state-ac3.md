@@ -1,10 +1,10 @@
 ---
 name: architecture-pipeline-durable-state-ac3
 license: BSD-3-Clause
-description: "Design crash-safe pipeline state transitions, durable records, and idempotent recovery when writes or external operations fail."
+description: "Design crash-safe pipeline state transitions, durable records, and idempotent recovery when writes or external operations fail. Use when a state-changing branch returns before the shared save point, or a retry count or terminal failure does not persist after a reload."
 category: architecture
 date: 2026-07-05
-version: "1.0.1"
+version: "1.1.0"
 user-invocable: false
 tags:
   - pipeline
@@ -16,6 +16,9 @@ tags:
   - ledger
   - dedupe
   - arm-records
+  - early-return
+  - shared-save-path
+  - reload-verification
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/architecture-pipeline-durable-state-ac3.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -40,6 +43,8 @@ Implement durable state mutations in pipeline stages with crash-safety: durable 
 - Idempotency is required: if a stage is retried or a job completion is replayed, duplicate writes must be prevented
 - Crash-safety is critical: if process crashes after durable write but before state advance, restart must re-check idempotency and not re-apply
 - AC3 from pipeline epic: "durable records must exist before state transitions; if write fails, stage must FINISH_FAIL to retry from clean state"
+- A new branch in a state-transition handler (empty output, retryable failure, terminal failure, or cancellation) returns a new in-memory state before the shared save point
+- A retryable-failure test asserts only on the returned state, while a reload shows the old attempt count, phase, or failure class
 
 ## Verified Workflow
 
@@ -361,6 +366,47 @@ async def test_stage_durable_write_api_call_after():
     assert "GitHub API error" in str(ctx.update_arming_record.call_args)
 ```
 
+#### 7. Route Every State-Changing Branch Through the Shared Save
+
+A handler that saves once near its exit can have a branch that returns earlier. This includes a
+new retry path for empty output, a failure path, a terminal path, or a cancellation path. The
+returned object contains the new state, but the durable record contains the old state. When the
+caller discards the return value and reloads the record for the next step, the transition is lost.
+
+Symptoms:
+
+- After one retryable failure, the returned object shows attempt 2 but the reloaded record shows
+  attempt 1.
+- A retry limit does not take effect because every step reloads attempt 1 and compares 1 with the
+  limit.
+- A terminal failure is never recorded, so the work repeats until a different bound, such as a
+  wall-clock deadline, stops it.
+- A test passes because it asserts only the returned phase and slot.
+
+Use one save path for all state-changing branches. If a branch must return early, save the new
+state and run the terminal-phase handling before the return. Do not rely on the caller to persist
+a returned object.
+
+```python
+if empty_result:
+    updated = record_retryable_failure(state)
+else:
+    updated = accept_result(state, result)
+if updated.phase in TERMINAL_PHASES:
+    clear_round()
+    return updated
+save_record(updated)
+return updated
+```
+
+To check this in review or a test:
+
+1. Apply one transition from the branch under test.
+2. Reload the state from durable storage.
+3. Compare the attempt count, phase, and failure class in the record with the returned object.
+4. Drive the next retry from the reloaded record, not from the returned object.
+5. Assert that the retry bound produces the terminal failure.
+
 ### AC3 Acceptance Criteria
 
 From pipeline epic #1809:
@@ -370,6 +416,9 @@ From pipeline epic #1809:
 **Verification checklist:**
 
 - [ ] Durable writes happen BEFORE stage returns (before state advances)
+- [ ] Every state-changing branch reaches the shared durable save before it returns
+- [ ] A reload after one transition matches the returned attempt count, phase, and failure class
+- [ ] A retry test drives the next attempt from the reloaded record and reaches the retry bound
 - [ ] Durable write failures return FINISH_FAIL (not Continue or RETRY)
 - [ ] Stage checks idempotency (existing record) on entry
 - [ ] Idempotency check skips duplicate writes
@@ -387,6 +436,7 @@ From pipeline epic #1809:
 | Write to API before durable record | `enable_auto_merge(); write_record()` | API succeeds, durable write fails; PR is armed but no durable marker exists; restart may re-arm (duplicate API calls, race conditions) | Write durable FIRST, then API; if durable fails, API never runs |
 | Use RETRY disposition for durable write failures | `return StageOutcome(Disposition.RETRY, ...)` after write fails | RETRY parks item with timer, intending to re-run stage; but durable record may not exist yet or may be partially written (inconsistent state) | Use FINISH_FAIL for durable failures (forces clean retry), not RETRY (assumes idempotent state) |
 | Assume coordinator handles durable failures | Return Continue from stage even if durable write fails; expect coordinator to catch exceptions | Coordinator doesn't know about durable semantics; stage exception is caught but state has already advanced | Stage must explicitly check and signal durable failures (FINISH_FAIL) |
+| Return a new state from a new failure branch before the shared save | Return the updated state object early from an empty-output or retry branch; the caller discards it and reloads the record | The durable attempt count stays at 1 and the phase stays active. Each reload compares attempt 1 with the retry limit, so the limit never applies and the terminal failure is never recorded. Work repeats until the wall-clock deadline | Send every state-changing branch through the shared save, or save and handle terminal phases before the return. Test by reloading after one transition and driving the next retry from the reloaded record |
 
 ## Results & Parameters
 
@@ -397,7 +447,9 @@ From pipeline epic #1809:
 3. If durable write fails, return FINISH_FAIL (blocks state advance)
 4. If API call fails after durable write, update durable record with status (audit trail)
 5. Return Continue only AFTER durable write succeeds
-6. Test: idempotency + crash scenarios
+6. Send every state-changing branch through the shared durable save before return
+7. Test: idempotency + crash scenarios
+8. Test: reload the durable record after one transition, then drive the next retry from the reloaded state
 
 **AC3 verification:**
 
