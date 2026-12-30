@@ -1,9 +1,9 @@
 ---
 name: duplicate-implementation-first-merge-wins
-description: "Close out a superseded implementation lane when a duplicate pull request for the same issue merges first. Use when two lanes implement one issue in parallel and your lane waits on a coordination decision or runs final validation while the competing pull request is still open: a terminal review verdict, an exclusive merge-gate label, and armed auto-merge do not reserve the outcome. The first merge finishes the race. The same closeout applies to an automation loop that creates a duplicate pull request for an issue whose other lane already merged or whose operator accepted: verify the pipeline verdict against the remote, check the duplicate's unique changes against the accepted main, and never merge the duplicate on a textual-similarity basis."
+description: "Close out a superseded implementation lane when a duplicate pull request for the same issue merges first. Use when two lanes implement one issue in parallel and your lane waits on a coordination decision or runs final validation while the competing pull request is still open: a terminal review verdict, an exclusive merge-gate label, and armed auto-merge do not reserve the outcome. The first merge finishes the race. The same closeout applies to an automation loop that creates a duplicate pull request for an issue whose other lane already merged or whose operator accepted: verify the pipeline verdict against the remote, check the duplicate's unique changes against the accepted main, and never merge the duplicate on a textual-similarity basis. The same closeout covers an implementation lane whose duplicate work exists only as uncommitted changes in the dispatched worktree, with no pushed branch and no open pull request: do not commit, push, or discard it, report the supersession, and wait for the owner to decide."
 category: tooling
 date: 2026-11-01
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 verification: verified-local
 license: BSD-3-Clause
@@ -17,6 +17,8 @@ tags:
   - automerge-staleness
   - loop-created-duplicate
   - worktree-preservation
+  - worktree-only-duplicate
+  - plan-deviation-audit
 ---
 
 # Duplicate Implementation: The First Merge Finishes the Race
@@ -47,15 +49,21 @@ tags:
   other lane. The loop may report a commit-push failure in seconds while
   the agent's own push still lands the branch and opens the pull request;
   the pipeline's terminal verdict is not the outcome.
+- You hold duplicate work only as uncommitted changes in the dispatched
+  worktree — no pushed branch, no open pull request — and the issue closes
+  while you still work. The duplicate never reached the forge, so the
+  closing pull request belongs to the other lane. Your work is only
+  evidence to capture, not a branch to push.
 
 ## Verified Workflow
 
 ### Quick Reference
 
 ```bash
-# ANTICIPATE — during every wait window (decision-hold, rebase, CI wait),
-# poll the competing lane, not only your own CI. One forge read per turn
-# is cheap; a merge detected an hour late is expensive.
+# ANTICIPATE — poll the competing lane not only inside wait windows but at
+# the end of major phases of long continuous work (a full test pass, a doc
+# draft, a review read). A merge detected many commits late is expensive.
+# One forge read is cheap.
 gh pr view <other-pr> --json state,mergedAt --jq '{state,mergedAt}'
 gh issue view <issue> --json state,closedAt,stateReason
 
@@ -108,15 +116,47 @@ below before you close or merge the duplicate.
    not disposable lane artifacts, and a closed-without-merge pull request
    keeps its worktree until the owner decides.
 
+### Worktree-Only Duplicates
+
+An implementation lane that never pushed a branch or opened a pull request
+holds its duplicate work only as uncommitted changes in the dispatched
+worktree. That work is evidence to capture, not a branch to push. When the
+competing lane merges — usually discovered late, by a forge read that shows
+the worktree is strictly behind the merge — apply the three rules:
+
+1. **Do not commit or push.** A commit on a duplicate branch duplicates
+   the landed pull request and invalidates the forge records for both
+   lanes. An uncommitted tree cannot be pushed; leave it dirty.
+2. **Do not discard the worktree.** Uncommitted changes are unique work.
+   Discarding them (a hard reset, a clean, a force removal) needs explicit
+   owner authority. Capture the evidence you still need outside the
+   worktree first — the test counts, the acceptance criteria, the
+   deviations from the reviewed plan — then leave the worktree in place
+   and untouched.
+3. **Report and wait.** Post the supersession on the work item's channel:
+   the merge identifier, the timestamp, the issue state, and the substance
+   audit with the plan deviations you found. Do not merge, do not comment
+   on the landed pull request, do not rebase into the result. The owner
+   decides whether to discard the duplicate implementation or keep it as
+   a reviewable alternative.
+
+`gh pr view <other-pr> --json state,mergedAt` and `gh issue view <issue>
+--json state,closedAt,stateReason` are the evidence to record.
+
 ### Detailed Steps
 
-1. **Anticipate during every wait window.** A decision-hold pauses only
-   your lane. Operators and the duplicate lane keep moving, and a merge is
-   a legitimate way to answer a precedence question. Poll the duplicate
-   pull request's state in every turn where you wait for anything — an
-   answer, a rebase result, or a CI run. Treat the competing lane's
-   mergeability (green checks, labels, armed auto-merge) as the live
-   signal, ahead of any posted reply.
+1. **Anticipate during every wait window and at checkpoints of long
+   continuous work.** A decision-hold pauses only your lane. Operators and
+   the duplicate lane keep moving, and a merge is a legitimate way to
+   answer a precedence question. Poll the duplicate pull request's state
+   in every turn where you wait for anything — an answer, a rebase result,
+   or a CI run. A long continuous work window (implement, run the suites,
+   draft the docs) has no wait to anchor the poll to, so poll at its
+   checkpoints: after a full test pass, after the docs draft, before any
+   commit or push. A merge detected many commits late invalidates every
+   later step in the window. Treat the competing lane's mergeability (green
+   checks, labels, armed auto-merge) as the live signal, ahead of any
+   posted reply.
 2. **Surface the race risk before long validation windows.** When a
    duplicate exists and you are about to spend time on a rebase or a full
    CI cycle, state on the coordination channel which lane should land and
@@ -128,7 +168,15 @@ below before you close or merge the duplicate.
    behavior has its new names and call sites; the owning docs page exists;
    the merged pull request's check rollup is green. Residual same-named
    internal variables for derived values are a naming choice, not a
-   declared-field remnant — classify them before calling drift.
+   declared-field remnant — classify them before calling drift. Audit
+   against the reviewed plan as well as the decision record. A landed pull
+   request can implement the issue in substance and still deviate from
+   the reviewed plan — a different audit path, a different status-surfacing
+   key, an omitted behavior test. The audit binds to the approved plan's
+   acceptance criteria, not only to the decision record. Surface each
+   deviation the audit finds to the owner instead of silently letting a
+   plan-deviating merge pass; the owner decides whether to accept the
+   deviation or re-open the issue.
 4. **Evaluate your objective by outcome-bound criteria.** Completion
    criteria that name an outcome (the decision record is implemented on
    main, a closing pull request merged green, the reviews ran, cleanup is
@@ -144,12 +192,17 @@ below before you close or merge the duplicate.
    the landed pull request: the merge is the terminal state.
    For a loop-created duplicate, do not remove the worktree or delete the
    branch here; the worktree is kept for the owner.
+   For a worktree-only duplicate, there is no pull request to close and no
+   commit to make and no branch to delete: leave the worktree dirty,
+   capture the evidence, report the supersession, and wait for the owner.
+   The worktree is kept until the owner decides.
 
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
 |---------|----------------|---------------|----------------|
 | Treated a terminal review GO plus the exclusive merge-gate label as reserving the issue | Continued the final validation window (rebase, local suites, force-push) while the precedence question on the duplicate stayed unanswered | The hold bound only the local lane; the duplicate merged during the window, and the freshly force-pushed head became CONFLICTING within minutes | Verdicts, labels, and armed auto-merge are lane-local state. The merge is the only finish line. Poll the competing lane every wait turn |
+| Implemented for a long window with no explicit waits and no polling until the result stage | Built the whole change, ran the suites, and drafted the docs without a forge read, then discovered the race at the end — the worktree was strictly behind the merged duplicate | Each late-discovered step was redundant: the committed base had moved, every uncommitted change duplicated the landed pull request, and a push would have created a competing branch | Poll at the end of major phases of long continuous work, not only inside waits. The worktree-only disposition is: do not commit or push, do not discard the worktree, capture the evidence, report, wait |
 | Held merge-path steps for a posted precedence question with no fallback | Waited for a written reply before the final push and CI classification | The answer arrived as the merge event itself; no written reply preceded it | A precedence question can be answered by the merge. Watch the duplicate's mergeability as the live decision signal |
 | Armed auto-merge (squash) early with a prepared commit message, then force-pushed a rebased head | Assumed the merge machinery tracks the branch | The forge keeps the prepared squash title and body across force-pushes; the armed body still carried pre-rebase claims (stale base, stale test counts). Harm was avoided only because the lane lost the race | After every force-push to a pull request with armed auto-merge, re-read the prepared commit message and refresh it before checks can go green |
 
@@ -172,6 +225,14 @@ below before you close or merge the duplicate.
   receipts); the one actor-bound clause (this lane's pull request merged)
   was reported as superseded by the duplicate lane's merge, with the merge
   identifier and timestamps quoted.
+- **Worktree-only duplicates:** an implementation lane can hold a duplicate
+  only as uncommitted changes in the dispatched worktree. Do not commit or
+  push a duplicate branch; do not discard the worktree (uncommitted work is
+  unique); capture the evidence outside the worktree first (test counts,
+  acceptance criteria, plan deviations); report the supersession with the
+  merge identifier, the timestamp, the issue state, and the substance audit;
+  and wait for the owner to decide whether to discard or keep the
+  implementation.
 - **Loop-created duplicate dispositions:** verify the remote branch head, the
   pull request state, and the pull request's claimed files before any closing
   action; never trust the loop's terminal verdict alone. Check the duplicate's
@@ -194,6 +255,10 @@ below before you close or merge the duplicate.
 - `sibling-pr-mutually-exclusive-design-conflict` — detect hidden design
   conflicts between two open sibling pull requests while both are open.
   This lesson covers the closeout after one sibling already merged.
+- `pr-drive-stop-on-already-merged` — the lifecycle-state re-check before any
+  review, rebase, comment, or merge action when the target pull request is
+  already merged. This lesson covers the same supersession from the lane's
+  side, including the worktree-only track.
 - `hephaestus-interrupted-implementation-lane-recovery` — the loop-created
   failure class that can produce a duplicate pull request (a commit-push
   failure reported while the branch and pull request landed anyway). This
@@ -205,3 +270,4 @@ below before you close or merge the duplicate.
 |---------|---------|---------|
 | A fleet-scheduler repository with a shared agent credential and a coordination discussion board | One issue with a sealed decision record, implemented in parallel by two lanes; a precedence question posted and unanswered | verified-local; the duplicate merged during the superseded lane's final validation window; the substance audit on main passed on every decision-record item; teardown executed (pull request closed with pointer, branches deleted, worktree removed); final disposition posted on the work item's coordination thread |
 | An automation-loop agent and one target repository with a shared agent credential | One issue with an accepted lane and a loop-created duplicate; the accepted lane merged first | verified-local; remote branch head and pull request state verified before the close; the duplicate's only unique change shown incompatible with the accepted main's planner reader; the duplicate closed with a pointer; the loop-owned worktree and branch kept for the owner |
+| A coding-agent fleet repository with two implementation lanes on one issue; the accepted lane merged while an alternate implementation remained in the duplicate lane's worktree | Uncommitted duplicate work, no pushed branch, no open pull request; the alternate lane ran a full test pass and drafted the docs with no forge read | verified-local; the substance audit confirmed the decision record on main while the landed implementation deviated from the reviewed plan in record-writing and status-surfacing choices; the worktree-only lane captured its evidence, reported the supersession with the merge identifiers and the plan deviations, and stopped without committing, pushing, or discarding the worktree |
