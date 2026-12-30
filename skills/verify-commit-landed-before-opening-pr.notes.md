@@ -104,3 +104,50 @@ error from a different abort cause.
 The durable check is unchanged: `git log --oneline <base>..HEAD` before the
 push. The addition is to keep the commit's own exit status in the control
 flow.
+
+## Third incident: background commit in flight
+
+A long pre-commit suite motivated a backgrounded commit command
+(`nohup git commit ... >"<log>" 2>&1 &`). The background process exposed two
+separate hazards.
+
+### In-flight commit looked failed
+
+- The commit process stayed alive for several minutes. The log showed the
+  pre-commit stage and then a later commit-message hook stage.
+- A `git log --oneline -1` check during that window showed the previous head.
+  The conclusion "the commit aborted" was wrong: the process had not exited,
+  and the commit landed when it did.
+- The distinguishing evidence was the process state (`ps` or `kill -0`), not
+  the commit graph. The commit graph cannot show an in-flight commit.
+
+### Worktree edit during the hook run caused the rollback abort
+
+- While an earlier background commit's pre-commit process was alive, a test
+  file was edited in the worktree to fix a lint diagnostic.
+- The run ended with the abort signature
+  `[WARNING] Stashed changes conflicted with hook auto-fixes... Rolling back fixes...`
+  and no commit.
+- The hook framework had stashed unstaged changes at the start of the run; the
+  edit made the restore conflict, and the framework rolled back its own fixes.
+- The staged index survived the rollback: `git diff --stat` showed no unstaged
+  output and `git diff --cached --stat` still showed the intended snapshot.
+- A test hook in the same suite collects the worktree, not the index. A new
+  untracked test file written during the run is therefore visible to the hook
+  and can fail the commit even when the staged snapshot is correct.
+
+### Recovery
+
+1. Wait for the background commit process to exit (`wait "$commit_pid"` or a
+   `kill -0 "$commit_pid"` poll loop).
+2. Run `git log --oneline <base>..HEAD` to decide landed or aborted.
+3. After a rollback abort, run `git diff --stat` and `git diff --cached --stat`.
+   Stage only the files that the fix changed, then run the commit again.
+4. For the next background commit, finish all edits and staging first. Write
+   any draft file outside the worktree until the process exits.
+
+### Limits
+
+- Evidence is one repository and one hook suite. The rule generalizes to any
+  hook framework that stashes unstaged changes around its run and any test
+  hook that reads the working tree.
