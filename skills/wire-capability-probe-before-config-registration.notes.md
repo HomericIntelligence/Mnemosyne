@@ -102,3 +102,33 @@ product names are generalized.
 - Contract tests cover: a native probe that emits the default behavior;
   a client that discovers the model but fails to apply the default, which
   falls back; and unsupported clients that keep the old fallback unchanged.
+
+## Follow-up: a mode flip must stop the previous-generation writer
+
+- A later plan review of the adaptive registration installers (two client
+  harnesses: one generated monitor, one generated refresher) found two gaps
+  in the plan before implementation started. Both were visible in the source.
+- The monitor started once per client session from a generated launcher
+  manifest with a watch flag. The installer replaced the plug-in directory and
+  rewrote the monitor config, but it stopped a running monitor only in the
+  restore path. A monitor started from the previous install kept running the
+  old installed code. It re-read the config each interval, ignored the new
+  mode key, kept its baked prefix, passed its own picker-ownership check
+  against the new cache (the forms matched inside that old process), and
+  rewrote the picker and cache to the old form on its next cycle. The new
+  component's tolerant read-side validators did not run in that old process.
+  The fallback install was reverted within one interval.
+- The refresher scheduler started the refresher once per interval, so a
+  re-baked refresher took effect on the next tick. A long-lived watch process
+  would keep the stale mode in the same way as the monitor.
+- The update path called the refresher writer twice: once before the staged
+  refresh that publishes the catalog, and again after the endpoint selection.
+  The plan said to resolve the mode before the "re-bake", which left the first
+  publisher on the default mode. A later step in the same run could also move
+  the endpoint after the probe.
+- Required fixes: stop the running monitor before replacing the component (the
+  installer already had a stop helper, used only by restore); resolve the mode
+  before every bake site; re-probe after a step that moves the endpoint.
+- Review finding: the plan's older-generation answer named the files and the
+  client harness, but not the running monitor process that still wrote those
+  files. The review failed the plan until those items were added.
