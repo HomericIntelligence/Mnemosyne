@@ -54,11 +54,25 @@ behavior is consistent with the v2.0.24 source inspection recorded in the siblin
 - Discovery cannot infer tool support. The discovered vLLM models advertise text input and output
   only, even when the server enables tool calling with its own flags.
 
+## Exact model ID filter observation (v2.6.4)
+
+- A read-only inventory query used `model LIKE '%<family>%'` to find sessions for one requested
+  model ID. The requested model ID and a sibling model ID with the same family prefix both
+  matched, so one result mixed two models. An equality test on
+  `json_extract(model, '$.id') = '<model-id>'` separated them.
+- The `session_v2.title` column was NULL for part of the matching sessions. An inventory that
+  discards NULL titles undercounts the sessions that the model filter selected.
+- A recency test on the epoch-millisecond `time_updated` column used
+  `time_updated >= strftime('%s', 'now', '-<N> hours') * 1000`. The query returned zero rows when
+  the newest matching session was older than the window. An empty result is a valid answer.
+- The model column value in this release was a JSON object with `id`, `providerID`, and an
+  optional `variant`. The main entry query used equality on the exact `id` value.
+
 ## Limits
 
-- Verified only against v2.0.31 for the audit and retarget path, and v2.3.2 for vLLM discovery.
-  Table names, message types, and the `Model.Ref` schema can change in later releases; re-read
-  `openapi.json` and the live schema before reuse.
+- Verified against v2.0.31 for the audit and retarget path, v2.3.2 for vLLM discovery, and v2.6.4
+  for exact model ID filtering. Table names, message types, and the `Model.Ref` schema can change
+  in later releases; re-read `openapi.json` and the live schema before reuse.
 - Model identity strings are per-installation and are generalized in the main entry.
 - No session titles, session identifiers, local paths, provider account names, or message content
   are retained in this record. Only public documentation locations, schema facts, and anonymized
