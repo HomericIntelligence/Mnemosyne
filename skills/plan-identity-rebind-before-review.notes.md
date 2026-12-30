@@ -47,3 +47,22 @@ reported could not help the author.
   hand-off between plan approval and implementation.
 - This entry covers the gate before a review, and it covers the issue and dependency identity.
   The two triggers differ, and a plan can pass one check and fail the other.
+## 1.1.0 supporting evidence
+
+One read-only plan review checked an issue whose body carried explicit boundary statements
+("does not activate production", "do not use a local serving workaround") and an instruction
+addressed to plan review ("plan review must select the live owning page before implementation").
+The plan was internally consistent: it named real files, cited line ranges that existed at the
+base, and followed a coherent step order. It violated the first boundary, ignored the
+reviewer-directed instruction, and placed most of its steps on a subject the live body does not
+contain. The review returned a no-go.
+
+Generalized pattern: the content rubric can grade a plan that is self-consistent and wrong for
+this issue. The boundary and reviewer-directed instruction check must run before the content
+rubric, and a violated boundary or an ignored instruction is a no-go regardless of the rubric
+grade.
+
+Limits: this was one case, a read-only review. The extraction pattern (grep for the explicit
+negation and instruction markers) is a heuristic and can false-positive or miss a boundary
+phrased in different words. A reviewer must read the extracted lines rather than trust the
+grep result. No implementation, no merge, and no publication were observed.
