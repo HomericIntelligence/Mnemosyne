@@ -1,10 +1,10 @@
 ---
 name: library-product-import-boundary-enforcement-test
 license: BSD-3-Clause
-description: "Test that library imports do not pull product-layer or optional dependencies into the base package. Use isolated import evidence and explicit allowed boundaries. Also use when a module move could leave a boundary guard matching fewer import forms or fewer files than it did."
+description: "Test that library imports do not pull product-layer or optional dependencies into the base package. Use isolated import evidence and explicit allowed boundaries. Also use when a module move could leave a boundary guard matching fewer import forms or fewer files than it did, when a guard walks a conformance fixture import closure, when a project import does not resolve, or when a string-literal `getattr` can hide a module attribute."
 category: testing
-date: 2026-07-01
-version: "1.2.0"
+date: 2026-12-30
+version: "1.3.0"
 user-invocable: false
 verification: verified-ci
 tags: []
@@ -37,6 +37,13 @@ boundary guard can pass while it checks less than before. Three forms escape
 the simple recipe: relative imports, files that move into a subdirectory, and
 string-denoted module paths.
 
+The fail-closed amendment adds two more ways a guard can lose coverage. A
+project import that does not resolve can be skipped instead of reported. A
+string-literal `getattr` on a module object can hide the target from import
+nodes. Attribute-name substring checks also do not prove that no publisher,
+label, or recovery callable is reachable. Use the static import closure as that
+evidence.
+
 The two tests:
 
 1. **Import-surface test (subprocess-isolated)** — assert `import pkg` does NOT
@@ -66,6 +73,12 @@ Use this skill when:
 - You want to enforce a one-way dependency arrow declared in an ADR (product →
   library, never library → product) with a mechanical regression test rather
   than code review vigilance.
+- A static guard walks the transitive import closure of a test fixture or
+  external driver.
+- An imported project module does not resolve to a file, and you must decide
+  whether the guard fails closed.
+- A module can be accessed through a string-literal `getattr` call, or a test
+  claims that no production authority callable is reachable.
 
 ## Verified Workflow
 
@@ -87,6 +100,9 @@ test-tree-mirrors-package convention.
 | Match every import form | `ast.walk` + `importlib.util.resolve_name(base, package)` | A text check such as `line.startswith("from pkg.product")` misses `from .product import x` |
 | Keep the population current | `Path.rglob("*.py")` or `git ls-files` | A non-recursive `dir/*.py` glob silently drops files that move into a subdirectory |
 | String-denoted module paths | AST check over `patch()` / `setattr()` / `import_module()` literals | Import guards never read them; assert that each target imports before and after a move |
+| Unresolved project import | Raise an error or return a finding | Do not skip it; a missing or renamed module must not disappear from the closure |
+| String-literal `getattr` on a module | AST scan with local module aliases | Probe `import os; getattr(os, "system")`; a call-name-only list misses it |
+| Authority absence evidence | Static import closure | An attribute-name substring test passes for any object whose names avoid the words |
 
 **1. Subprocess-isolated import-surface test.** Run the import in a fresh
 interpreter and parse a printed marker. Doing this in-process is meaningless:
@@ -241,6 +257,39 @@ fix was written: the text-prefix check found one product import out of three
 (two were relative), and `stages.glob("stages/*.py")` matched zero files after
 the move while `stages.rglob("**/*.py")` matched both.
 
+**8. Make the closure guard fail closed.** A closure walk that skips an
+unresolved project import loses its guarantee. The guard must raise or return a
+finding when a seed module or imported project module does not map to a `.py`
+or `__init__.py` file. Add a regression with a nonexistent module name. The
+same rule applies to dynamic attribute access:
+
+```python
+import ast
+
+
+def is_module_literal_getattr(node: ast.AST, module_aliases: set[str]) -> bool:
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)):
+        return False
+    if node.func.id != "getattr" or len(node.args) < 2:
+        return False
+    target, attribute = node.args[:2]
+    return (
+        isinstance(target, ast.Name)
+        and target.id in module_aliases
+        and isinstance(attribute, ast.Constant)
+        and isinstance(attribute.value, str)
+    )
+
+
+tree = ast.parse("import os\ngetattr(os, 'system')\n")
+assert any(is_module_literal_getattr(node, {"os"}) for node in ast.walk(tree))
+```
+
+Collect module aliases from `import` and `from ... import` nodes. Flag
+`getattr(<module or module attribute>, "<literal>")` as a dynamic import form.
+Use the static closure to prove that no publisher, label, or recovery callable
+is reachable. Do not use attribute-name substrings as that evidence.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -257,6 +306,9 @@ the move while `stages.rglob("**/*.py")` matched both.
 | Text-prefix boundary guard | Checked each line with `line.startswith(("from hephaestus.automation", "import hephaestus.automation"))` | Misses `from .automation import x`; a restructure that leans on relative edges passes the guard and ships a silent breach | Walk the AST and resolve each import node with `importlib.util.resolve_name(base, package_of(importing_module))` |
 | Non-recursive glob in a path guard | Scoped a stage guard with `stages.glob("stages/*.py")` | After modules move into `stages/<stage>/`, the glob matches only the files that stayed; the guard passes with less coverage | Use `rglob`, and plant a violation in a nested file to prove the guard still fires |
 | Auditing string targets by regex | Counted `patch("a.b.c")` literals with a grep to claim "all targets updated" | `patch.object`, `monkeypatch.setattr("a.b.c")`, `importlib.import_module("a.b")`, and config strings are invisible to the pattern | Validate every string-denoted module path with an AST check that asserts the target imports |
+| Skipping an unresolved project import | Returned an empty closure for a nonexistent project module with no finding | A future or renamed forbidden module disappears from the guard | Fail closed with an error or finding for every unresolved project import, and add a regression |
+| Scanning dynamic imports by call name only | Checked a fixed set of call names and left an attribute name in the set as a no-op | A string-literal `getattr(os, "system")` produced no finding | Collect local module aliases and flag `getattr` with a string-literal attribute on a module object |
+| Attribute-name substring as authority evidence | Checked driver attribute names for words such as publisher, label, or recover | Any object whose attribute names avoid those words passes, so the test proves no absence | Use the static import closure and the forbidden-module scan as the authority evidence |
 
 ## Results & Parameters
 
@@ -268,6 +320,10 @@ The `hephaestus.automation` product layer is now documented in
 extended the same boundary to CI: pip-based workflow jobs that collect
 automation tests install `[automation]`, and workflow regression tests lock the
 install strings down.
+
+The fail-closed amendment records a guard that raises on unresolved project
+imports, rejects module-literal `getattr`, and uses the static closure for
+authority evidence.
 
 **Parameters / knobs:**
 
@@ -282,6 +338,9 @@ install strings down.
 | Unit/matrix CI install | `pip install -e ".[dev,schema,automation]"` | Required when unit collection imports automation modules and schema tests still need schema deps |
 | Required unit install | `pip install -e ".[dev,schema,automation]"` | Same collection boundary in `_required.yml` |
 | Required integration install | `pip install -e ".[dev,automation]"` | Integration jobs import automation but do not need schema extra |
+| Unresolved project import | Raise an error or return a finding | Never skip a missing seed or transitive project module |
+| Literal `getattr` on a module | Finding when target is an import-bound module alias | Includes module attributes such as `importlib.machinery` |
+| Authority evidence | Static import closure with forbidden-module findings | Replaces attribute-name substring checks |
 
 **ProjectHephaestus PR #1730 verification:**
 
