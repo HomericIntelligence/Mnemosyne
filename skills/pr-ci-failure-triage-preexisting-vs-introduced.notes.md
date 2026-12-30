@@ -201,3 +201,15 @@ value of `2` with a continuing failure means the guard is correct and the tree m
 
 Disposition: the session stayed read-only, recorded the concurrent-writer
 window, and added Section 9.3 with a two-signal, 45-minute quiet test.
+
+## Shared-worktree quiet window detail
+
+| Signal | Detail | Verification |
+| --- | --- | --- |
+| Shared worktree | Two sessions worked one issue in one shared worktree with uncommitted edits. The older session edited in bursts 1 to 3 minutes apart, with gaps of 11 minutes or less inside an active period. | `verified-local`: per-minute watch log of `HEAD` plus hashes of `git status --short` and `git diff`. |
+| False IDLE verdict | A 45-minute two-signal quiet loop reported IDLE. The writer modified a file 113 minutes after its last edit and fixed a checker defect that the waiting session had also found. | `verified-local`: watch log and file modification time. |
+| Outcome | The waiting session made one small catalog edit during the quiet window, then stood down when the writer resumed. No file was corrupted. | `verified-local`: worktree file list and timestamps. |
+
+Disposition: the amendment calibrates the quiet window from the writer's own
+edit gaps, adds the local two-signal variant for a shared worktree, and requires
+a liveness read immediately before the first write.
