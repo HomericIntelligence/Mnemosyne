@@ -1,6 +1,6 @@
 # Notes: pr-review-behind-base-merge-result-verification
 
-Supporting evidence for the main skill. Generalized from one review session.
+Supporting evidence for the main skill. Generalized from review sessions.
 Repository names, pull-request identifiers, field names, and file paths are
 omitted under the privacy rules.
 
@@ -65,3 +65,37 @@ parents. Verification against the pushed merge head:
 This branch audits an already-pushed refresh. It differs from the reviewer-side
 materialization above, which creates a disposable merge worktree before a
 verdict.
+
+## Generated lockfile conflict-resolution audit (2026-12-30)
+
+A dependency-update pull request had a NO-GO review because a required
+dependency audit failed on one unchanged transitive package. The target branch
+later merged a fix for that package. The pull request then merged the fixed
+target and resolved the conflict in its generated lockfile.
+
+Verification against the new signed merge head:
+
+- The merge parents were the prior reviewed head and the fixed target tip. The
+  merge signature was valid.
+- The comparison from fixed target to merge head had the same package-version
+  and dependency-edge delta as the comparison from the original base to the
+  prior head. The branch updates were preserved.
+- The comparison from prior head to merge head was exactly the comparison from
+  original base to fixed target: the vulnerable transitive package moved to the
+  fixed release. The target fix was preserved.
+- The dependency manifest was byte-identical at all four revisions. No artifact
+  entry changed without its package version, no extra dependency edge appeared,
+  and the pull request changed no path outside the generated lockfile against
+  the fixed target.
+- All required checks passed on the exact merge head, the review thread count
+  was zero, and the fresh terminal verdict was GO.
+
+The session did not observe a broken merge. The semantic rule records the
+shortcut that the review rejected: a green target-branch scan, a valid lockfile
+shape, and a small file diff do not prove that both parents survived the
+conflict resolution.
+
+Limits: one observed dependency-only merge. The method applies to generated
+lockfiles whose package and dependency graph is available in a deterministic
+format. The manifest and artifact checks are part of the rule even though this
+case had no differences in those sets.
