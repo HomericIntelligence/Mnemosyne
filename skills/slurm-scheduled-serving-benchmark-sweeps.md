@@ -1,8 +1,8 @@
 ---
 name: slurm-scheduled-serving-benchmark-sweeps
-description: "Submit and run resumable LLM serving benchmark sweeps on shared preemptible Slurm queues. Use when: (1) a benchmark job fails before its payload because the submission environment never arrived, (2) the container payload does not inherit the batch shell's variables, (3) an engine refuses to start when a reasoning parser is configured and engine warmup stays enabled, (4) a low-priority preemptible queue can interrupt a multi-concurrency sweep, (5) automation must describe the state of a scheduled job, or (6) a benchmark report must state queue and preemption conditions from scheduler evidence, or (7) a generated batch of per-variant scripts invokes a helper path that was never checked in a real job, or a watcher must report active state, (8) a sweep driver invokes a pinned benchmark client and must pass the correct flags, or (9) a sweep run record claims a pin that cannot be verified inside the checkout."
+description: "Run resumable LLM serving benchmark sweeps on shared preemptible Slurm queues. Use for submission or container environment loss, warmup/parser conflicts, preemption and scheduler state, queue evidence in reports, unchecked payload paths or watchers, pinned-client CLI and pin verification, shared-toolchain preflight, and classification of cells that fail before measurement."
 category: tooling
-date: 2026-12-25
+date: 2026-12-30
 version: "1.4.0"
 user-invocable: false
 tags:
@@ -18,6 +18,8 @@ tags:
   - scheduler-evidence
   - report-publication
   - pinned-client
+  - toolchain-preflight
+  - failure-classification
 ---
 
 # Slurm-Scheduled Serving Benchmark Sweeps
@@ -31,7 +33,7 @@ columns below so that the entry stays compatible with corpus retrieval. -->
 | ------- | ------- |
 | **Date** | 2026-10-27 |
 | **Objective** | Make every job in a serving-benchmark sweep start with its full environment, keep results resumable per concurrency level, and let state claims come only from scheduler and artifact evidence. |
-| **Outcome** | Operational. Two complete job batches were lost to the export syntax failure below; each remaining constraint was recorded at the failure it prevents. Sweeps that used these constraints completed across queue preemptions with every completed level retained. Re-verified on a second cluster: inline `--export` propagated nothing there, `--export-file` set only the first file line, and only inlined assignments plus positional arguments across the container boundary gave the payload its full contract. A later benchmark report review found that partition and Quality-of-Service (QoS) settings do not state preemption conditions; the report also needs scheduler terminal-state evidence. A pinned benchmark client was then invoked through a harness whose CLI was read from the pinned source, so the harness passes only the flags the pinned client accepts, and the run record claims only the pins that the checkout can verify. |
+| **Outcome** | Operational. Two complete job batches were lost to the export syntax failure below; each remaining constraint was recorded at the failure it prevents. Sweeps that used these constraints completed across queue preemptions with every completed level retained. Re-verified on a second cluster: inline `--export` propagated nothing there, `--export-file` set only the first file line, and only inlined assignments plus positional arguments across the container boundary gave the payload its full contract. A later benchmark report review found that partition and Quality-of-Service (QoS) settings do not state preemption conditions; the report also needs scheduler terminal-state evidence. A pinned benchmark client was then invoked through a harness whose CLI was read from the pinned source, so the harness passes only the flags the pinned client accepts, and the run record claims only the pins that the checkout can verify. A follow-up sweep exposed absent shared benchmark dependencies before measurement; those cells were excluded as infrastructure-invalid attempts, not counted as engine regressions. |
 
 ## When to Use
 
@@ -49,6 +51,8 @@ columns below so that the entry stays compatible with corpus retrieval. -->
 - A sweep driver invokes a pinned benchmark client and must pass the flags that the client
   actually accepts.
 - A sweep run record names a pin that cannot be verified inside the checkout.
+- A sweep shares a benchmark checkout, pinned client environment, or configuration tree across jobs, and that dependency can be absent in the job context.
+- Cells failed before request measurement, and a report could mistake missing shared dependencies for slow or broken engine variants.
 
 ## The Submission Contract
 
@@ -133,6 +137,31 @@ flags the harness passes.
    structures. A per-replica file that a summary predicate rejects is not a failure
    of the run; a summary predicate that accepts a per-replica file is a false pass.
    Build the predicate for each layer from its own schema and use it only for that layer.
+
+## Shared Toolchain Preflight And Cell Classification
+
+A resolved payload can still lack a shared benchmark checkout, pinned client
+environment, or configuration tree in the job context. Before the full matrix,
+use the cheapest allocation that reproduces the real batch, mount, interpreter,
+and container context. A submit-host path check is insufficient.
+
+Prove checkout presence and its expected revision when verifiable; apply the
+Pinned-Client Contract to unverifiable pins. Prove the client import and entry
+point and every shared configuration read. Gate the matrix on one pilot that
+passes these checks and reaches engine startup.
+
+Classify each cell from its first failing stage and its measurement artifact:
+
+| Evidence | Classification | Action |
+| -------- | -------------- | ------ |
+| A dependency is absent or cannot be imported before engine startup, and no exact-shape result exists | Infrastructure-invalid attempt | Preserve the log, exclude the cell from engine rankings, restore the dependency, repeat the preflight, and rerun the exact cell |
+| The toolchain gate passed, then the engine rejected its configuration, hit a runtime resource failure, or crashed | Engine or configuration failure | Record the failure separately from measured throughput and diagnose that variant |
+| The exact request shape completed and the required result artifact passed validation | Measured result | Include it in the comparison with its configuration and attempt identity |
+
+A missing result alone does not prove infrastructure failure. Read each cell's
+first error and record its stage and dependency; cells in one batch can fail for
+different reasons. Keep failed and rerun attempts separate, and never mix their
+metrics.
 
 ## The Container Boundary
 
@@ -245,26 +274,33 @@ squeue -u "$USER" -h -o "%i %j" | grep -wE "<id>"            # active-state chec
 2. Cross the container boundary with positional arguments to the in-container
    payload; re-export inside. Set `PYTHONNOUSERSITE=1` and, when an import
    must be pinned, prepend a controlled overlay directory to `PYTHONPATH`.
-3. Disable engine warmup whenever a reasoning or structured-output parser is
+3. Read the pinned client's argument parser from the pinned checkout before
+   writing the invocation. Pass only the flags the parser accepts. Verify the
+   verifiable pins and record the unverifiable ones as operator-supplied. Check
+   each artifact layer with its own predicate.
+4. Preflight the shared benchmark checkout, pinned client import and entry
+   point, and configuration reads in the real job context. Start the full
+   matrix only after one pilot passes the gate and reaches engine startup.
+5. Disable engine warmup whenever a reasoning or structured-output parser is
    configured. Record the skip flag in the run record.
-4. Give each concurrency level a distinct seed and clear engine caches, per
+6. Give each concurrency level a distinct seed and clear engine caches, per
    the warmup-regime entry.
-5. Emit one result file per level with the level in the filename. Parse the
+7. Emit one result file per level with the level in the filename. Parse the
    trailing result block; never infer the level from inside the file.
-6. Budget for preemption: one active job behind production work, long load
+8. Record the first failing stage and measurement validity for every failed
+   cell. Exclude infrastructure-invalid attempts from engine rankings, keep
+   their evidence, and rerun only those exact cells after dependency recovery.
+9. Budget for preemption: one active job behind production work, long load
    time, and resumes that re-run only the levels with no artifact.
-7. State each job's position only from `sacct` and artifact reads. Apply the
-   payload-verification rule after completion.
-8. For a benchmark report, state the queue and preemption conditions
-   separately. Record the requeue policy, scheduler terminal-state counts for
-   the campaign window, whether any `PREEMPTED` or `REQUEUED` state occurred,
-   retained run completion, and no pending jobs. A queue-placement row alone
-   does not satisfy the preemption condition.
-9. Before publication, pass the retained artifacts through the triage rules in
-   [benchmark-artifact-triage-pr-splitting](benchmark-artifact-triage-pr-splitting.md).
-10. Read the pinned client's argument parser from the pinned checkout before writing the
-    invocation. Pass only the flags the parser accepts. Verify the verifiable pins and record the
-    unverifiable ones as operator-supplied. Check each artifact layer with its own predicate.
+10. State each job's position only from `sacct` and artifact reads. Apply the
+    payload-verification rule after completion.
+11. For a benchmark report, state the queue and preemption conditions
+    separately. Record the requeue policy, scheduler terminal-state counts for
+    the campaign window, whether any `PREEMPTED` or `REQUEUED` state occurred,
+    retained run completion, and no pending jobs. A queue-placement row alone
+    does not satisfy the preemption condition.
+12. Before publication, pass the retained artifacts through the triage rules in
+    [benchmark-artifact-triage-pr-splitting](benchmark-artifact-triage-pr-splitting.md).
 
 ## Failed Attempts
 
@@ -281,6 +317,8 @@ squeue -u "$USER" -h -o "%i %j" | grep -wE "<id>"            # active-state chec
 | State claims from memory | Described jobs as queued or complete without reading them | The claim disagreed with the scheduler and the artifacts | Read `sacct` and one output file before any state claim |
 | Queue settings only in a published report | Listed partition and QoS and stated that pending jobs are not results, but omitted the requeue policy and scheduler preemption outcome | A repository benchmark report rule required queue and preemption conditions as separate items, so review rejected the report | Record requeue policy, scheduler terminal-state counts, absence of `PREEMPTED` or `REQUEUED` state, completed retained runs, and no pending jobs |
 | Generated scripts invoking a bare helper path | A batch of per-variant scripts passed `/scripts/payload.py` and an empty `--root`; every job failed identically about one second after leaving the queue | Every job produced the same `python3: can't open file` error and the batch looked live until the step died | Resolve the helper and config from the campaign root; echo the resolved path; refuse to continue on absence; submit and verify one job passes startup before trusting the batch |
+| Trust shared benchmark dependencies without a job-context preflight | Launched a follow-up matrix that used a shared client checkout and pinned environments without proving them in each execution context | Cells failed before request measurement when the shared checkout or a pinned environment was absent | Check checkout presence and any verifiable revision, client import and entry point, and configuration reads in the real job context; gate the matrix on one pilot |
+| Count pre-measurement dependency failures as engine results | Treated cells with no shared toolchain and no result artifact as failed or slow engine variants | The cells supplied no engine measurement, and one cell had a different dependency cause from the others | Read the first failing stage per cell; exclude infrastructure-invalid attempts from rankings and rerun them after restoration |
 | Active-state watcher parsing per-step `sacct` | A background watcher parsed `sacct -j <id>` output into one state string and concluded a batch was done while every job was still running | The watcher printed an all-done marker for a batch that had just started; a confident completion claim replaced the real active state | Filter `squeue` output by job ID; treat per-step `sacct` lines as per-step evidence only, never as one job state |
 | Harness built from a wrapper's invocation shape | A sweep harness passed a random-seed flag and a cache-flush flag that the pinned client never accepts | The first level exited at the client's argument parser, before the engine started, and the plan was never run | Read the pinned client's argument parser from the pinned checkout; pass only the flags it accepts |
 | Harness claiming an unverifiable pin as verified | The harness required an upstream anchor that appears nowhere in the checkout or in the invocation tool, and wrote it into the run record as a verified fact | The run record claimed a verification that could not be performed | Verify the pins the checkout can verify; record the rest as operator-supplied (for example `not-provided(unverified)`) and never claim them |
@@ -307,6 +345,15 @@ preemption_budget:
   loss_per_preemption: one level
 state_evidence: [sacct, one_output_file_per_claim]
 payload_path_gate: echo-and-require-resolved-root
+shared_toolchain_gate:
+  context: actual_batch_and_container
+  checks: [checkout_presence, verifiable_revision, client_import, client_entry_point, readable_configs]
+  matrix_start: after_pilot_reaches_engine_startup
+cell_classification:
+  record: [first_failing_stage, dependency, measurement_validity, attempt]
+  infrastructure_invalid: exclude_from_engine_ranking_and_rerun_exact_cell
+  engine_or_configuration_failure: diagnose_variant_without_throughput_rank
+  measured_result: require_exact_shape_and_valid_artifact
 state_poll: squeue-filtered-by-job-id
 report_preemption_evidence:
   policy: requeue flag or absence of --no-requeue
@@ -328,6 +375,10 @@ pinned_client:
   block and the level in its identity.
 - A sweep resume that re-runs only levels without an artifact.
 - A state record where every claim cites a `sacct` line or a named artifact.
+- A pilot record that proves the shared toolchain in the real job context, plus
+  a per-cell failure-stage and measurement-validity record for failed cells.
+- An engine ranking that contains measured results only, with infrastructure-
+  invalid attempts preserved for exact-cell reruns after dependency recovery.
 - A benchmark report that states queue and preemption conditions with scheduler
   terminal-state counts, not only partition and QoS.
 
@@ -338,6 +389,7 @@ pinned_client:
 | Internal inference-serving benchmark campaign on a shared preemptible Slurm cluster | Multi-concurrency serving sweep behind production replicas | Two job batches were lost to the comma-form export; the warmup/parser conflict blocked engine startup until the skip flag; per-level files retained every completed level across a preemption. |
 | Second internal serving sweep on a different shared Slurm cluster, 2026-10-31..11-01 | 14-variant sweep launched through container steps | Inline `--export` propagated nothing (`/proc/self/environ` empty); `--export-file` set only the first line and leaked the rest to stdout; a container step dropped the batch shell's variables; a stale user-site package under `$HOME` shadowed the image's package. The pilot variant then ran to completion under the derived-script, positional-argument, and python-env constraints above. Project, model, host, queue, job, and issue identifiers are withheld under the privacy rules. See [notes.md](../skills/slurm-scheduled-serving-benchmark-sweeps.notes.md). |
 | Internal serving benchmark report publication | Shared low-priority Slurm sweep with a report-contract review | The first report stated partition, QoS, serialization, and a pending-job caveat but omitted the requeue policy and scheduler preemption outcome. A repository benchmark page rule required queue and preemption conditions separately. The corrected report added the requeue policy, scheduler terminal-state counts, absence of `PREEMPTED` or `REQUEUED` state, completed retained runs, and no pending jobs. |
+| Internal follow-up serving benchmark sweep | Multi-variant exact-shape matrix with a shared benchmark checkout and pinned client environments | Several cells failed before measurement when the shared checkout was unavailable; one cell had a different missing pinned environment. Their logs and absent result artifacts marked them infrastructure-invalid, so they were excluded from engine rankings. The classification is verified; a complete rerun after the new preflight rule was not part of the captured evidence. See [notes](slurm-scheduled-serving-benchmark-sweeps.notes.md). |
 
 ## References
 
@@ -345,3 +397,5 @@ pinned_client:
 - [Slurm Batch Job Result Verification](slurm-batch-job-result-verification.md)
 - [Benchmark Artifact Triage and PR Splitting](benchmark-artifact-triage-pr-splitting.md)
 - [Checked-in generated artifact regeneration](generated-artifacts-stale-after-input-change-pinned-regeneration.md)
+- [Serving benchmark evidence profile validity](serving-benchmark-evidence-profile-validity.md) — use measured-shape evidence for engine comparisons.
+- [Cross-stack serving client compatibility](cross-stack-serving-client-compatibility.md) — classify client and protocol errors after requests begin.

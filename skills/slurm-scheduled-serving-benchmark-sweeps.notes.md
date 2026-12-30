@@ -66,6 +66,31 @@ and the corrected jobs started immediately. Diagnosis required reading the
 ladder-log error text, not the scheduler state: every job appeared live in
 `squeue` for one second before the step died.
 
+## Shared toolchain preflight and invalid cells (2026-12)
+
+A follow-up exact-shape serving matrix used a shared benchmark checkout and
+pinned client environments across variant jobs. Most failed cells could not
+find the shared checkout. One other cell could not find its pinned benchmark
+environment. The cells failed before request measurement and had no valid
+result artifact. The second cause prevents one batch-wide label from replacing
+per-cell log inspection.
+
+These attempts were classified as infrastructure-invalid and excluded from
+engine throughput and regression comparisons. Valid cells remained the only
+performance evidence. Each invalid cell needs the same exact-shape rerun after
+its dependency is restored and the preflight passes. Failed and rerun attempt
+records stay separate.
+
+The source evidence verifies the failure stages and classification. It does
+not contain a completed matrix rerun after the new preflight rule. The rule is
+therefore a preventive recommendation derived from the observed failures, not
+a claim that the revised preflight has already completed a live matrix.
+
+The preflight belongs in the real batch and container context. A submit-host
+path check cannot prove the job mount, pinned interpreter, client import, entry
+point, or configuration reads. One pilot must pass these checks and reach
+engine startup before the full matrix starts.
+
 ## Watcher active-state false completion (2026-12-25)
 
 A background shell watcher polled `sacct -j <id> --format=State` for each
@@ -176,3 +201,11 @@ count, the per-node total, and a positive per-replica value inside each block.
   before and during the run and defers to that entry after completion.
 - Publication triage of the retained artifacts: use
   `benchmark-artifact-triage-pr-splitting`.
+- Memory-fraction and engine-version comparisons: use
+  `serving-memory-fraction-version-regression`. That entry excludes
+  infrastructure failures from version rankings; this entry owns the scheduled
+  sweep's shared-toolchain preflight and per-cell failure-stage record.
+- Client or protocol errors after requests begin: use
+  `cross-stack-serving-client-compatibility`. This entry's infrastructure-
+  invalid class is for dependency failures before engine startup and request
+  measurement.
