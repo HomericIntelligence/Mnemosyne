@@ -71,3 +71,19 @@ prove the filesystem-specific re-force behavior of any network filesystem.
 A second review finding in the same round was a stale source-line citation in
 a documentation table. The mirrored test parameter was updated with it, and
 no test resolved the string.
+
+## Nested temporary-path fixture failure (added 2026-12-30)
+
+A focused test run failed one test assertion because an operation result was
+incomplete. The result had no created or kept entries and one warning with the
+cannot-create shape `cannot create <path> (No such file or directory)`.
+
+The test passed a nested path below a temporary root to a leaf-only directory
+helper, and the parent directory of that path did not exist. The helper uses a
+single-directory create call and does not raise. It reports the warning and
+returns an incomplete result by contract. The test source now creates the
+missing parent before the call.
+
+Evidence limit: the run recorded only the failing test result. This learning
+session did not rerun the test after the fixture change or inspect a passing
+result.
