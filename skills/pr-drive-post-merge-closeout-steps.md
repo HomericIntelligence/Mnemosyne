@@ -1,9 +1,9 @@
 ---
 name: pr-drive-post-merge-closeout-steps
-description: "Complete the remaining post-merge steps of a pull request drive when the target is already merged, and decide and prove the issue-link state before you submit the PR. Use when a drive task starts or resumes after the merge, and you must decide whether to stop with zero forge writes or to close the documented closeout steps: confirm merge and issue closure, post the merge summary, and record the lesson. Also use when you open a drive PR and must decide whether the body closes its issue with a standalone 'Closes #N' or keeps it open with 'Refs #N' because the plan defers evidence, a deploy, or an operator step to after the merge; prove the link with closingIssuesReferences before you submit. Also use when a review step completes after the merge, so a prepared change has no branch to receive it, or when a fix committed locally after the merge must be proven present in the merged tree."
+description: "Complete the remaining post-merge steps of a pull request drive when the target is already merged, and decide and prove the issue-link state before you submit the PR. Use when a drive task starts or resumes after the merge, and you must decide whether to stop with zero forge writes or to close the documented closeout steps: confirm merge and issue closure, post the merge summary, and record the lesson. Also use when you open a drive PR and must decide whether the body closes its issue with a standalone 'Closes #N' or keeps it open with 'Refs #N' because the plan defers evidence, a deploy, or an operator step to after the merge; prove the link with closingIssuesReferences before you submit. Also use when a review step completes after the merge, so a prepared change has no branch to receive it, when a review that began before the merge completes after it with a defect finding and no code change, or when a fix committed locally after the merge must be proven present in the merged tree."
 category: ci-cd
 date: 2026-10-31
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 sharing: public
 verification: execution-observed
@@ -30,6 +30,7 @@ tags: [pull-request, merge-state, review-drive, post-merge, closeout, lesson, ze
 - You must decide between a zero-write stop and the remaining closeout writes.
 - A prior session merged the pull request, but you cannot tell which closeout steps it finished.
 - The linked issue may still be open, closed as not-planned, or unlinked.
+- A review that began before the merge completes after the merge with a concrete defect finding and no prepared code change.
 
 ## Verified Workflow
 
@@ -113,6 +114,16 @@ git rev-parse <default-branch>:<changed-path>
   executable bit, does not show in a text comparison. A whole-tree search shows absence, but
   a presence claim needs a metadata read at the merge commit.
 
+A late review can report a finding instead of a prepared change. Do not reopen the merged
+pull request, post a new verdict, or re-apply the review-state label. Leave the merged review
+record as issued. Put the finding in one focused follow-up issue with its reproduction, the
+affected merged commit, and acceptance criteria. Add a short link comment on the merged pull
+request only when traceability needs it; a blocker comment adds no value. If the finding
+contradicts the merged review, state the contradiction in the follow-up issue. The zero-write
+[stop rule](pr-drive-stop-on-already-merged.md) applies when a drive reaches an already-merged
+target at its first binding read; this branch applies when a review was in flight before the
+merge and produced new information after the merge.
+
 If the linked issue is open after the merge, record that finding on the pull request or look
 for an authorized owner. Do not close an unrelated issue to make the state look complete.
 
@@ -155,6 +166,7 @@ Decision table for a merged target:
 | Merged; a ready change has no local commit yet | Create the change now, in an isolated worktree at the merge commit. Then report it as local work |
 | Merged; a local commit holds a change and the source branch is deleted | Compare the changed paths at the merge commit. Prove delivery or name the missing change with the local commit identifier |
 | Merged; a whole-tree search shows a change is absent, but the change could be file metadata | Report the missing change with a local commit. Do not edit the shared checkout to add it |
+| Merged; an in-flight review finishes with a defect finding and no prepared change | Open one focused follow-up issue; do not reopen the pull request or post a new verdict; add a short link comment only if traceability needs it |
 
 ### Expected Output
 
@@ -165,7 +177,9 @@ A closeout report contains:
 - the linked issue state and its closure reason;
 - each closeout step and its evidence;
 - each local-only change with its commit identifier, or the merged-tree comparison that
-  proves its delivery; and
+  proves its delivery;
+- a late review finding in one focused follow-up issue, with no duplicate verdict and no
+  reopened merged pull request; and
 - the lesson outcome, with a pull request link or a recorded limit.
 
 ## Verified On
@@ -174,6 +188,7 @@ A closeout report contains:
 | --------- | --------- | --------- |
 | Agent session | Pull request drive that resumed after a merge | [Case notes](./pr-drive-post-merge-closeout-steps.notes.md) |
 | Agent session | Drive PR that used `Refs` under an approved plan and proved it with the API | [Case notes](./pr-drive-post-merge-closeout-steps.notes.md) |
+| Anonymized software setup | Independent review completed after the merge with one edge-case defect finding; the merged GO record stayed as issued, one focused follow-up issue tracked the defect, and the merged pull request received only a short link comment. | The review started while the pull request was open; the merge completed first. The review found no merge-blocking issue and reproduced the edge-case defect on the merged head. |
 
 ## References
 
