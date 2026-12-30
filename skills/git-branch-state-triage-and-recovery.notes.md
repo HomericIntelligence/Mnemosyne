@@ -22,6 +22,7 @@ Supporting cases for
 | Closed PR replacement after head-fork deletion | Anonymized internal session | verified-local | Owner deleted the head fork; both PRs auto-closed and `gh pr reopen` returned `GraphQL: Could not open the pull request (reopenPullRequest)` even after a same-named fork was re-created, because the PRs' head binding pointed at the deleted repository identity. Recovered each head from the surviving local clone, verified tips matched the recorded `headRefOid` values, pushed to the new fork, and opened replacement PRs linking the closed ones as superseded |
 | Bulk local-only branch inventory cleanup | Anonymized single-maintainer automation repository | verified-local | 137 local branches reduced to 85. 52 retired: 16 by `git branch -d` where ancestry held, 36 by backup ref plus `git branch -D`. 30 merged branches stayed undeletable because worktrees held them. 52 branches with no PR and 2 with open PRs were kept |
 | Owner-mandated bulk retirement of tidy leftovers | Anonymized single-maintainer repository; delegated branch tidy with per-branch rebase failures, user-directed cleanup directive | verified-local | 222 of 439 branches deleted (217 remain). Keep set: 216 worktree-attached branches, trunk branches, and 8 open-PR heads. Zero deletion errors. Deleted-branch→SHA map written before the delete; restore path `git branch <branch> <sha>` |
+| Remote bulk retirement with batched exact leases | Anonymized single-maintainer automation repository; owner-mandated cleanup with a parallel cleanup active | verified-local | Batched exact-lease pushes skipped already-gone heads, preserved a branch created afterward by active work, and backed up deleted local, remote, and orphaned tracking refs under a retired namespace with a branch-to-object map |
 
 ## Detailed Verification
 
@@ -108,8 +109,20 @@ candidate lists were validated by diffing set enumerations instead of single-sho
 The numeric record that reproduces the troughing invariant: 439 branches before, 222 deletions,
 217 branches after, with zero retention errors from the set arithmetic.
 
+The remote bulk-retirement case extended the owner-mandated keep-set rule to remote heads, local
+heads, and orphaned non-origin remote-tracking refs. Before deletion, the pass wrote backup refs
+in a dedicated retired namespace and a durable branch-to-object map. Deletion pushed small
+batches, each with one exact `--force-with-lease=refs/heads/<name>:<oid>` per ref and the matching
+deletion refspec. A concurrent cleanup removed many heads between setup and execution; the fresh
+live enumeration skipped heads already gone or moved, and a branch created after the enumeration
+by active work was reported and preserved rather than matched by pattern. Local deletion used
+`git branch --delete --force` after the backup, so worktree-held branches still refused deletion.
+
 ## Provenance
 
+- Delivery branch: `skill/branch-retirement-bulk-leases`
+- Delivery base: `c0ad8155c4ae0cb84e2d1ec6de05f1f9c50f19d6` (remote default-branch head; local checkout was one unrelated commit ahead)
+- Old/new version: `2.10.0` → `2.11.0`
 - Delivery branch: `skill/branch-retirement-tidy-leftovers`
 - Delivery base: `c5f230c50dd29bda0d3f11b8cbe6714f0b50d54c` (default branch revision, verified write mode)
 - Old/new version: `2.9.0` → `2.10.0`

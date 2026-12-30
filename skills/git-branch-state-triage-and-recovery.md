@@ -5,10 +5,10 @@ description: >-
   or contaminated stacked branches, and retire classified work safely. Use before rebasing,
   discarding, replaying, opening a PR, or deleting stale branches when branch identity, ancestry,
   PR ownership, the unique patch, or the remote retirement state is uncertain. Also use for a
-  bulk local-branch inventory cleanup.
+  bulk local or remote branch retirement cleanup.
 category: tooling
 date: 2026-10-13
-version: "2.10.0"
+version: "2.11.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: verified-local
@@ -343,6 +343,25 @@ portability traps apply on macOS BSD userland: `xargs` has no `-a` and `grep` ha
 lists by pipe and validate set intersections before trusting an empty result (an empty
 intersection proves nothing on its own). `git worktree list --porcelain` prints branch holders as
 full refs; strip the `refs/heads/` prefix before the set operations.
+
+For remote bulk retirement, take a fresh `git ls-remote --heads origin` enumeration immediately
+before deletion. Send exact-lease deletions in small batches; one `git push` can carry several
+`--force-with-lease=refs/heads/<name>:<oid>` options with their matching deletion refspecs:
+
+```bash
+git push origin \
+  --force-with-lease=refs/heads/<branch-a>:<oid-a> \
+  --force-with-lease=refs/heads/<branch-b>:<oid-b> \
+  :refs/heads/<branch-a> :refs/heads/<branch-b>
+```
+
+If a batch fails, retry one branch at a time with the same exact lease, skip any name that a
+parallel cleanup already deleted or moved, and do not force it. Delete only names from the
+approved record; preserve and report a branch that appears after the record because active work
+created it. Before deletion, save backup refs in a dedicated retired namespace and record the
+branch-to-object map for deleted local heads, remote heads, and orphaned non-origin
+remote-tracking refs. Use `git branch -D` for local branches after the backup so worktree-held
+branches still refuse deletion, then prune origin tracking refs.
 
 Report the branch counts before and after and the location of the recorded map, together with any
 remote retirement enumerations.
