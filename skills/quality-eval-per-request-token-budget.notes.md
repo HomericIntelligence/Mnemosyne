@@ -41,3 +41,24 @@
 
 - Final published sweep: 49 builds over four model families, five suites, 32,768-token
   slots, temperature 0, no artificial max_tokens.
+
+## Capacity-limited deltas between builds (2026-12-30)
+
+Two cross-build comparisons in the same campaign showed that a score delta read without a
+generation-shape check is not a quality effect.
+
+- A baseline build and a quarter-precision build of a large MoE family on a knowledge
+  suite (n = 12,032): the baseline median output was 81K characters with 7,190/12,032
+  (59.8%) rows finishing with `length`; the quant median was 4.8K characters with
+  5,069/12,032 (42.1%) `length` rows. The quant scored higher (0.567 vs 0.467). The
+  delta measured generation shape at the slot, not quality.
+- A baseline build and a 4-bit K-quant build of a dense 7B-scale family on the same suite
+  (n = 12,032): the baseline median was 1.3K characters with 10,794/12,032 (89.6%) rows
+  finishing with the normal stop token; the quant median was 1.5K characters with
+  4,212/12,032 (35.0%) rows finishing with `length`. The baseline scored higher
+  (0.720 vs 0.603). The delta is partly truncation, not quantization damage.
+- In both cases the reasoning suite (n = 1,319) showed far fewer `length` rows, so the
+  truncation confound is suite-specific; check per suite, never one number for the run.
+- When a table compares builds, record per-suite median/mean output length and the
+  `length` share next to the delta (the main entry's step 6). Read the delta as a
+  quality effect only when the generation-shape distributions are comparable.
