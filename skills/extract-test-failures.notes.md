@@ -33,8 +33,36 @@ The source adds reporting branches that generic log extraction did not state:
 3. Freeze the exact command and scope when the caller asks for a read-only test
    run.
 
+## Additional observation: captured warning without a traceback
+
+A second read-only test-runner request named one exact test command and
+prohibited edits and other tests. The command ran once and produced two
+assertion failures and many passing tests.
+
+Each failure included a captured warning from an application exception boundary.
+The warning named an exception class and message but included no traceback or
+exception cause. The log record location was a shared warning helper, not the
+catch site. Read-only source inspection found the broader operation that caught
+the exception and converted it to a warning, but the captured output did not
+expose the original raise site. The request limited the run to one command, so
+no additional test ran to reproduce the traceback.
+
+The report kept four items separate:
+
+- failed assertion locations from the failure traceback;
+- the warning message and its log record location;
+- the catch site visible in source;
+- the original raise location, marked as unavailable.
+
+## Additional reusable change
+
+Add a read-only reporting branch: a log record source location identifies where
+the warning was emitted, not where the exception was raised. State when
+traceback evidence is absent instead of assigning a raise location. Read source
+only within the permitted scope to identify the catch boundary.
+
 ## Verification limit
 
-One read-only run observed this report shape. The lesson covers failure
-extraction and report structure. It does not cover repair of either failure or
-a regression baseline comparison.
+Two read-only test runs observed this report shape. The lesson covers failure
+extraction and report structure. It does not cover repair of a failure, a
+regression baseline comparison, or a later validation run.
