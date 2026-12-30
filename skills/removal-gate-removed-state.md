@@ -18,7 +18,7 @@ tags: [removal-gate, retirement, absent-state, control-run, test-matrix, configu
 | ------- | ----- |
 | **Date** | 2026-12-30 |
 | **Objective** | Gate removal or retirement of an optional runtime component on a test run that omits it, and make the tested configuration clear in the result matrix. |
-| **Outcome** | Operational. A documentation review corrected an ambiguous test matrix, restated removal gates in terms of component-absent runs, and added a missing gate for a multi-mount component. No live removal campaign ran in that session. |
+| **Outcome** | A documentation-only review found a removal gate that named with-component runs, a test matrix with no tested-state column, and a missing gate for a multi-mount component. No page edit and no live run occurred in the review; the fixes are pending in the PR under review. |
 
 A passing test that keeps a component in place proves the retained
 configuration. It does not prove that removal is safe. A removal decision
@@ -139,7 +139,7 @@ matrix_columns:
 
 | Project | Context | Details |
 | --------- | --------- | ------- |
-| A private serving platform | Documentation review of a runtime-overlay test campaign, 2026-12-30 | A documentation-only matrix and removal-gate correction from review findings; no live campaign run executed. Details generalized in [notes](./removal-gate-removed-state.notes.md). |
+| A private serving platform | Read-only documentation review of a runtime-overlay test matrix, 2026-12-30 | The review verified the matrix, gate, and cookbook citations and raised the removal-gate finding; no page edit or live campaign run occurred. Details generalized in [notes](./removal-gate-removed-state.notes.md). |
 
 ## References
 

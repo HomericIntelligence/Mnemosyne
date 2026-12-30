@@ -5,30 +5,36 @@ identifiers are generalized.
 
 ## Source engagement
 
-A documentation-only change recorded an inventory of runtime overlay mounts,
-candidate images, and a test matrix for a campaign that had not started. The
-page stated removal gates for three overlay pools but omitted one multi-mount
-pool. Review also flagged that the gate named live-image runs that appeared to
-include the overlay mount. The matrix showed the production overlay list and
-the tested image digest, but it had no column for the tested mount state.
+A documentation-only review of a runtime-overlay candidate-image test page
+found three defects:
+
+- The removal gate for two pools named live-image runs whose test
+  configuration kept the overlay mount installed, so the gate could never
+  exercise the removed state. The candidate runs designed to prove removal
+  were not submitted.
+- The test matrix showed the production overlay list and the tested image
+  digest, but it had no column for the tested mount state, so a reader had
+  to infer whether a run removed the mount.
+- One multi-mount pool had no removal gate.
+
+The review was read-only. The page and the cookbook evidence were not
+changed, no test ran, and no build was executed.
 
 ## Evidence and fix
 
-- Prepared test configurations from the campaign harness showed that the runs
-  named by the gate had removed the test mount list. The generated scheduler
-  commands contained only the weights mount. The ambiguity came from the
-  documentation table, not the test configuration.
-- The page was changed to add an explicit tested-mount column, label the
-  production baseline column, and state that controls keep the production
-  mount while candidate runs remove it.
-- The removal gate was restated in terms of component-absent runs on the live
-  base, with additional no-mount runs required on the new base when the change
-  moves images.
-- The omitted multi-mount component got a gate that requires its no-mount run,
-  a rule that the mount set is removed together, and a keep-all fallback with
-  a recorded missing-file list when the run fails.
-- No live removal run was executed in this session. Validation was limited to
-  a strict documentation build, table checks, and diff checks.
+- The page's removal-gate section named live-image runs 1, 2a, and 4, whose
+  tested configuration kept the overlay mount, and omitted the
+  component-absent runs designed to retire the mount. The removal gate for the
+  other pool correctly named its no-mount run. Verified against the page's
+  test matrix and the cookbook mount declarations.
+- The matrix showed the production overlay list and the tested image digest
+  but no tested-state column, and the removal section named no gate for the
+  multi-mount pool.
+- No gate was passed and no run was started. The page changes are pending in
+  the PR under review.
+- Validation was read-only inspection: the page's matrix, gate, and cookbook
+  and contract-test citations were checked against the repository. No build,
+  test run, scheduler command, or live removal run was executed.
 
 ## Disposition and duplicate check
 
@@ -40,8 +46,10 @@ Merged corpus candidates checked: `evidence-gated-record-retirement`,
 `layered-artifact-removal-verify-fallback-content`, and
 `derived-artifact-gate-non-vacuity`. None covers a removal gate that must run
 the component-absent state, with an explicit tested-state matrix column and
-control-run exclusion. Open-PR review inspected titles and changed flat skill
-files for the first 200 open pull requests and diff-inspected related removal,
-test-matrix, and evidence-gate candidates. None targets this intent. The
-open-PR list is limited to 200 entries, so later open pull requests were not
-checked. Disposition: `create` one entry with notes.
+control-run exclusion. Open-PR listing inspected all 200 listed open pull requests by title and
+changed flat skill files. Only two touch removal-adjacent targets
+(#4774 on a policy-field-removal skill, #4730 on a deprecated-API
+removal-plan review), and neither covers this intent; both are distinct. No
+open PR targets this intent except this PR itself. The tool returned exactly
+200 entries at the limit, so later open pull requests beyond the tool's
+listing were not checked. Disposition: amend this entry (existing PR #4868) with the corrected evidence and duplicate-check record; do not create a second entry for the same intent.
