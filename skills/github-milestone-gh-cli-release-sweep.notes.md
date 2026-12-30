@@ -162,3 +162,27 @@ entry `github-release-board-realignment` still phrases the rule as "use
 midday UTC; read back the date"; its read-back-the-date guidance remains
 correct, and its midday example is harmless because the time component does
 not survive the write.
+
+## Milestone membership list state (2026-11)
+
+A membership report asked for all issues in one release milestone as one
+comma-separated line. The working command was:
+
+```bash
+gh issue list --milestone "<title>" --state all --limit 1000 \
+  --json number --jq '[.[].number] | join(",")'
+```
+
+The command returned 181 member issue numbers. The milestone membership
+contained closed issues. `gh issue list --help` reports `--state` as
+`{open|closed|all} (default "open")`, so a membership query without
+`--state all` omits closed members without an error. The default row limit
+is 30, so the explicit high `--limit` is also necessary; 181 rows exceed the
+default page.
+
+Limits: one milestone and one invocation. The row count was below the
+1,000-row limit in this observation. A row count equal to the limit still
+does not prove completeness. Follow the capped-list rule in
+`github-issue-census-live-state`: paginate when the count reaches the limit.
+`gh issue list --milestone` does not return pull requests; list pull-request
+members separately.
