@@ -91,3 +91,46 @@ golden mechanism.
 
 The local run was not repeated in a fresh virtual environment. The blob-identity
 comparison and the green run made that step unnecessary for the verdict.
+
+
+## Required-gate scope evidence face (v1.6.0 case, 2026-12-30)
+
+### Observed sequence
+
+A focused type check on the changed production source files passed, and the focused
+test suites passed with 275 tests. The pull-request body reported the type check and
+the lint gate as clean. The required lint job at the exact head failed.
+
+### Cause
+
+The required lint job ran the repository pre-commit hook set over all files. Its
+type-check hook reported one error in a new regression test: the test reached a
+module attribute through the module object, but the module did not explicitly
+export that attribute. The focused type check did not include the test file, so it
+could not see this error.
+
+The failed job log gave the hook name, the test file, the line, and the
+`attr-defined` diagnostic. A local run of the same type-checker command on the new
+test file reproduced the error. The production fix at this head was correct; the
+new test line was the only red required check.
+
+### Decision value added over v1.5.0
+
+The earlier rules cover a local red against a green hosted run, a local red against
+a green run at another commit, and pending hosted runs. They do not cover a focused
+local check that is green on a narrow file set while the required gate is red on a
+wider file set. The new rule supplies the probe (read the failed required job log,
+then run the gate's own hook over all changed files, including tests) and the stop
+condition (a required-gate failure in a test file is a blocking finding, not an
+unrelated failure).
+
+### Disposition
+
+The exact-head review reported NO-GO with the test file and line. The production
+fix met the acceptance criterion, and the earlier review threads were resolved.
+The required lint job was red, so the head could not receive approval.
+
+### Limit
+
+The local reproduction used the type-checker command on the single test file. The
+container job output supplied the full gate result.

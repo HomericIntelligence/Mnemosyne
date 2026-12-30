@@ -1,13 +1,13 @@
 ---
 name: agents-pr-review-evidence-discipline
 license: BSD-3-Clause
-description: "Use PR-head evidence for rename reviews, reproduce a review finding before remediation, classify the evidence face when a node fails locally but is green in CI (including blob-identity binding when the head's own CI is pending), avoid unnecessary follow-up commits, and prove every added fix or regression test with a before/after result."
+description: "Use PR-head evidence for rename reviews, reproduce a review finding before remediation, classify the evidence face when a node fails locally but is green in CI (including blob-identity binding when the head's own CI is pending), match the required gate's file scope before you call a focused local check clean, avoid unnecessary follow-up commits, and prove every added fix or regression test with a before/after result."
 category: tooling
 date: 2026-07-11
-version: "1.5.0"
+version: "1.6.0"
 user-invocable: false
 verification: verified-local
-tags: [pr-review, evidence-tagging, branch-vs-tip, dry-thrash, auto-merge, code-review, adr-014, verified-local, verified-ci, chore-rename, remedy-proof, mutation-check, regression-test, review-finding-reproduction, false-positive, blob-identity, pending-ci-run, setup-step-hang]
+tags: [pr-review, evidence-tagging, branch-vs-tip, dry-thrash, auto-merge, code-review, adr-014, verified-local, verified-ci, chore-rename, remedy-proof, mutation-check, regression-test, review-finding-reproduction, false-positive, blob-identity, pending-ci-run, setup-step-hang, gate-scope, whole-tree-typecheck, test-file-type-error]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/agents-pr-review-evidence-discipline.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -20,7 +20,7 @@ history-cleanup-date: "2026-09-20"
 |-------|-------|
 | **Date** | 2026-07-11 |
 | **Objective** | Codify the review-evidence rules learned during the HomericIntelligence rename-sweep (ADR-015 + ADR-016) review cycle, so future agents don't repeat the same overclaim / false-positive patterns. |
-| **Outcome** | Seven rules: PR-head evidence, evidence tagging, dry-thrash avoidance, remedy proof, auto-merge isolation, environment-face separation (with blob-identity binding for a pending head run), and review-finding reproduction. Apply on every PR review where a verdict or remediation depends on evidence. |
+| **Outcome** | Eight rules: PR-head evidence, evidence tagging, dry-thrash avoidance, remedy proof, auto-merge isolation, environment-face separation (with blob-identity binding for a pending head run), review-finding reproduction, and required-gate scope matching. Apply on every PR review where a verdict or remediation depends on evidence. |
 | **Verification** | verified-local (file-only; no CI observation on the rules themselves) |
 | **History** | [changelog](https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/agents-pr-review-evidence-discipline.history) |
 
@@ -36,6 +36,8 @@ history-cleanup-date: "2026-09-20"
 - A test fails locally at the default-branch head, the hosted run for that head is
   pending, stalled, or absent, and you are about to report the head as red.
 - A hosted run keeps test shards in progress much longer than their normal duration.
+- A focused local type check or lint passes on changed source files, but the required lint job uses a whole-tree hook that also checks the changed tests.
+- A required check fails only in a new test file, and you must decide whether the verdict is blocked.
 - Deciding whether an added regression test proves the behavior it names.
 - A review comment asserts a contradiction, a count mismatch, or a failing command,
   and you are about to change the artifact to satisfy it.
@@ -73,6 +75,10 @@ gh api repos/<owner>/<repo>/contents/<path>?ref=<green-sha> --jq .sha
 # 7. List pending jobs and the step that holds each one
 gh api repos/<owner>/<repo>/actions/runs/<run-id>/jobs \
   --jq '.jobs[] | select(.conclusion == null) | {name, open: [.steps[] | select(.status != "completed") | .name]}'
+
+# 8. Read the failed required job log and run the gate hook on every changed file
+gh run view --repo <owner>/<repo> --job <job-id> --log | grep -E 'Failed|error:'
+<gate-owned hook command> <changed source and test files>
 ```
 
 ### Detailed Steps
@@ -152,6 +158,8 @@ gh pr merge 444 --auto --rebase --repo HomericIntelligence/Agamemnon
 
 **Concrete example from this session:** a reviewer reported that two rows gave different test counts for the same commit. The exact test command on the reviewed head returned the count already in the document. The response cited the command and the output. The document did not change.
 
+8. **Match the required gate's scope before you call a check clean.** A focused local command can pass while the required gate fails. A whole-tree hook type-checks new test files too. When a PR body says a type check, lint, or format check is clean, confirm the file scope and the hook that the required job runs. Run the gate's own hook over every changed file, including tests. Read the failed required job log for the hook name and the file and line. A required check that fails in a new test file is still a blocking defect: post NO-GO and cite the file and line. Do not treat it as an unrelated, cosmetic, or flaky failure.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -163,6 +171,7 @@ gh pr merge 444 --auto --rebase --repo HomericIntelligence/Agamemnon
 | 5 | Accepted a passing test as proof of a regression guard | The test passed before and after the change, so it proved nothing | Run the new test at the base commit and at the head; report a fix only with both results |
 | 6 | Edited an artifact to satisfy a reviewer's count-mismatch claim without running the cited command | The exact command returned the count already recorded, so the edit would have made the record wrong | Reproduce the finding on the reviewed head first. Answer a false finding with the command and output; keep the artifact unchanged |
 | 7 | Reported the default-branch head as red from a local module run (3 failed, 375 passed) while the head's hosted run was still in progress | The failing test, template, and lockfile had the same blob SHAs as a hosted-CI-green pull-request head that passed all shards. The 6 pending shards had run for more than 65 minutes with the runner package-install step still `in_progress`. The failures were an environment face, not a head defect | Bind a green hosted run to the failing files by blob SHA before you report a head as red. Read pending job steps to tell a setup-step hang from a test failure |
+| 8 | Accepted a focused type check on the changed source files as proof that the required lint gate was clean | The required lint job ran a whole-tree hook that also type-checked the new regression test. The test named a module attribute that the module did not export, so the required lint job failed at that test line | Match the gate's file scope and hook. Run the gate hook over changed source and test files before a GO. A required-check failure in a test file blocks the verdict |
 
 ## Results & Parameters
 
@@ -178,6 +187,7 @@ gh pr merge 444 --auto --rebase --repo HomericIntelligence/Agamemnon
 | Node red locally, head CI pending or absent, a green commit has the same failing-file blob SHAs | Cite the matching blob SHAs and the green run; report the local failure as an environment face. Report long-pending shards as stalled, not red | `verified-local` (state the blob binding and the green CI) |
 | PR with a defect that needs a fix or a new guard test | Push the smallest correct commit, run the new test at the base and at the head | `GO after this fix` plus both run results |
 | Review finding asserts a contradiction, count mismatch, or failing command | Run the cited check on the reviewed head. If false, reply with the command and output and keep the artifact unchanged; if true, fix and show before/after | `verified-local` or `verified-ci` as observed |
+| Focused local check passes, but a required gate fails in a changed test file | Read the failed job log for the hook and file. Run the gate hook over all changed files. Post NO-GO with the file and line | `verified-ci` when the red required gate is observed, or `verified-local` after the gate hook is reproduced |
 
 ### Naming
 
@@ -194,3 +204,4 @@ gh pr merge 444 --auto --rebase --repo HomericIntelligence/Agamemnon
 | HomericIntelligence/* | 12-PR rename sweep | Cross-repo evidence tagging audit |
 | A private repository | A review comment claimed a count mismatch at the reviewed head | The exact command returned the count already recorded; the reply cited it and the artifact stayed unchanged. |
 | A private repository | Local module run at the default-branch head failed while the head's hosted run was pending | The failing files had the same blob SHAs as a CI-green pull-request head, and the pending shards were hung on a package-install step. Treated as an environment face |
+| A private repository | A focused type check on changed source files passed, but the required lint job failed in a new regression test | The lint job used a whole-tree type-check hook. The new test named an unexported module attribute. Reproduced locally and reported as a blocking finding at the exact head |
