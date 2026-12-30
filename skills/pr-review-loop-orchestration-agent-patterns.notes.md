@@ -39,6 +39,16 @@ used a restored-writer re-entry path and independent conflict budget, and requir
 remote drift. Required checks passed before a normal merge; duplicate plan publication was treated
 as benign ownership loss.
 
+## Review channel and zero-thread GO gate
+
+One independent pull-request review at a rebased exact head found no blocking defect and three
+non-blocking findings. The reviewer put the findings in the review summary body with severity labels
+and posted no inline comments. The public review contract applied GO because the review-thread count
+was zero. An inline comment for any of those findings would have opened an unresolved thread and
+blocked the label. The reviewer confirmed the behavior with focused tests on an isolated export of
+the exact head and exact-head required checks. This evidence is verified-local for the channel rule;
+the repository checks verify the reviewed change, not this skill rule.
+
 ## Provenance
 
 - Superseded main SHA-256:

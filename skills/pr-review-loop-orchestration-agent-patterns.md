@@ -1,9 +1,9 @@
 ---
 name: pr-review-loop-orchestration-agent-patterns
-description: "Use when implementing or debugging an agent-driven PR review/fix loop: progress must be commit-gated, GO convergence bounded, inline comments diff-valid, review evidence fully paginated, branch/head identity live-bound, pre-existing threads disposed before a fresh panel, non-blocking threads correctly dispositioned, and merge conditional on the reviewed head."
+description: "Use when implementing or debugging an agent-driven PR review/fix loop: progress must be commit-gated, GO convergence bounded, inline comments diff-valid, review evidence fully paginated, branch/head identity live-bound, pre-existing threads disposed before a fresh panel, non-blocking threads correctly dispositioned, non-blocking findings kept out of inline threads when threads gate GO, and merge conditional on the reviewed head."
 category: ci-cd
 date: 2026-08-08
-version: "2.3.0"
+version: "2.4.0"
 license: BSD-3-Clause
 verification: verified-ci
 user-invocable: false
@@ -12,7 +12,8 @@ tags: [implement-review-loop, review-thread-resolution, commit-gated-progress,
   graphql-review-threads, go-only-short-circuit, headrefname, ci-gate-owns-policy,
   state-skip-on-exhaustion, out-of-scope-thread-disposition, head-bound-review,
   connection-pagination, reviewed-head-rebind, rebase-conflict-budget,
-  duplicate-plan-ownership, homericintelligence]
+  duplicate-plan-ownership, homericintelligence, nonblocking-summary-body,
+  zero-unresolved-thread-go-gate]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/pr-review-loop-orchestration-agent-patterns.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -41,6 +42,7 @@ The full superseded source is in
 - Existing PR discovery assumes an issue-derived branch rather than `headRefName`.
 - Review duplicates a policy already enforced by a required CI gate.
 - Non-blocking/out-of-scope comments are incorrectly edited or marked addressed.
+- A GO gate requires zero unresolved review threads, and the review has non-blocking findings.
 - Review evidence can span multiple pages or nested comment connections.
 - The reviewed head changes, becomes behind/conflicting, or is merged from a queue.
 - A fresh review launch ends in seconds without agent jobs and routes to remediation because the pull request already has an unresolved review thread.
@@ -160,6 +162,23 @@ If a requested edit violates an approved guard—such as a required count not in
 guard and create/link a follow-up instead. An empty addressed set is a valid no-op when all comments
 were correctly deferred.
 
+### 7a. Put non-blocking findings in the review body when threads gate GO
+
+A review verdict can require zero unresolved review threads before it can apply a GO label. An
+inline review comment opens a review thread. An inline comment for a non-blocking finding therefore
+creates a thread that blocks the same verdict.
+
+1. Classify each finding as blocking or non-blocking before you publish the review.
+2. Put blocking findings in inline comments at the exact changed line. Put non-blocking findings,
+   such as minor nits, documentation-count errors, or test-coverage suggestions, in the review
+   summary body with an explicit severity label.
+3. Use one review publication for the summary and the inline comments. The reviewer still posts one
+   batched review.
+4. Read the thread snapshot after publication. If an inline comment is non-blocking, reply with its
+   disposition and resolve it before you apply GO.
+5. Do not expect a zero-thread gate to ignore an open minor thread. Do not omit a non-blocking
+   finding only to keep the thread count at zero; record it in the summary body.
+
 ### 8. Validate GraphQL against the live schema
 
 Do not guess mutation fields. Introspect the live schema or use documented leaf selections before
@@ -218,6 +237,7 @@ squash OID, and complete thread disposition snapshot.
 | Resolve every comment by editing | Resolve every comment by editing | Violates scope and follow-up semantics | Record explicit no-edit dispositions |
 | Merge after head drift | Merge after head drift | GO no longer covers the code | Rebind and re-review exact head |
 | Start a fresh panel over an unresolved bot thread | The launch ended in seconds with a remediation disposition and zero agent jobs; no reviewer ran | The open thread short-circuited the stage before panel start; a new panel does not clear existing threads | Resolve or reply to pre-existing threads first; check open threads when a launch produces zero reviewer jobs |
+| Inline comment for a non-blocking finding under a zero-thread GO gate | Posted a minor finding as an inline review comment on a clean head | The inline comment opened an unresolved thread, so the review could not apply GO without a thread resolution round | Classify findings before publication; put blocking findings inline and non-blocking findings in the review summary body |
 
 ## Results & Parameters
 
@@ -249,3 +269,6 @@ thread bodies, expected commands/tests, commit requirements, and the iteration b
 - PR automation host: 2026-12-18 pre-existing-thread short-circuit: a bot thread on a changed line
   made a review launch exit before panel start with zero agent jobs; after a fix and thread
   resolution, the next launch ran the panel and returned a verdict. Verified-local.
+- PR review channel selection: on a clean head, non-blocking findings in the review summary body
+  opened zero threads and permitted GO under a zero-unresolved-thread gate; an inline comment
+  would have opened a blocking thread. Verified-local.
