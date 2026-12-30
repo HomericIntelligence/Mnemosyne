@@ -33,6 +33,11 @@ Supporting evidence for the main entry. All names, hosts, paths, job identifiers
 - The node had the Linux default ephemeral range (32768-60999) and no reserved ports. The engine port was inside that range.
 - The owners were visible because the check ran as the same user inside an allocation on the node.
 
+Recovery:
+
+- The first two starts failed at the same bind, about 12 minutes apart.
+- The placement logic takes the next port block after two consecutive failed starts on one block. The third start used that block, bound, and served requests.
+
 Verification limits:
 
 - The socket table was not read at the instant of the failed bind. The cause is the best explanation of the evidence, not a captured fact.

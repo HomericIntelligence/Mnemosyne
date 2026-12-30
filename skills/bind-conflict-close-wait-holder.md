@@ -16,7 +16,7 @@ tags: [bind-conflict, EADDRINUSE, CLOSE-WAIT, ephemeral-port, source-port, ip_lo
 | ------- | ------- |
 | **Date** | 2026-12-30 |
 | **Objective** | Find who blocks a port when bind fails with EADDRINUSE but the port looks free, and choose a recovery path. |
-| **Outcome** | Diagnosis only. Two holder shapes were seen: a CLOSE-WAIT accepted connection with an invisible owner, and outbound connections that used the listen port as their source port. |
+| **Outcome** | Two holder shapes were seen: a CLOSE-WAIT accepted connection with an invisible owner, and outbound connections that used the listen port as their source port. The second case recovered when the workload moved to another port. |
 
 ## When to Use
 
@@ -86,7 +86,7 @@ sysctl -w net.ipv4.ip_local_reserved_ports=8080,8090-8099
 7. Choose a recovery path with the owner:
    - Free the port: privileged identification, then reap or restart the holder. A pooled client can hold its connection for days; a restart of a request router or gateway affects its users.
    - Stop the cause of a source-port collision: reserve the listen ports, or move them below the ephemeral range.
-   - Move the workload: re-register or re-place the slot on another node or port.
+   - Move the workload: re-register or re-place the slot on another node or port. A placement that takes the next port block after repeated failed starts recovers on the same node, with no change to the client or the kernel.
    - Let the scheduler place a replacement elsewhere. Verify placement constraints first. A ledger row that pins the port keeps hitting the blocked port when a retry lands on the same node.
 8. Do not restart-loop a daemon against a held port. Every retry fails the same way. Backoff only delays the same outcome and hides the real blocker.
 
@@ -124,7 +124,7 @@ ss -tanp: local PORT -> peer service port      -> source-port collision; check i
 | Project | Context | Details |
 | --------- | --------- | --------- |
 | An internal multi-model inference gateway | Production donation-slot diagnosis, December 2026 | A compute node's engine port stayed blocked across eight launch attempts. The all-state check found a CLOSE-WAIT holder with one unread segment and no visible owner. The peer address resolved to a second node. A stale ledger record first misdirected the diagnosis. Privileged identification was handed to the node owners. See [notes](bind-conflict-close-wait-holder.notes.md). |
-| An internal multi-model inference gateway | Engine launch failure on a node shared with the request router, December 2026 | A bind failed with `EADDRINUSE` on a port inside the ephemeral range. Later all-state checks showed outbound connections with that local port. The state at the instant of failure was not captured, and no fix was applied. |
+| An internal multi-model inference gateway | Engine launch failure on a node shared with the request router, December 2026 | A bind failed with `EADDRINUSE` on a port inside the ephemeral range. Later all-state checks showed outbound connections with that local port. The state at the instant of failure was not captured. After two failed starts, placement moved to the next port block, and the third start served requests. |
 
 ## References
 
