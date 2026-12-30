@@ -576,3 +576,29 @@ merge record is false.
 
 Limit: one dispatch, read-only. No de-shallowing fetch was attempted on the shared
 checkout. No private identifiers are retained.
+
+## v3.27.0 — the named mechanism must surface the classified states (2026-12-30)
+
+Source evidence: one plan review of a monitoring change that promised classified dependency
+readiness (missing, unreadable, rejected, unreachable) and an operator readiness record.
+
+Observation (generalized):
+
+- The plan reused the canonical credential reader for its classification table. The reader
+  wrapped a missing file and every descriptor-check failure into one wrapped error, so the
+  planned states could not be observed through the named mechanism.
+- The flow's primary path answered from a control-style route without the credential. The
+  planned shared probe followed control-first precedence, so the readiness record would read
+  healthy with the credential absent; the issue's core acceptance criterion (a missing
+  dependency visible as an unambiguous status) could not be met as written.
+- The same collapse reached the CLI provisioning gate: one error type would make a genuinely
+  missing file indistinguishable from an unreadable one, so an initial-creation branch could
+  overwrite a malformed credential.
+
+Rule applied: when a plan classifies states or records a readiness status, verify that the
+named mechanism surfaces the distinct states and that the record is computed independently of
+a production path that bypasses the dependency. Record the mechanism, the canonical identity,
+and the test that proves the record fires when the bypassing path succeeds.
+
+Limit: one plan review round, read-only; no implementation was performed. No private
+identifiers are retained.
