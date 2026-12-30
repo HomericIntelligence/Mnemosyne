@@ -22,6 +22,35 @@
   administrative root's permissions, and adding the executor to the service
   group.
 
+## Follow-Up Implementation
+
+- A later change in the same serving platform made approved-root mount
+  emission usage-driven. The shared container-mount builder kept the complete
+  approved root set, including optional roots gated by boolean opt-in flags,
+  for permission validation. After validation it emitted only approved roots
+  that contained a resolved artifact path or an expanded destination-mount
+  source.
+- Engine and donor render callers passed their resolved artifact paths to the
+  builder. The gateway caller omitted the path argument and kept the full
+  approved root set.
+- Destination-mount sources were expanded before containment checks and added
+  to the candidate set, so an explicit file bind kept its parent approved root
+  mounted. Destination mounts stayed unconditional. Host-only image and archive
+  paths added no container mount. Non-artifact mounts, such as the control
+  environment, optional cache seed, temporary work root, and explicit
+  destination mounts, stayed as before.
+- Directory creation stayed separate from mount emission. An approved directory
+  could remain created for the launch even when no mount used it.
+- Existing boolean approval helpers kept their signatures and behavior. The
+  new path-candidate extraction was shared only where behavior stayed exact.
+  Running step specs kept their existing argv: the step wrapper treated the
+  spec mount list as opaque and appended only its local mount.
+- Focused tests covered used-root filtering, an empty path list, opt-in gating,
+  destination-source containment, host-only exclusion, the artifact-less
+  caller default, and old step-spec compatibility. Exact-mount assertions in
+  existing tests were updated. The change passed focused tests and CI after one
+  timeout-only rerun of a test shard.
+
 ## Open Question at Capture Time
 
 - Whether the consumer's missing-file error was caused by the traversal denial
@@ -32,14 +61,17 @@
 
 ## Delivery Limits
 
-- The knowledge checkout was 108 commits behind the delivery revision at
-  discovery time. The duplicate check was re-run against the delivery revision:
-  a keyword search over the resolved tree plus a scan of the 300 most recent
-  open pull requests (the query cap). Closest merged entries inspected in full:
+- This amendment used a local knowledge checkout that was 109 commits behind
+  and one commit ahead of the remote default branch. The write-mode resolver
+  could not verify or update freshness and reported that the local revision
+  was not an ancestor of the upstream revision. The delivery base came from a
+  verified remote default-branch ref.
+- Duplicate and open-PR discovery ran against the delivery base and the open
+  pull request list. Closest merged entries inspected in full:
   rendered-artifact-paths-bind-at-runtime (temporal binding, different intent),
   per-user-writable-path-under-closed-root (design-time reachability proof,
   different intent), sealed-artifact-public-hardlink-projection (one fix class,
-  referenced here). Closest open pull requests inspected: a launcher flag path
-  form entry and a mount disclosure allowlist entry (different intents).
-- The demand-trim implementation was a handoff specification at capture time,
-  not merged code. The entry states this in Verified On.
+  referenced here), and demand-list-is-executor-readability-contract v1.0.0
+  (the amended canonical entry). Closest open pull requests inspected included
+  a mount disclosure allowlist entry and a lazy default scope entry (different
+  intents). No open pull request changed the selected canonical entry.
