@@ -36,6 +36,21 @@ sustained CPU; system load average ≈7 on a comparable core count.
 - Lesson: interim "partial" completion with a pending background shell is a hold-over
   point in the lane lifecycle, not a failure and not a final report.
 
+### Timed-out foreground shell evidence (v1.2.0)
+
+A focused test-runner delegation ran one selected multi-file test command in the
+foreground. The command exceeded the tool timeout, and the harness moved it to the
+background and returned a shell identifier. The runner ended its turn with a status
+that named the pending shell. The same session resumed on the native completion
+notification with the full command output. The runner reported the selected, pass,
+and fail counts, with no failures; warnings were not failures. The runner did not
+start a second copy or poll the output file.
+
+Host limit: a host that does not deliver a native completion notification to an
+ended turn does not resume the session this way. The host-specific branch in the
+main entry applies only when the host tracks the pending shell and sends the
+notification.
+
 ## Probe commands used (passive sampling)
 
 ```bash
