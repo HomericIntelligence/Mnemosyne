@@ -1,10 +1,10 @@
 ---
 name: live-lane-consistency-scan-tolerates-writers
 license: BSD-3-Clause
-description: "Keep a whole-tree consistency scan (inventory, attestation, pre-migration check) completable while the serving lane keeps writing state. Use when: (1) a scan or receipt aborts with a vanished file or a file-identity mismatch on a system that is serving; (2) one failed long scan makes every other request to a single-dispatch control service answer 'busy'; (3) a release sequence step requires a consistency record that no earlier step produces; or (4) a control daemon must start on a node that has no user service manager."
+description: "Keep a whole-tree consistency scan (inventory, attestation, pre-migration check) completable while the serving lane keeps writing state. Use when: (1) a scan or receipt aborts with a vanished file or a file-identity mismatch on a system that is serving; (2) a whole-tree scan aborts because an entry it cannot open returns a record with no descriptor, and the walker closes the descriptor unconditionally; (3) one failed long scan makes every other request to a single-dispatch control service answer 'busy'; (4) a release sequence step requires a consistency record that no earlier step produces; or (5) a control daemon must start on a node that has no user service manager."
 category: architecture
 date: 2026-11-09
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
 verification: verified-live
 tags:
@@ -29,8 +29,8 @@ tags:
 | ------- | ------- |
 | **Date** | 2026-11-09 |
 | **Objective** | Make a whole-tree consistency scan complete on a serving system, and make the release sequence that depends on it fail before its first write instead of after. |
-| **Outcome** | Operational as diagnosis and design rule. Three failures were proven live in one production promotion: the scan aborted on a file that a live writer had replaced mid-scan; the failed scan wedged the control daemon's single dispatch lane; and the step that required the scan's record ran long after it should have. The start model and the sequence order are proven by the run; the scan's tolerance rule is the required correction. |
-| **Verification** | verified-live: three distinct scan failures diagnosed from operation records and process evidence in one production run. The corrected scans are not yet deployed. |
+| **Outcome** | Operational as diagnosis and design rule. Three failures were proven live in one production promotion: the scan aborted on a file that a live writer had replaced mid-scan; the failed scan wedged the control daemon's single dispatch lane; and the step that required the scan's record ran long after it should have. A read-only tree scan adds a fourth rule: an entry that cannot be opened is a finding, and the descriptor close is guarded. The start model, the sequence order, and the scan's tolerance rule are the required corrections. |
+| **Verification** | verified-live: three distinct scan failures diagnosed from operation records and process evidence in one production run; the descriptor-close rule is review-found evidence from a read-only tree scan (an unguarded close of an absent descriptor aborted the run). The corrected scans and the close guard are not yet deployed. |
 
 ## When to Use
 
@@ -41,6 +41,7 @@ Use this skill when one of these conditions applies:
 - One control service handles one request at a time, and a long failing request makes every other request answer "busy" until it ends.
 - A release, or any ordered procedure, has a step that requires a record that no earlier step produces.
 - A control daemon must start on a node where the user service manager is absent.
+- A recursive tree walker retains one directory descriptor per entry and closes each descriptor in a `finally`, and an entry that cannot be opened (permission denied) returns a record with no descriptor. A close of that absent descriptor aborts the whole scan and discards the findings already collected.
 
 Do not use this skill for a same-object check on a single directory; that race has its own entry, `directory-identity-check-stable-stat-fields`. Do not use it for stopping the previous release's daemon before a repair; that is `cutover-stop-previous-release-daemon`.
 
@@ -63,6 +64,11 @@ Do not use this skill for a same-object check on a single directory; that race h
    and the guard runs BEFORE the step's first write.
 5. START THE DAEMON WHERE IT CAN RUN: use a scheduler step when the node
    has no user service manager; re-exec the step onto that node.
+6. GUARD THE CLOSE: an entry that cannot be opened still contributes a
+   finding. Record it as unreadable, keep the entry in the receipt, and
+   keep walking. Close a descriptor only when one was retained; an entry
+   that yields no descriptor has no descriptor to close, and an unguarded
+   close aborts the scan and loses every finding collected before it.
 ```
 
 ### Suggested Approach
@@ -83,6 +89,8 @@ Do not use this skill for a same-object check on a single directory; that race h
 
 8. **Bind cross-release helper state to the release that owns it.** A supervision helper left from a previous release will restart the previous daemon. Take its claim for the window between stop and start, and release it on failure so the prior daemon returns. Do not leave a shipped step depending on a previous run's directory.
 
+9. **Guard the descriptor close and degrade an unreadable entry.** In a walker that retains a descriptor per entry, the open can fail for one entry while every other entry is healthy. Classify that entry by its record: write the required unreadable finding, keep the entry in the receipt, and skip the close for that entry. Close only the descriptor the entry retained; do not close a descriptor the entry never yielded. A runtime error from a close of an absent descriptor aborts the scan and loses the findings the scan already collected.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -91,6 +99,7 @@ Do not use this skill for a same-object check on a single directory; that race h
 | Restart the control daemon to clear the lane | Restart the daemon so the dispatch queue starts empty | The next verb still answered "busy" for the first seconds after restart, and the underlying race was untouched | The lane is not the defect; bound the scan's critical section instead |
 | Run the verb from the wrong host | Run the path verb from a login host while the daemon served from a compute host | Connection refused: the socket is host-local, and nothing listens on the other host | Resolve the daemon's host and re-exec there; do not treat a transport refusal as a service defect |
 | Trust the step order in the README | Follow the documented order and expect each step's inputs to exist | The promotion-validation step required a recorded attestation that no step produced, and failed after authoring records and building manifests | Audit each step's consumed records against the producing steps, and guard before the first write |
+| Closed a retained descriptor in a finally without checking it was retained | An entry that could not be opened returned a record with no descriptor, and the close failed for that entry instead of recording the entry as unreadable | The walker aborted, so no receipt was produced and no finding survived the failure | Guard the close with a check for a present descriptor; carry the unreadable finding for the entry and continue the walk |
 
 ## Results & Parameters
 
@@ -101,7 +110,9 @@ scan_tolerance:
   declared_structure: [permissions, ownership, identity of established paths]
   runtime_records_excluded: [status files, retry markers, per-job metrics, restart markers]
   changed_during_scan: report as "changing", keep the receipt, repair later
+  unreadable_entry: report as an indeterminate finding with the required flag, keep the receipt, continue the walk
   bounded_retry: only for a vanished entry; never a full-scan loop
+  descriptor_close: guard the close for the absent descriptor; never close a descriptor the entry did not retain
 single_dispatch_lane:
   scan_outside_the_queue: true
   on_failure: release the lane, return the evidence, do not block the queue
@@ -119,6 +130,7 @@ liveness_checks: [30 s after start, 5 min after start]
 
 - A scan returns a receipt digest on a serving system, repeatedly and with no failing path.
 - Any path that moved is named in the receipt as changing, not raised as a single error.
+- Every entry that cannot be opened is named in the receipt as an unreadable finding, the scan completes, and no finding is lost to a close error.
 - Unrelated control verbs answer normally during and after a scan.
 - A step that lacks its required record stops before it writes.
 - The control daemon starts on a node without a user service manager and passes its liveness checks.
