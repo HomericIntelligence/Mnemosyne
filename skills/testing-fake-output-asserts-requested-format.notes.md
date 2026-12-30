@@ -34,6 +34,39 @@ should be skipped, the degraded state reported, and the retry left to the normal
 pass loop. The resolution should be logged with the action. This session applied
 that rule; it deserves its own entry.
 
+## Shared-runner flag injection (generalized; identifiers removed)
+
+A new read method on an external-command adapter built a path-addressed API
+command and sent it through the adapter's shared command runner. The runner
+appended a global scope-selector flag to every command. The path-addressed API
+subcommand accepts the scope in its endpoint path and rejects that flag, so the
+real command exited with status 1 and printed "unknown flag".
+
+The read method requested that the process runner not raise on a nonzero exit,
+did not test the return code, read the empty stdout, and returned its failure
+sentinel (`None`). It did not log a warning. The caller treated `None` as a
+failed external read and failed closed. As a result, every completed stage in
+the new verification path was held for reconciliation, and the feature could
+not succeed.
+
+All unit tests passed. The stage tests used a domain-level fake that returned a
+valid branch head and never called the real adapter. The adapter tests covered
+only a sibling read that used a command family which accepts the scope flag.
+No test called the new method through the real adapter.
+
+## Repair pattern for the shared-runner case
+
+Review found this defect before merge and required these repairs:
+
+1. Use a command form that does not receive the unsupported flag on the
+   path-addressed API subcommand. Invoke the endpoint path directly, without
+   the shared scope selector.
+2. Add a real-adapter test that intercepts the process runner, asserts the
+   exact complete argv, and returns a valid head. Add a second test that
+   returns a nonzero exit and proves that the method returns `None` and the
+   caller holds its item.
+3. Log the nonzero exit. A sentinel return alone is not a diagnostic.
+
 ## Verification
 
 - The rebuilt contract tests fail against the pre-fix client: the fake asserts
@@ -41,3 +74,9 @@ that rule; it deserves its own entry.
   parser.
 - The full focused test module passed after the fix; the defect is not reachable
   through the new fakes because they reject the wrong argv.
+- For the shared-runner case, the pre-fix adapter call was run against the live
+  external service and failed with status 1 and "unknown flag". The sibling
+  read that used a command family which accepts the scope flag returned the
+  expected parsed data on the same service. That confirmed the runner and the
+  credentials worked. A test that asserts the valid composed argv rejects the
+  pre-fix composition, because that argv contains the rejected flag.
