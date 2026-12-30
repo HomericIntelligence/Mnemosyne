@@ -1,9 +1,9 @@
 ---
 name: automation-god-package-shim-first-decomposition
-description: "Reorganize a flat Python god-package or consolidate always-co-imported modules without breaking imports. Use for shim-first moves, leaf-to-root ordering, __all__ audits, optional-extra boundaries, circular-import review, and whole-suite patch-seam migration."
+description: "Reorganize a flat Python god-package or consolidate always-co-imported modules without breaking imports. Use for shim-first moves, leaf-to-root ordering, __all__ audits, optional-extra boundaries, circular-import review, whole-suite patch-seam migration, and the reference-form sweep that covers root-package imports, path-keyed scan data, provenance strings, and -m entry points."
 category: architecture
 date: 2026-07-04
-version: "3.1.0"
+version: "3.2.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: verified-local
@@ -16,6 +16,8 @@ tags:
   - circular-imports
   - patch-seam
   - optional-extra
+  - reference-sweep
+  - module-move
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/automation-god-package-shim-first-decomposition.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -45,6 +47,9 @@ and the complete prior version is in
 - Moved modules may import back through the old flat package and create cycles.
 - The package is gated by an optional extra whose boundary must remain intact.
 - A new subpackage name could shadow an existing module such as `claude.py`.
+- The move spans several pull requests and the base branch advances during review.
+- A template, service script, or configuration launches the module with `-m`.
+- A repository-wide shim contract forbids implementation inside a shim.
 
 ## Verified Workflow
 
@@ -92,6 +97,13 @@ Use a wildcard shim only when the canonical module defines a complete `__all__` 
 explicitly accepts `F401,F403` at that compatibility boundary. Never introduce a blanket file-level
 suppression when explicit exports suffice; RUF100 will reject unused suppressions.
 
+For a compatibility-window shim that serves consumers outside the repository, forward every
+top-level runtime binding of the canonical module, including private names that consumers may patch,
+and exclude conditional or type-checking names because they are not runtime attributes. Verify in two
+passes: import the shim and the canonical module and assert object identity for every name in
+`__all__`; then parse the canonical module and assert that every top-level binding is an attribute of
+the shim. A hand-written list drifts; the AST check catches the drift.
+
 ### 4. Retarget internal imports without deleting compatibility
 
 Canonical internal code should import canonical modules so the new hierarchy is real. External or
@@ -103,6 +115,28 @@ After every move, import the old and new paths and prove exported identity:
 ```bash
 python -c 'from package.automation.review_state import ReviewState as old; from package.automation.state.review import ReviewState as new; assert old is new'
 ```
+
+Before you declare the sweep complete, enumerate every reference form. A dotted-path sweep alone
+misses:
+
+- root-package forms: `from package import <module>` — single names, `as` aliases, names mixed with
+  names that stay, and parenthesized blocks;
+- file-path strings: source-scan test data (module lists keyed by repository-relative path plus
+  per-site classification keys), provenance strings that embed `path:line`, tool configurations that
+  name file paths (linters, scanners), and living documentation;
+- derived data keys that embed the module name, such as a duration map keyed by a node ID whose test
+  parameter is the module object;
+- module invocation sites: `-m package.module` in templates, scripts, and service definitions.
+
+Dated measurement records are an exception: they document a past state, so leave them unchanged.
+
+**Module invocation sites.** A pure re-export shim does not forward `__main__`: `python -m old.path`
+imports the shim and runs nothing. When the repository's shim contract forbids implementation inside
+a shim, move every invocation site to the canonical path in the same change. Then confirm what the
+old release's artifacts do: if an old artifact resolves its interpreter from its own rendered tree,
+the old path keeps working there; if it resolves from a shared pointer, the old path becomes a silent
+no-op in the new tree. A silent no-op is worse than a loud failure — check what the old invocation
+does after the move.
 
 ### 5. Sweep patch seams across the entire test tree
 
@@ -121,6 +155,12 @@ Patch where the runtime caller looks up the object:
 A shim preserves imports, not arbitrary mocking semantics. Consider broader tests when a moved
 function is reached transitively outside its original module.
 
+A source-tree scan (recursive glob plus a content match) finds both the shim and the canonical file.
+During the compatibility window, an expected-path set must include the shim entry with a comment
+that names the removal event, or the scan must exclude shims through the recorded inventory. A patch
+string that targets the shim path is inert against code that reads the canonical module — retarget it
+in the same change. This is the scan-shaped variant of the patch-rotation rule above.
+
 ### 6. Validate boundaries and cycles
 
 Read the boundary test before updating it. Confirm its root and exclusions actually include the
@@ -137,7 +177,9 @@ For each leaf-to-root slice:
 4. update canonical internal imports;
 5. repair all patch/logger/reload seams;
 6. run identity, cycle, lint, type, focused, and full-suite checks;
-7. consider a commit at a useful recovery boundary; continue through the requested migration.
+7. consider a commit at a useful recovery boundary; continue through the requested migration;
+8. when the migration spans pull requests and you rebase onto an advanced base, rerun the full
+   reference sweep — lines that landed on the base after the branch point still carry the old path.
 
 ## Failed Attempts
 
@@ -151,6 +193,10 @@ For each leaf-to-root slice:
 | 6 | Assume old patch path follows moved function | Canonical call no longer resolves through shim | Patch the runtime lookup location |
 | 7 | Update a boundary allowlist without reading the test | Test may enforce another root or direction | Verify the executable invariant first |
 | 8 | Move optional package imports upward | Base install starts requiring optional dependencies | Preserve lazy/extra boundary |
+| 9 | Sweep only dotted import paths | Root-package forms, path-keyed scan data, provenance strings, tool configs, and living docs still name the old path | Enumerate every reference form before you declare the sweep complete |
+| 10 | Leave a source-scan expected set unchanged | During the window, the shim itself matches the content scan and joins the result set | Include the shim entry with a removal note, or exclude shims through the inventory |
+| 11 | Assume `-m old.path` keeps working through the shim | A pure re-export shim forwards no `__main__`; the invocation becomes a silent no-op | Move the invocation site to the canonical path; confirm what old artifacts do after the move |
+| 12 | Skip the re-sweep after a rebase onto an advanced base | Lines that landed on the base after the branch point still carry the old path into review | Rerun the full reference sweep after every rebase |
 
 ## Results & Parameters
 
@@ -162,8 +208,17 @@ For each leaf-to-root slice:
 - Patch-seam corollary: a 41-test automation-loop suite passed locally after targeting runtime
   lookup locations.
 - Preferred compatibility contract: explicit re-export, sorted `__all__`, identity smoke test.
+- Cross-tree batch move: 24 modules moved across three review units with repo-wide shims, an
+  import-baseline rename of the moved SCC members, and an environment-surface allowlist path update.
+  The first unit merged after independent review; the later units were verified locally (import
+  smoke with AST binding completeness, graph gate, focused suites) before publication. The review
+  found a patch string, a provenance string, and doc references that the first dotted-path sweep had
+  not enumerated; the reference-form list above records them.
 
 ## Evidence Boundary
 
 Issues #1441, #1443, and #1813 provide local execution evidence only. Issue #1177's large-scale
-52-file/eight-subpackage plan is unverified and should be re-inventoried before use.
+52-file/eight-subpackage plan is unverified and should be re-inventoried before use. The cross-tree
+batch evidence is local execution plus one merged first unit; the `-m` forwarding branch and the
+scan-artifact branch were each exercised once; the rebase-resweep branch comes from review
+archaeology of one merged unit plus one clean re-sweep.
