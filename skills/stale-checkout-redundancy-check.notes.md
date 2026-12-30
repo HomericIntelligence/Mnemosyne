@@ -48,3 +48,28 @@ not part of normal retrieval.
   drift module and a request-time identity split, while the overlay used an
   inline warning. A line-level comparison would have called them different; the
   behavior markers called them equivalent.
+
+## Case: a reopened pull request after the base moved
+
+A withdrawal left a revert pull request closed. Hours later the same pull request
+was reopened without a fetch. The default branch had moved 25 commits past the
+branch base, and a different pull request had already merged the identical revert.
+
+The forge reported the reopened pull request as CONFLICTING. A fetch showed:
+
+- the default branch contained an equivalent revert commit;
+- for the two files the pull request changed,
+  `git diff --stat origin/<default> HEAD -- <files>` was empty;
+- the branch base was 25 commits behind the default branch.
+
+A rebase of that branch would have replayed an empty patch. A force-push based on
+the old base could have removed the 25 commits that landed after the branch base.
+The pull request was closed again as redundant and no push occurred.
+
+Decision points:
+
+- The conflict was not a rebase task. It was evidence that the default branch
+  had moved.
+- The empty diff for the changed files was the redundancy proof. The full branch
+  diff against the moved default branch was large because it also showed the 25
+  commits that the branch lacked.
