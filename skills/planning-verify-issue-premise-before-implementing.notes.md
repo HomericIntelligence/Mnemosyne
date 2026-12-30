@@ -418,3 +418,187 @@ the published plan comment controls when the two differ.
 
 Limit: read-only knowledge capture from the session record and pull-request history. No
 private identifiers are retained in this entry.
+
+## v3.22.0 — premise confined to a preserved-work branch (2026-12-29)
+
+Source evidence: one planning session for a defect record filed during an incident. The
+issue body claimed the defect was present on the default branch and in a named deployed
+release. The file the issue cited existed at the base commit, but no line in it used the
+attribute the issue named, and no call site used the helper signature the issue assumed.
+
+Checks and results (generalized):
+
+- The premise token had zero matches in the cited file and in the repository tree at the
+  base commit.
+- `git log --all --oneline -S '<token>' -- <file>` returned exactly one commit, dated before
+  the issue, on a branch held by an open pull request marked "do not merge" that preserved
+  uncommitted incident bring-up fixes for later porting.
+- The named deployed release commit also had zero occurrences of the premise token.
+- The base commit already carried the issue's required behaviors. Four existing test nodes
+  covering the withdrawal round trip, the absent-record return value, the generation guard,
+  and a parametrized lock case passed at the base commit in a detached worktree.
+- Triage of the issue's test list found one uncovered bullet: a stored record that belongs to
+  another owner must be preserved rather than withdrawn. The production code enforced a
+  stronger whole-identity check, but no test called the withdrawal function with a mismatched
+  record. The plan added one residual behavior test (tamper one schema-valid identity field,
+  assert the refusal exception and that the record file remains) and kept the rest as a
+  verified closeout with a port-guard note for the future port.
+- The reviewed plan then received a reviewer GO and stopped for finalization.
+
+Limits: the local test run covered the four cited nodes only; full-suite green at the base
+came from a hosted CI run bound to the exact base commit. The review round was not performed
+by the author session.
+
+## v3.23.0 — issue-body plan prose versus carrier inspection (2026-12-29)
+
+Source evidence: a planning-author session on a CI-timing issue whose body carried
+Requirement, Evidence, Reviewed plan, and Acceptance sections and claimed an independent
+plan review GO. The issue had zero comments. The carrier inspection reported no plan and
+no review, and routed to initial plan preparation. The body-proposed mechanism had merged
+in a separate change shortly after the issue was created; that change referenced the
+issue without a closing keyword, so the issue stayed open. At the recorded base commit
+the mechanism was present, and a hosted run of the base commit showed every shard below
+the time limit with wide margin when the full step wall time was measured. The session
+wrote the canonical round-1 plan for the residual acceptance only: bind the recorded base
+commit, record hosted per-shard step evidence, inspect per-case report phases, remediate
+only on proven breach (split an over-budget case with assertions preserved, refresh
+source-bound scheduling weights from a new hosted run, re-prove the partition tests), and
+guard the unchanged behaviors. A fresh-snapshot re-prepare produced the same operation,
+and publication readback verified.
+
+Rule applied: carrier inspection owns plan and review artifact identity. Plan text and
+verdict prose inside the issue body are requirements claims to verify at the base
+commit, not an artifact and not a review event. When the mechanism already merged, the
+canonical plan covers residual measured acceptance evidence and conditional remediation.
+
+Limit: one planning-author session. No over-budget shard or case was observed, so the
+remediation branch was planned but not executed. No private identifiers are retained.
+
+## v3.24.0 — closed-unmerged gate and successor-owned re-plan (2026-12-29)
+
+Source evidence: one implementation dispatch of a reviewed plan for an umbrella
+qualification issue. The dispatch directed realignment when the plan and the current tree
+conflict.
+
+Checks and results (generalized):
+
+- The plan named a dependency pull request as a merge gate. The pull request was `CLOSED`
+  on the day after the plan review, with no merge.
+- The plan target test module was absent. `git log --full-history` dated its removal to an
+  owner-approved repository change that removed the workflow-contract test modules across
+  the repository, with the recorded reason that a wrong workflow fails when it runs. The
+  private-ancestor behavior tests from the plan had existed in that module before removal.
+- The plan target documentation page was absent. History dated its removal to a later
+  documentation reorganization.
+- The cited workflow file had a different blob identity at the dispatch head. Its current
+  form used namespaced sandbox isolation, a runner-owned execution directory below the
+  system temporary directory, and a staged source clone verified against the source
+  commit. The plan mechanism (runner-owned accessible execution directory plus staged,
+  verified source) had merged through three pull requests: the first merged on the day
+  the plan was reviewed, before the plan was finalized.
+- A hosted run on the recorded source and workflow commits proved the restricted process
+  started and ran the package runner, and reported terminal test counts with zero
+  collection blocker. The remaining failure classes were split to an open child issue and
+  a successor umbrella issue; one child issue closed.
+- The open successor issue stated that it followed the prior issue and preserved its
+  reviewed history, and it held its own approved plan. An open child issue stated that
+  the parent issue remains the umbrella for the qualification work.
+- Per-required-result disposition: the start-directory ask, the private-directory and
+  isolation asks, and the exact-command ask were delivered by merged pull requests; the
+  behavior-test ask was delivered and then retired with the removed module; the start and
+  runner-execution proof came from the hosted run; the repeated hosted acceptance was
+  owned by the successor family.
+- Disposition: one evidence-backed realignment record posted as an issue comment, zero
+  source changes, no pull request, no new re-plan round, issue kept open as the umbrella.
+  A later main run failed on a different guard class that belongs to the open successor
+  lane; the record named the gap and filed no duplicate issue.
+
+Rule applied: a closed-unmerged dependency gate voids the plan permanently. When an open
+successor issue already holds the re-plan and the parent is named as the umbrella, the
+dispatch disposition is a zero-work realignment record, not implementation, not a new
+re-plan round, and not closeout.
+
+Limit: one realignment dispatch. The main-branch validation gap was recorded from the
+existing run history only; no new hosted run was dispatched. No private identifiers are
+retained.
+
+## v3.25.0 — re-dispatch re-verifies a published realignment record (2026-12-30)
+
+Source evidence: a second implementation dispatch for the same umbrella issue after the
+zero-work realignment record from v3.24.0 was already published. The dispatch text still
+carried the older approved plan and directed realignment when the plan and tree conflict.
+
+Checks and results (generalized):
+
+- The issue comment thread held a newer published plan revision, a plan-review comment,
+  and the published realignment record from the earlier dispatch.
+- The record's head was older than the current default-branch head. A history query for
+  the record head to the current head found no commit that touched any cited target path.
+- The named dependency pull request was still closed with no merge, the task branch had
+  no pull request, the successor issue stayed open with its approved plan, and the child
+  issue state matched the record.
+- The anchor files stayed absent: the test module and documentation page were still
+  removed, and the cited workflow file still used the replacement architecture.
+
+Rule applied: the realignment record is write-once. The later dispatch verifies the
+published record against the current head and adds no second record, no source change,
+and no pull request when nothing relevant changed.
+
+Limit: one re-dispatch. The default branch moved only by unrelated commits between the
+record head and the dispatch head. No private identifiers are retained.
+
+## v3.26.0 — a negative ancestry probe in a shallow checkout is inconclusive (2026-12-30)
+
+Source evidence: one implementation dispatch that verified a reviewed plan's claim that a
+long-merged prerequisite pull request had landed on the default branch.
+
+Observation (generalized):
+
+- The plan bound a minimum base commit from the merge of that prerequisite. The local
+  checkout was shallow: `git rev-parse --is-shallow-repository` returned `true`, the
+  retained `origin/main` window held far fewer commits than the project history, and its
+  oldest retained commit postdated the prerequisite merge.
+- `git merge-base --is-ancestor <merge-sha> origin/main` returned exit 1 for the merge
+  commit that the forge pull-request record reported as `MERGED` with that exact
+  `mergeCommit`. A bare reading of that exit code suggested a rewritten default branch or
+  a false forge merge record.
+- The oldest retained commit exposed the shallow boundary. The forge pull-request record
+  (`gh pr view <n> --json state,mergeCommit`) supplied the merge authority, and the plan's
+  bound blobs were checked at the bound base commit, where they matched.
+- The ancestry probe was recorded as inconclusive because of the shallow boundary, not as
+  evidence that the merge failed.
+
+Rule applied: interpret a negative `git merge-base --is-ancestor` result only after you
+check `git rev-parse --is-shallow-repository` and the oldest retained commit. When the
+candidate predates that boundary, record the limit and use the forge merge state and
+merge-commit object. Do not conclude that the default branch was rewritten or that the
+merge record is false.
+
+Limit: one dispatch, read-only. No de-shallowing fetch was attempted on the shared
+checkout. No private identifiers are retained.
+
+## v3.27.0 — the named mechanism must surface the classified states (2026-12-30)
+
+Source evidence: one plan review of a monitoring change that promised classified dependency
+readiness (missing, unreadable, rejected, unreachable) and an operator readiness record.
+
+Observation (generalized):
+
+- The plan reused the canonical credential reader for its classification table. The reader
+  wrapped a missing file and every descriptor-check failure into one wrapped error, so the
+  planned states could not be observed through the named mechanism.
+- The flow's primary path answered from a control-style route without the credential. The
+  planned shared probe followed control-first precedence, so the readiness record would read
+  healthy with the credential absent; the issue's core acceptance criterion (a missing
+  dependency visible as an unambiguous status) could not be met as written.
+- The same collapse reached the CLI provisioning gate: one error type would make a genuinely
+  missing file indistinguishable from an unreadable one, so an initial-creation branch could
+  overwrite a malformed credential.
+
+Rule applied: when a plan classifies states or records a readiness status, verify that the
+named mechanism surfaces the distinct states and that the record is computed independently of
+a production path that bypasses the dependency. Record the mechanism, the canonical identity,
+and the test that proves the record fires when the bypassing path succeeds.
+
+Limit: one plan review round, read-only; no implementation was performed. No private
+identifiers are retained.
