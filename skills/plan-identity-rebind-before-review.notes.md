@@ -45,5 +45,24 @@ reported could not help the author.
 
 - `planning-verify-issue-premise-before-implementing` sweeps anchors and authority records at the
   hand-off between plan approval and implementation.
-- This entry covers the gate before a review, and it covers the issue and dependency identity.
-  The two triggers differ, and a plan can pass one check and fail the other.
+- This entry covers the gate before a review: the issue and dependency identity, the deliverable
+  boundary, and the owner-selection precondition. The two triggers differ, and a plan can pass one
+  check and fail the other.
+## Amendment (v1.1.0) — deliverable boundary and owner selection
+
+The v1.1.0 amendment adds two pre-grading checks, both run before the content rubric.
+The evidence below is summarized and generalized; no repository or issue identifiers are kept.
+
+One aggregate plan review was of a documentation tracking issue. The issue required public
+deployment playbooks for a family of models, and it carried an explicit production boundary and a
+note that plan review must select the live owning page before implementation. The plan instead
+targeted a production root with seven legacy model ids, a custom engine-launch workaround, pool
+scaling, release activation, live placement checks, and a rollback drill against a production
+release. Every step was therefore an excluded action; the issue body named the superseded cohort,
+so the scope-presence check did not catch it. The review ran the boundary and owner-selection
+checks first, and it returned a no-go with evidence instead of a verdict on plan content.
+
+The checks and their decision branches:
+
+- Deliverable boundary: read the issue body for explicit exclusions and non-goals. A plan that executes excluded actions is a no-go, independent of its content quality. Presence in the body is not permission.
+- Owner selection: when the issue note requires plan review to select the live owning page or artifact, the plan must name it. A plan that leaves the owner to the implementer fails the stage-handoff gate.
