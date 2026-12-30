@@ -1,15 +1,16 @@
 ---
 name: parallel-pr-worktree-workflow
-description: "Use when executing or rescuing multiple independent PRs concurrently: each writer needs an isolated worktree, one integration root per independent PR, a bound start point, dependency-aware batching, current-head CI triage, explicit merge-method/base handling, exact-lease rebases, contamination rescue, and bounded cleanup."
+description: "Use when executing or rescuing multiple independent PRs concurrently, or when you build or audit a command that prepares and publishes a repair for one PR: each writer needs an isolated worktree, one integration root per independent PR, a bound start point, a receipt-enforced publication gate with sibling-ancestry rejection, dependency-aware batching, current-head CI triage, explicit merge-method/base handling, exact-lease rebases, contamination rescue, and bounded cleanup."
 category: ci-cd
-date: 2026-07-01
-version: "2.3.0"
+date: 2026-12-30
+version: "2.4.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: verified-local
 tags: [parallel-prs, git-worktree, agent-isolation, dependency-waves, current-head-ci,
   mergeability, stacked-pr, auto-merge, contamination-rescue, force-with-lease,
-  integration-root, start-point-binding, ancestry-rejection]
+  integration-root, start-point-binding, ancestry-rejection, receipt-binding,
+  sibling-ancestry, readback-classification]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/parallel-pr-worktree-workflow.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -40,6 +41,7 @@ superseded source is in
 - A stacked PR must be retargeted before auto-merge, or an earlier stacked merge was orphaned.
 - Checks are stale/missing, mergeability is DIRTY/CONFLICTING, or a branch predates a trunk CI fix.
 - A required review tool is unavailable, although the changes are already in a PR.
+- A command prepares a repair worktree for one PR and publishes it in a later call, or you must audit such a publication gate.
 
 ## Verified Workflow
 
@@ -118,6 +120,19 @@ Bind the start point to the PR instead of supplying one:
 A different PR head is permitted only when the live base identifies that dependency. Reject a start
 point taken from any other PR head.
 
+Enforce the binding with an immutable receipt, not with prose or session state. Name the receipt
+by a digest of its fields and validate the digest on every read. Bind the target repository, PR
+number and URL, base and head repository, branch and tip, mode, start repository, branch and
+object, dependency, preparation census, source configuration digest, namespace and worktree
+identity, and expected remote head. Keep publication progress (candidate object, completed
+preflight, outcome) in a separate locked outcome record. Do not change the receipt after
+preparation.
+
+Give each receipt its own bare Git namespace below a build directory. Put every new ref, the local
+branch, and the worktree in that namespace. Keep the source checkout read-only. When preparation
+fetches the start branch, require the fetched commit object to equal the recorded start object. A
+mismatch is a rejection: prepare again from the live PR; do not use the moved branch.
+
 ```bash
 git fetch origin
 git worktree add -b <branch> <absolute-path> origin/main
@@ -190,21 +205,53 @@ For each worktree:
 Do not assume `--rebase`; detect repository settings and use the accepted method, commonly squash.
 Do not publish generic PR bodies: summarize the actual delta, dependency, and runnable evidence.
 
-Read the live PR immediately before publication. Compare the repository, number, base branch, base
-tip, head branch, head tip, and state with the values you recorded at preparation. If any value
-changed, prepare again; do not publish. Then push with an exact expected-head lease.
+Hold the receipt lock across the publication preflight and each outcome-record update. Run the
+preflight in this order before the push:
+
+1. Validate the receipt, namespace manifest and configuration, worktree identity, local branch,
+   and candidate object from the worktree `HEAD`. Validate the mode start and ancestry
+   relationship.
+2. Read the live target PR and, in `stacked` mode, the dependency PR. Compare every receipt-bound
+   field: repository, number, URL, state, base repository, branch and tip, head repository, branch
+   and tip, and the stacked relationship.
+3. Read a fresh bounded open-PR census from the base repository. Request explicit pages of 100 PRs
+   and permit at most 100 pages. Reject malformed rows, duplicate numbers in one page, and a
+   full final page that prevents proof of complete traversal.
+4. Fetch each live sibling head into a private namespace ref. Reject any sibling head that is an
+   ancestor of the candidate unless it is the declared stacked dependency. Compare the candidate
+   with the union of the receipt-time and live census heads.
+5. Record the candidate and the completed preflight in the outcome record.
+6. Read the target PR and, in `stacked` mode, the dependency PR again after the census and sibling
+   fetches. Compare every field again. A change during the census rejects the publication.
+7. Read the exact remote head branch from the canonical head repository and require the recorded
+   expected head tip. Push the recorded object (not a symbolic ref) with the exact lease to the
+   canonical URL of the head repository. Use the head repository for a fork-owned branch.
 
 ```bash
 git push --force-with-lease=refs/heads/<head-branch>:<observed-head-oid> \
   <head-repository-url> <result-oid>:refs/heads/<head-branch>
 ```
 
+Validate local state again immediately before the push process starts: the namespace manifest,
+directory identities, configuration, and that worktree `HEAD` equals the candidate. The validator
+runs only when a child process starts, never for a dry-run. Its failure starts no child and is not
+a retryable network failure.
+
 An exact lease proves only that the remote head did not move. It does not prove that the local
 history starts from this PR's base, so a lease can succeed while it publishes unrelated ancestry.
-Reject the result when its recorded start-point relationship no longer matches the live PR. After a
-push, read the head branch again: classify the result as published, temporary failure, rejected, or
-unknown. When the result is unknown, reconcile by remote readback before a retry, and never roll
-back a confirmed publication.
+After the push, read the exact head branch again and classify the result:
+
+- The branch equals the result object: record `published`, or `reconciled` for an earlier
+  publication.
+- A failed push leaves the expected old head: record `temporary-failure`.
+- The branch equals another object: record `rejected`.
+- Readback fails after a possible push: record `unknown` and do not retry.
+
+Record the outcome in the locked outcome record. A later call with an `unknown` record reads back
+before another push and returns `reconciled` when the result is present. Permit a retry only when
+the final target and dependency validation still matches and the remote still shows the exact
+expected old head. Never roll back a confirmed publication: a new correction uses a new receipt
+that binds the newly observed PR head.
 
 ### 7. Rescue cross-contaminated branches
 
@@ -247,6 +294,10 @@ guarded cleanup policy; do not improvise destructive commands.
 | Fix branch code before checking trunk | Fix branch code before checking trunk | Duplicates already-landed CI/dependency fixes | Inspect logs and trunk history; rebase only if an active task needs the main fix |
 | Bare force-with-lease | Bare force-with-lease | Does not pin the observed PR head explicitly | Lease exact branch and old OID |
 | One integration root for a multi-PR repair wave | Gave independent PR repairs one integration revision taken from another PR head | Each repair published the other PR's history; the diff grew from four files to more than a hundred | Give each independent PR its own integration root and reject any start point from another PR head |
+| Check candidate ancestry only against the recorded start point | Compared the result with its own start object and relied on the exact lease | The lease succeeds when the remote head did not move, but a merge can put another live PR head into the candidate ancestry | Reject any live open-PR head that is an ancestor of the candidate unless it is the declared stacked dependency |
+| Read the live PR once before the census | Used one target and dependency read before the census and sibling fetches | A base branch, base tip, or dependency can change during the census, so the preflight validates stale data | Read the target and dependency again after the census and before the push |
+| Fetch the start branch without a recorded-object check | Accepted the fetched branch tip as the start object | The branch can move between the API read and the fetch, so preparation starts from a new tip | Require the fetched commit to equal the recorded start object; reject a mismatch |
+| Keep publication progress only in the preparation receipt | Stored the candidate and outcome in the receipt that preparation wrote | A changed receipt no longer shows the prepared state, and an unknown outcome cannot be reconciled against an unchanged receipt | Keep the receipt immutable and write progress to a separate locked outcome record |
 | Repair many contaminated PRs separately | Repair many contaminated PRs separately | Tangled commits create quadratic cleanup | Consolidate by cherry-pick in one fresh branch |
 | Reuse worktree paths | Reuse worktree paths | Risks stale state and ownership ambiguity | Unique path per writer/run |
 
@@ -266,6 +317,28 @@ push: exact force-with-lease if rewritten
 merge: off | authorized method after final-base confirmation
 ```
 
+Publication gate parameters:
+
+```yaml
+publication_gate:
+  receipt: digest-named immutable JSON, validated on every read
+  outcome_record: separate locked file with states preflight-complete, published,
+    reconciled, temporary-failure, rejected, unknown
+  namespace: receipt-owned bare Git repository below the state root
+  census: {page_size: 100, max_pages: 100, reject_full_final_page: true}
+  sibling_ancestry: reject a live open-PR head ancestor unless declared stacked dependency
+  final_rechecks: [target_pr, dependency_pr, exact_remote_head]
+  lease: --force-with-lease=refs/heads/<head-branch>:<observed-head-oid>
+  push_target: canonical https URL of the head repository
+  exit_classes:
+    published_or_reconciled: 0
+    rejected: 1
+    argument_error: 2
+    temporary_failure_before_write: 75
+    unknown_after_possible_write: 76
+    interrupted_before_write: 130
+```
+
 Orchestrator acceptance requires one writer per branch, no unowned files, current-head green required
 checks, correct final base, supported merge method, and a recorded final head/merge OID.
 
@@ -273,4 +346,7 @@ checks, correct final base, supported merge method, and a recorded final head/me
 
 - Verified-ci parallel PR, current-head triage, conflict rebase, endpoint/workflow drift, and stale
   automation branch rescues through 2026-07-01.
+- Verified-local implementation session on 2026-12-30: real-Git tests for receipt binding, all
+  start modes, fork heads, exact leases, bounded census validation, sibling-ancestry rejection,
+  late live drift, and readback classification, plus subprocess-level command outcome tests.
 - Compacted for issue #3335 without changing the evidence classification.
