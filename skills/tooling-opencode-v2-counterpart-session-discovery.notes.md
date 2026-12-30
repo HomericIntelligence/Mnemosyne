@@ -81,3 +81,42 @@ Both commands passed in the delivery worktree:
 - The local store cannot show a session that runs under another account or host.
 - Note authorship is evidence of the author. It is not proof that a local session read the note.
 - A handoff note does not grant authority for a production change. Verify owner authority first.
+
+## Amendment evidence: scheduler-job and session attribution (2026-12-30)
+
+Source task: an owner asked which local session was trying to run a test on a team-described
+scheduler account. Session identifiers, account names, job identifiers, project names, user names,
+and paths are removed.
+
+### Evidence and decision branches
+
+- The current question-and-answer session received an auto-generated title from the same request.
+  Selecting that title would have selected the caller. Excluding `OPENCODE_SESSION_ID` removed this
+  false lead.
+- Queue and accounting queries for the colloquial account name returned no rows. This was not a
+  valid negative result: the account association and job record used a different literal account
+  name.
+- A read-only message-store query for the request phrase found one other session. Its exact user
+  prompt requested the account test, and its following tool calls queried associations and queue
+  state. Those two signals bound the investigating session.
+- Scheduler metadata then supplied the pending job ID, charged account, QOS, partition, submit time,
+  command, and working directory. A live queue read confirmed the pending state.
+- An exact job-ID search across `session_message` found the investigator's inspection commands and
+  its statement that a separate attempt submitted the job. A later `session_part` check found more
+  inspection and coordination records that were absent from the parent messages. Neither table held
+  a direct submission receipt for the target ID after the querying session was excluded.
+- Two candidate records contained both the target ID and `sbatch` output, but their commands used
+  `sbatch --test-only`. The output IDs were new scheduling estimates, not the target ID. These were
+  diagnostic probes, not submission receipts.
+- The correct report therefore named the investigating session and pending job, but kept submission
+  provenance unresolved. No cancel or other job mutation followed from the attribution guess. The
+  investigator had already asked for owner coordination because the job's ownership and staged state
+  were uncertain.
+
+### Resulting rule
+
+Use transcript evidence to bind the session that requested or investigated the work. Use scheduler
+metadata to bind the job. Search `session_message` and `session_part`, and exclude the querying
+session in both. Require a real persisted submit command and an exact matching returned job ID before
+calling a local session the submitter; reject `sbatch --test-only` estimates. Keep those evidence
+domains separate, and report an unknown submitter when the queried records have no direct receipt.
