@@ -19,3 +19,27 @@
   admin CLI operation.
 - Scope limits: host names, paths, identifiers, and concrete release values
   are withheld.
+
+## Forwarded subcommand and local subcommand execution identity (2026-12-27)
+
+- An owner comment said service-principal access, a licensed external source
+  credential, a governed runtime image, and a patch stack were available.
+- The caller's local external-service authentication was absent, and the
+  caller could not write the service-owned model or image directories. The
+  caller was in the service group, but the directory modes denied group write.
+- A typed admin subcommand forwarded to the running service submitted a
+  scheduler job. The scheduler reported the service principal as the job user.
+  The job stayed pending in a low-priority partition, so the staged artifact
+  was still absent. That subcommand also used a shared cache that could create
+  a second copy. The evidence record requested a cancel or single-copy staging.
+- The admin CLI produced a valid dry-run plan for the runtime image build. The
+  apply path was a local builder: it ran under the caller identity and had to
+  write a directory owned by the service principal with mode 0555. That path
+  could not run under the caller, although the forwarded subcommand could.
+- The evidence record and a handoff note separated the two paths: complete the
+  forwarded staging job or replace it with single-copy staging as the service
+  principal, and run the image build and publish as the service principal. They
+  also added the repository-side production eligibility at floor 0 and
+  regenerated the derived reference page.
+- Scope limits: host names, paths, account names, job identifiers, image
+  digests, and concrete model names are withheld.
