@@ -1,9 +1,9 @@
 ---
 name: tdd-workflow-and-test-coverage-expansion
-description: "Design behavior tests and coverage improvements for scripts, subprocesses, and refactors. Use for existing-test audits, stale-consumer sweeps after a seam, message, or declared-value change, correct mock seams, isolated shards, and CI discovery."
+description: "Design behavior tests and coverage improvements for scripts, subprocesses, and refactors. Use for existing-test audits, stale-consumer sweeps after a seam, message, or declared-value change, correct mock seams, isolated shards, CI discovery, and classification of a red rerun after a setup repair."
 category: testing
 date: 2026-06-15
-version: "2.3.0"
+version: "2.4.0"
 verification: verified-ci
 license: BSD-3-Clause
 user-invocable: false
@@ -35,6 +35,7 @@ changelog are in [history](https://github.com/HomericIntelligence/Mnemosyne/blob
 ## When to Use
 
 - A behavior change or bug fix needs a failing test before implementation.
+- A red test rerun still fails after a setup repair, and the failure must be classified as behavioral RED or as another harness error.
 - A script, command handler, or subprocess-heavy module has little or no coverage.
 - An issue says “add any missing tests”; determine whether any are actually missing.
 - Single-line and multi-line input shapes behave differently.
@@ -83,6 +84,12 @@ changelog are in [history](https://github.com/HomericIntelligence/Mnemosyne/blob
     separately. Module coverage with `--no-cov-on-fail` is not proof of repository-wide coverage.
 12. **Type tests deliberately.** Add `-> None` to test methods and precise fixture types such as
     `pytest.CaptureFixture[str]`; do not use broad `object` annotations merely to silence mypy.
+13. **Classify a red rerun by the failure boundary.** A fixture error, collection error, or
+    exception before the action under test is a harness failure, not behavioral RED. After a
+    setup repair, correct only that setup error and rerun with the product assertion unchanged.
+    Behavioral RED requires the setup and action under test to complete, then the unchanged
+    product assertion to fail for the expected missing behavior. Report the failed assertion and
+    its actual-versus-expected values, not only the nonzero exit status.
 
 ## Verified Workflow
 
@@ -260,11 +267,13 @@ the affected files passed.
 | Failure 11 | Use a generator-throw lambda | Obscures the intended exception boundary | Use a named raising helper |
 | Failure 12 | Update only the primary test file after a seam or message change | Sibling test files still drove the old seam or asserted the retired text, and CI failed them | Search the whole test tree for the old name and old text; update every consumer in the same change |
 | Failure 13 | Update only the module a policy or contract change names | Sibling fixtures still built the resource at the retired declared value; the fail-closed guard refused them at builder entry with the declared-value check, not at the assertion under test | After a declared-value change, search the whole test tree for the old literal and align or derive every fixture |
+| Failure 14 | Treat any nonzero rerun after a setup repair as behavioral RED | A new fixture or collection error can also make the runner exit nonzero before the behavior assertion runs | Classify by the failure boundary: setup and act must complete, then the unchanged product assertion must fail for the expected missing behavior |
 ## Results & Parameters
 
 | Parameter | Contract |
 | --- | --- |
 | Red phase | Must fail for the expected missing behavior |
+| Behavioral RED | Setup and action complete, then the unchanged product assertion fails; setup or fixture errors are harness failures |
 | Patch target | Namespace looked up by the code under test |
 | Parser matrix | Include materially distinct line/input shapes |
 | Import guard | Fresh interpreter, both orders, recursive AST walk |

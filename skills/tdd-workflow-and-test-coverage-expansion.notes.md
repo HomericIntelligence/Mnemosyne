@@ -16,6 +16,7 @@ retrievable main. The complete superseded main is archived only in the history c
 | EvaluationService seven-PR coverage swarm | [Immutable source at batch base](https://github.com/HomericIntelligence/Mnemosyne/blob/d377a8924aff84e5cc193b720130b4c57e38c5c3/skills/tdd-workflow-and-test-coverage-expansion.md) | verified-local |
 | Stale-consumer sweep after a seam or message change | This entry’s v2.2.0 delivery pull request | verified-ci |
 | Declared-value fixture sweep after a policy change | This entry’s v2.3.0 delivery pull request | verified-local |
+| Setup repair followed by behavioral RED | This entry’s v2.4.0 delivery pull request | verified-local |
 
 ## Script-Coverage Campaigns
 
@@ -80,6 +81,16 @@ in one more test module that the change had never touched; a test-only commit al
 the focused runs passed. The classification is `verified-local`: green local runs, no hosted
 cause-and-effect run. The sweep keys stay the same shape as the seam and message cases, but the
 search term is the retired literal, not a name or a message fragment.
+
+## Behavioral RED After Setup Repair
+
+In one Python repository, a focused test was rerun after a fixture setup repair. The setup error
+was gone: the test called the configuration write and read helpers, then failed at the unchanged
+equality assertion between the predecessor digest and the new digest. The assertion mismatch
+showed that the test reached the intended missing behavior, not another setup error. No source
+files changed in that rerun. The classification is `verified-local`: one focused pytest run exited
+with status 1 and reported one failed test and one warning. The focused command and result stayed
+in the run record; repository and test identifiers are withheld.
 
 ## Compaction Disposition
 
