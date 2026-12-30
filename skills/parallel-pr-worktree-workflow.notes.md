@@ -16,6 +16,7 @@ Supporting evidence for
 | Conflict-before-validate | [Immutable source snapshot](https://github.com/HomericIntelligence/Mnemosyne/blob/1ae0cb498e5250c341c2a4bf585f97e2a28060af/skills/parallel-pr-worktree-workflow.md) for anonymized PRs #155/#254 | verified-ci | Rebase restored merge refs and checks |
 | Endpoint-only workflow drift | [Immutable source snapshot](https://github.com/HomericIntelligence/Mnemosyne/blob/1ae0cb498e5250c341c2a4bf585f97e2a28060af/skills/parallel-pr-worktree-workflow.md) for anonymized PR #255 | verified-ci | Full-log diagnosis, tests, current CLI commands |
 | Stale branch missing trunk dependency fix | ProjectHephaestus [PR #1731](https://github.com/HomericIntelligence/Hephaestus/pull/1731), [PR #1732](https://github.com/HomericIntelligence/Hephaestus/pull/1732), prerequisite [PR #1730](https://github.com/HomericIntelligence/Hephaestus/pull/1730) | verified-ci | Detached rebase, exact lease, green current-head checks |
+| Host-enforced publication gate | An internal implementation session for a pull-request-bound prepare and publish command pair, 2026-12 | verified-local | Receipt binding, sibling-ancestry rejection, exact lease, and readback classification tested locally |
 
 ## Detailed Evidence
 
@@ -36,6 +37,42 @@ For PRs #1731/#1732, both heads predated merged PR #1730, which installed an aut
 in CI. Detached temporary worktrees were rebased rather than editing branch code. Focused suites
 reported 82 and 24 passing tests, signatures/trailers were checked, exact old-head leases protected
 the pushes, and GitHub reported CLEAN/MERGEABLE with all checks passing.
+
+## Host-enforced publication gate
+
+An internal implementation session added a prepare and publish command pair for pull-request-bound
+repair worktrees. Real-Git tests with controlled GitHub and remote boundaries covered these cases:
+
+- the immutable digest-named receipt and its validation on every read;
+- separate ownership of the bare namespace, local branch, and worktree;
+- the three start modes and the fork-owned head destination;
+- the start-object equality check after the fetch;
+- the bounded open-PR census and rejection of malformed rows, duplicate numbers
+  in one page, and a full final page;
+- rejection of a candidate that contains another live PR head, including a
+  sibling head added after preparation;
+- rejection of a base or dependency change that occurs during the census;
+- the exact expected-head lease and the readback classes: published,
+  reconciled, temporary failure, rejected, and unknown.
+
+Subprocess-level command tests covered success, argument error, rejection,
+interruption, temporary failure, unknown, and reconciled outcomes with their
+exit classes and output channels. Two unrelated failures in the wider local
+suite reproduced on the base revision.
+
+Implementation findings that support the failed-attempt rows:
+
+- A lease-only check did not stop a candidate that contained another PR head
+  when the remote head did not move.
+- One live PR read before the census did not see a base or dependency change
+  during the census.
+- A branch move between the API read and the fetch changed the start object
+  unless preparation compared the fetched object with the recorded object.
+- A shared receipt could not store an unknown outcome without changing the
+  prepared state; a separate outcome record allowed readback reconciliation.
+- The receipt lock sentinel must persist across calls: an exclusive-create
+  open failed on the second publication; create-if-absent plus an advisory
+  lock on the same file passed.
 
 ## Delivery capability observation
 
