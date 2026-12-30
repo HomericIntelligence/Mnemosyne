@@ -1,9 +1,9 @@
 ---
 name: tolerant-reader-cross-version-records
-description: "Choose strict or tolerant parsing, path-level versioning, or predecessor-value preservation for a record that crosses release boundaries. Use for additive or breaking schema changes, deployed strict readers, current-reader path selection, deferred relative paths, or a global runtime policy that replaces per-record values while older readers still enforce them."
+description: "Choose strict or tolerant parsing, path-level versioning, or predecessor-value preservation for a record that crosses release boundaries. Use for additive or breaking schema changes, deployed strict readers, current-reader path selection, deferred relative paths, or a global runtime policy that replaces per-record values while older readers still enforce them, or when a writer starts to send new values in an existing field that an older reader can reject or skip."
 category: architecture
-date: 2026-11-04
-version: "1.4.0"
+date: 2026-12-30
+version: "1.5.0"
 user-invocable: false
 tags:
   - schema-evolution
@@ -22,7 +22,7 @@ tags:
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-11-04 |
+| **Date** | 2026-12-30 |
 | **Objective** | Stop an additive or breaking record change from breaking older readers, make current readers select the versioned record while a predecessor projection remains, and preserve predecessor runtime semantics when policy authority moves. |
 | **Outcome** | Successful. Tolerant parsing handles additive fields. Path-level versioning keeps the predecessor shape at the original path for older strict readers. Current readers select the versioned sibling and anchor deferred paths. A policy migration preserves exact predecessor values, validates shared writes against both generations before publication, and keeps legacy writer scope and atomicity. |
 
@@ -34,6 +34,7 @@ tags:
 - A current reader accepts the predecessor path, a symlink alias, or a relative name, and both the predecessor projection and the versioned record exist. The reader must resolve to the versioned record before it selects identity, credentials, or endpoint state.
 - A selected record path is stored in a generated helper, plugin, refresher, or scheduled job. That consumer can run later from a different working directory.
 - One global runtime policy replaces per-record limits, but a supported older release still reads and enforces the predecessor values. A shared floor, offset, or other dependent field can also change under either release.
+- A writer starts to send values that it did not send before in an existing field: a step larger than one, a new enum member, zero, or null. The field names and types do not change.
 - You design or review a model that reads a persisted or published record. The writer and the reader ship on different schedules.
 
 Do not use this entry for a record that has one release owner for both sides, or for input from an untrusted caller that must fail closed.
@@ -62,6 +63,7 @@ predecessor path or alias
 2. Decide by the kind of change:
    - Additive field, existing meaning unchanged: set `extra="ignore"` on the read model.
    - Meaning, type, or unit of an existing field changes: ignoring is not safe. Bump `schema_version` and make the reader reject or branch on versions it does not know.
+   - New values in an existing field, meaning unchanged: "same fields" does not prove compatibility. Read the value checks of each reader. See "New Values in an Existing Field".
    - A breaking change meets deployed strict readers that cannot be rebuilt: keep the predecessor shape at the original path, publish the new schema under a distinct versioned path, and make current readers use the new path. Tolerance in a future reader does not repair an older deployed reader. Path-level versioning needs both a writer rule and a reader rule.
 3. Keep strict models for writes. Keep strict models for records that have no cross-version reader.
 4. Keep the identity and integrity validators on the tolerant model (record identity, digest, required fields, value ranges). Tolerance applies to unknown names only.
@@ -69,6 +71,25 @@ predecessor path or alias
 6. State the rollout limit. A reader that is already deployed keeps failing until it is rebuilt or replaced. The fix protects only later releases.
 
 If the writer owner can delay the new field, that is an optional extra step. It does not replace the read-side fix.
+
+### New Values in an Existing Field
+
+A reader can enforce a value rule that the schema does not show, such as a rule between two fields.
+
+1. Find each reader of the field, also the deployed releases. Read its value checks, not only its model.
+2. Find what the reader does with a rejected item. The worst case is a skip with no log inside a batch that still gets a success answer: the writer deletes its queued copy, and the data is lost with no signal.
+3. Choose one: send only values that every supported reader accepts, or upgrade every reader before the writer.
+4. If you split one large change into several small records, give each record its own identity. A queue or a store that removes duplicates by an identity taken from the parent change keeps only the first one.
+5. Test the writer output against the rule of the older reader: each record passes the rule, and the identities are unique.
+
+```python
+# Deployed reader: skips the item, and still answers success for the batch.
+if action == "up" and to != start + 1:
+    continue
+# Writer: record one large step as unit steps, each with its own identity.
+for count in range(start, target):
+    emit(event_id=next_id(), action="up", start=count, to=count + 1)
+```
 
 ### Predecessor Values and Shared Writes
 
@@ -103,6 +124,7 @@ Apply these rules at every current reader boundary:
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
 | --------- | ---------------- | --------------- | ---------------- |
 | Keep forbid on both sides | Treat the strict error as proof that the writer is wrong. | Every additive field repeats the failure for each older reader. | Strictness belongs on the write side. |
+| Call a record compatible because its fields did not change | A writer began to send steps larger than one; the change was described as "readers use the values only". | The deployed reader accepted a step of exactly one, skipped larger steps with no log, answered success, and the writer deleted its queued copies. Review of the reader code found it before release. | Read the value checks of each reader before you state compatibility. |
 | Ignore on a changed field | Rely on `extra="ignore"` after a field changed meaning. | The old reader parses the value and uses the wrong meaning without an error. | Bump `schema_version` for meaning changes. |
 | Expect an immediate cure | Fix the model and assume that all clients recover. | Deployed readers still contain the closed model. | Report the rollout limit and the rebuild need. |
 | Publish a breaking record at the original path | Replace the record with a new schema and expect older strict readers to adapt. | Missing required fields and forbidden extra fields make the deployed client fail at startup. | Keep a predecessor projection at the original path and publish the new schema under a versioned path. |
@@ -121,6 +143,7 @@ Apply these rules at every current reader boundary:
 read_side_cross_version_record:  {extra: ignore, validators: keep}
 write_side_or_single_owner:      {extra: forbid}
 existing_field_meaning_changed:  {action: bump schema_version}
+existing_field_new_values:       {action: read_reader_value_checks, then: send_accepted_values_or_upgrade_readers_first}
 breaking_change_with_deployed_strict_reader:
   original_path: predecessor_shape
   new_path: versioned_record
