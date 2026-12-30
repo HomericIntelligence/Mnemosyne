@@ -1,13 +1,13 @@
 ---
 name: ci-failure-triage-and-diagnosis
-description: "Diagnose CI failures from run logs and revision-specific workflows. Distinguish source defects, missing required contexts, infrastructure failures, stale runs, rerun identity rejections, and runs that merge conflicts suppressed. Also use when a concluded job still refuses its log because the run is unfinished, when a red run is still in progress and every failing job must be read before a fix is dispatched, when a red run predates repairs already on main, when an open PR already owns the failing node and its diff must be checked against every failing condition, when a task's stated defect may already be reverted so the patch has no base, or when a gated release or promotion run fails repeatedly and each failure must be classified by mode with one repair pull request per defect class."
+description: "Diagnose CI failures from run logs and revision-specific workflows. Distinguish source defects, missing required contexts, infrastructure failures, stale runs, explicit-source runs, superseded-attempt job URLs, rerun identity rejections, and runs that merge conflicts suppressed. Also use when a concluded job still refuses its log because the run is unfinished, when a red run is still in progress and every failing job must be read before a fix is dispatched, when a red run predates repairs already on main, when an open PR already owns the failing node and its diff must be checked against every failing condition, when a task's stated defect may already be reverted so the patch has no base, or when a gated release or promotion run fails repeatedly and each failure must be classified by mode with one repair pull request per defect class."
 category: ci-cd
-date: 2026-12-28
-version: "2.10.0"
+date: 2026-12-30
+version: "2.11.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: verified-local
-tags: [ci-failure, triage, test-budget, manifest-input, changed-test-duration, integration-marker, log-analysis, core-dump, forensics, gdb, podman, mojo, libkgen, github-actions, rate-limit, subprocess, signal, cpu-survey, workflow-dispatch, merge-conflict, log-gating, run-status, fix-ancestry, open-pr-audit, premise-staleness, gated-delivery-loop, per-job-log-api, escape-sequences, full-failure-set]
+tags: [ci-failure, triage, test-budget, manifest-input, changed-test-duration, integration-marker, log-analysis, core-dump, forensics, gdb, podman, mojo, libkgen, github-actions, rate-limit, subprocess, signal, cpu-survey, workflow-dispatch, merge-conflict, log-gating, run-status, fix-ancestry, open-pr-audit, premise-staleness, gated-delivery-loop, per-job-log-api, escape-sequences, full-failure-set, tested-source, superseded-attempt]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/ci-failure-triage-and-diagnosis.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -44,6 +44,8 @@ are indexed in [the notes](ci-failure-triage-and-diagnosis.notes.md).
 - A parallel runner hangs, ignores shutdown, or corrupts the caller's terminal.
 - Diagnostic API loops approach rate limits, debug instrumentation should be opt-in, or a stale
   lockfile failure needs a current-SHA rerun.
+- A red job URL belongs to an earlier attempt, or a run tests an explicit source commit that
+  differs from its `headSha`.
 - A refactor or import-only test change makes a changed-test duration gate count every test in the touched
   modules; the loaded manifest may cover only one shard, and only the reported violations look actionable.
 
@@ -130,6 +132,11 @@ gh api rate_limit --jq '.resources.core | "used:\(.used)/\(.limit) resets:\(.res
    attribute a failure to the source: `git merge-base --is-ancestor <fix> <tested-sha>`.
    A fix that is an ancestor of the tested commit cannot explain a new failure; a fix that is
    not an ancestor means the run tested an older tree and a retest on current main comes first.
+   Read the tested commit from the job log, not the run `headSha`: a dispatch can test an explicit
+   source input while `headSha` names the workflow revision. Resolve that commit to its pull
+   request before ancestry checks. A job URL is bound to its run and attempt; after the pull
+   request head moves and the newest run passes, the old URL stays red as history and is not
+   current failure evidence.
    When an open PR already owns the failing node, read its diff and decide whether that diff
    closes every condition in the failing assertion. An open fix is a claim, not evidence.
    Two open PRs that each handle one trigger of a two-trigger failure do not close the case
@@ -373,6 +380,7 @@ branch.
 | Quote verification | Bare-log fetch plus an occurrence count above 0 for each quoted token |
 | Log availability | Run status `completed`; a concluded job alone does not unlock its log |
 | Fix ancestry | `git merge-base --is-ancestor <fix> <tested-sha>` before attributing a failure |
+| Tested source | Read the tested commit from the job log, not `headSha`; check its pull request and run attempt before attribution |
 | Recurrence | One failed-job rerun; repeated same signature is reproducible |
 | Attempt-bound producer rerun | Full `gh run rerun <RUN_ID>`; repeated `--failed` reruns stay misaligned |
 | Conflict-suppressed runs | Resolve conflicts, repush on the updated base, verify the new head's full wave; carry reviews by tree identity |
