@@ -1,11 +1,11 @@
 ---
 name: testing-shared-host-env-pinning-and-baseline
-description: "Run a permission-sensitive repository test suite reliably on an unmanaged shared host and attribute failures correctly. Use when: (1) a suite fails in a shared login shell while hosted CI is green, (2) mode- or ACL-checking tests fail with Errno 95 or 0775-versus-0755 mismatches, (3) a one-shot tool opener shows the suite green while direct runs stay red, (4) pre-commit and other spawned hooks cannot resolve the repository's own tool binaries, (5) a required commit gate runs that suite and cannot pass on this host for any change, (6) the change that would repair the gate is itself blocked by the gate, or (7) one checkout of the repository is green where a sibling checkout is red on the same host, or (8) a trust guard refuses deployment or temp paths with shared-write or unsafe-identity errors that no umask pin can reach, or (9) several candidate branches need local validation against one baseline, or (10) unrelated candidates fail with the same node IDs, a complete checkout or a short temp path is required, or a full-profile process reaches the session timeout."
+description: "Run a permission-sensitive repository test suite reliably on an unmanaged shared host and attribute failures correctly. Use when: (1) a suite fails in a shared login shell while hosted CI is green, (2) mode- or ACL-checking tests fail with Errno 95 or 0775-versus-0755 mismatches, (3) a one-shot tool opener shows the suite green while direct runs stay red, (4) pre-commit and other spawned hooks cannot resolve the repository's own tool binaries, (5) a required commit gate runs that suite and cannot pass on this host for any change, (6) the change that would repair the gate is itself blocked by the gate, or (7) one checkout of the repository is green where a sibling checkout is red on the same host, or (8) a trust guard refuses deployment or temp paths with shared-write or unsafe-identity errors that no umask pin can reach, or (9) several candidate branches need local validation against one baseline, or (10) unrelated candidates fail with the same node IDs, a complete checkout or a short temp path is required, or a full-profile process reaches the session timeout, or (11) a mode check rejects a checked-in file while `git status` is clean, or (12) an exact event or drift-log count fails by one after an overlong temp path triggers a recorded fallback."
 category: testing
 date: 2026-10-09
-version: "1.4.0"
+version: "1.5.0"
 user-invocable: false
-tags: [shared-host, environment-pinning, umask, tmpdir, xattr, path, uv, pre-commit, test-baseline, pre-existing-failures, phantom-failures, pytest, hpc, multi-session, scratch-worktree, commit-gate, structural-block, self-unblocking-gate, cross-checkout-identity, virtualenv-base-interpreter, environment-divergence, test-attribution, ancestor-chain, shared-write-bits, tmpdir-relocation, batch-validation, baseline-set, failing-node-ids, complete-clone, partial-clone, temp-path-length, session-timeout, shard-coverage]
+tags: [shared-host, environment-pinning, umask, tmpdir, xattr, path, uv, pre-commit, test-baseline, pre-existing-failures, phantom-failures, pytest, hpc, multi-session, scratch-worktree, commit-gate, structural-block, self-unblocking-gate, cross-checkout-identity, virtualenv-base-interpreter, environment-divergence, test-attribution, ancestor-chain, shared-write-bits, tmpdir-relocation, batch-validation, baseline-set, failing-node-ids, complete-clone, partial-clone, temp-path-length, session-timeout, shard-coverage, index-mode-drift, socket-path-bound, fallback-event]
 ---
 
 # Shared-Host Test Environment Pinning and Failure Baseline
@@ -28,6 +28,8 @@ tags: [shared-host, environment-pinning, umask, tmpdir, xattr, path, uv, pre-com
 - The change that would repair the gate is itself blocked by that gate.
 - One checkout of the repository is green where a sibling checkout is red, and you are about to name test order, a missing fixture, or your change as the cause.
 - A fail-closed trust guard refuses a deployment root or a pytest `tmp_path` family with a shared-write or unsafe-identity message, and the mode it names belongs to an ancestor directory, not to anything the run created.
+- A mode check rejects a checked-in file as group- or world-writable while `git status` stays clean and the on-disk mode differs from the index mode.
+- An exact event or drift-log count fails by one, and the extra entry records a temp-path fallback from an overlong temp root.
 - You are about to blame your change for failures you have not yet reproduced on clean HEAD.
 - Hosted CI is disabled or unavailable, and you must validate several candidate branches locally.
 - Two or more unrelated candidates fail with the same node IDs, or the same count of failures.
@@ -68,10 +70,12 @@ Recognize the environment split first. Green hosted CI plus red local runs (or t
 | Suite green through a one-shot opener, red (or counts skew) in direct runs | The opener resolves a different `PATH`/dependency source | Export the repo env `PATH` explicitly, rerun both contexts identically |
 | Commit aborts inside a hook with a tool-resolution or `FileNotFoundError` | Spawned shells do not inherit activation | Prefix hook commands: `PATH="$PWD/.venv/bin:$PATH" git commit ...` |
 | One checkout green, a sibling checkout red at the same commit | Each checkout has its own environment, and the newer one used a different base interpreter | Compare the resolved base interpreter and its mode in both checkouts |
+| Mode check rejects a checked-in file; `git status` is clean | Checkout created under `umask 0002`; git ignores read/write-bit drift | Compare index and disk modes, then normalize to the index modes |
+| An exact event count is off by one; the log names a temp-path fallback | The temp root plus its fixed suffix exceeds the platform socket-path bound | Use a shorter temp root; measure the complete path |
 
 ### When the gate is the suite and no pin reaches it
 
-`umask`, `TMPDIR`, and `PATH` fix **created** trees and **resolved** binaries. Five cases survive every pin. Recognize them and stop searching the pin list.
+`umask`, `TMPDIR`, and `PATH` fix **created** trees and **resolved** binaries. Six cases survive every pin. Recognize them and stop searching the pin list.
 
 **1. The inspected file already exists and is group-writable.** A permission guard that checks a pre-existing executable does not care how new files are created. Probe the target itself:
 
@@ -93,9 +97,16 @@ Read the last hook output, name the branch above, and stop. Do not re-run the ga
 
 **3. The change that repairs the gate is blocked by the gate.** This looks impossible and is not. A pre-commit hook runs against the **working tree**, not against `HEAD`. So once the repair is staged, the hook sees the repaired code and the commit succeeds even while `HEAD` is still red. Stage the repair and commit it. If the repair is a test-only change, it still unblocks itself the same way.
 
-**4. The checkout itself no longer matches the index-recorded modes.** A worktree or clone created under a permissive creation `umask` (`0002`) lands every tracked file group-writable (`0775`/`0664`) while the object database records `0755`/`0644`. A gate that maps reviewed programs or fixtures by exact mode then fails on many paths at once, and `git status` can list phantom mode-only modifications. A session harness can create the checkout before the session pin exists, so the pin alone cannot prevent this case. Normalize the tree to the recorded modes; the repair touches the filesystem only:
+**4. The checkout itself no longer matches the index-recorded modes.** A worktree or clone created under a permissive creation `umask` (`0002`) lands every tracked file group-writable (`0775`/`0664`) while the object database records `0755`/`0644`. A gate that maps reviewed programs or fixtures by exact mode then fails on many paths at once. `git status` compares only the executable bit, so read/write-bit drift against `100644`/`100755` leaves `git status` and `git ls-files -m` empty. A clean status is not proof that the modes agree. A session harness can create the checkout before the session pin exists, so the pin alone cannot prevent this case. Count the drift with an explicit index-versus-disk comparison, normalize the tree to the recorded modes, and re-run the comparison to verify the repair. The repair touches the filesystem only:
 
 ```bash
+# Count tracked paths whose disk mode differs from the index mode.
+git ls-files -z -s | while IFS= read -r -d '' e; do
+  m=${e%% *}; p=${e#*$'\t'}
+  case $m in 100644) w=644;; 100755) w=755;; *) continue;; esac
+  [ "$(stat -c %a "$p")" = "$w" ] || echo "$p"
+done | wc -l
+
 git ls-files -s | awk '$1=="100755"{print $4}' | while IFS= read -r f; do chmod 0755 "$f"; done
 git ls-files -s | awk '$1=="100644"{print $4}' | while IFS= read -r f; do chmod 0644 "$f"; done
 ```
@@ -114,6 +125,8 @@ p="$TMPDIR"; while [ "$p" != / ]; do stat -c '%a %U %n' "$p"; p="$(dirname "$p")
 The refusal message names an ancestor (for example `deployment root ancestor has unsafe shared-write bits`), survives a correct session `umask`, and reappears in every session that inherits the same `TMPDIR`. `pytest` derives `tmp_path` from `TMPDIR`, so one relocated variable heals every fixture tree. Verify the location the runner resolves (`tempfile.gettempdir()`) rather than assuming a default.
 
 Never weaken the guard to get past the gate. The gate failing on a correct guard is the signal to fix the seam, not to remove the check.
+
+**6. Two temp-root limits conflict on a deep `HOME`.** A guard that walks the temp ancestors needs an owner-only root. A module that derives a Unix-domain socket path needs a short root: the absolute temp root plus the longest fixed suffix must fit the platform path limit (about 100 bytes). A root below a deep `HOME` can be owner-only and still too long. When the path exceeds the bound, the code can record a fallback to the platform temp directory and continue. The log then carries one extra fallback entry, and tests that assert exact event or drift counts fail by one without naming `TMPDIR`. Select the root by failure class: use the short root (for example `/tmp`) for a module whose guards do not walk the temp ancestors, and keep the owner-only root for a module that does. One pin cannot cover both classes at once. Shorten the root to remove the extra entry; do not change the expected counts.
 
 Then hold the pin constant. Every validation command in the session runs under the same `umask`/`TMPDIR`/`PATH`, and the PR body records the pin so the evidence is reproducible.
 
@@ -179,6 +192,8 @@ Use this branch when more than one candidate branch needs local evidence. The pi
 | Fix an ancestor shared-write refusal with `umask` or `chmod` | Pinned `umask 022`, then considered `chmod` on the flagged ancestor | `umask` shapes only created descendants; the ancestors pre-exist, and `chmod` mutates a directory that concurrent sessions share | Relocate `TMPDIR` to a dedicated `0700` root and `stat`-verify every ancestor before the run |
 | Attribute an identical failure set to each candidate | Ran several unrelated heads and compared only failure counts | Every head produced the same non-passing set; the shared cause was the harness, not the changes | Compare node-ID sets to a clean baseline before attribution |
 | Make the temp root mode-correct but long | Used an owner-only root with a long absolute path | A socket-path guard still refused the path; the fixed suffix left only a few bytes of the budget | Measure the complete path, not only the mode |
+| Read a clean `git status` as proof that disk modes match the index | Checked `git status` and `git ls-files -m` after a mode guard rejected a checked-in file | Both commands ignore read/write-bit drift; 1,443 tracked paths differed from the index while both were empty | Compare index and disk modes with an explicit probe, then re-run the probe after normalization |
+| Use an owner-only temp root under a deep `HOME` for a socket-path module | The owner-only root plus the fixed suffix exceeded the path bound | The code logged one extra fallback event and exact-count assertions failed by one | When `HOME` leaves no short owner-only root, select the temp root per failing class; keep the expected counts unchanged |
 | Run the full profile in one process | Started the complete profile and waited for the session limit | The runner stopped after most, but not all, tests, so the remaining tests had no result | Split the profile into disjoint shards and prove the union |
 | Use a worktree `.git` file or a partial clone | Ran checkout and secret-scan tests in a linked worktree or partial clone | Checkout tests and the secret-scan setup failed on the checkout construction, not the code | Use a complete disposable clone for the batch |
 
@@ -202,6 +217,7 @@ comm -12 baseline-ids.txt candidate-ids.txt   # common failures
 
 - `shared_set_signal`: the candidate set equals the baseline set on two or more unrelated candidates. Classify it as shared harness or host state until evidence proves otherwise.
 - `temp_path_budget`: the absolute temp root plus the longest fixed path suffix must fit the guard's limit.
+- `temp_path_conflict`: an owner-only root and a short root can require different locations when `HOME` is deep. Pick per failing class; a module with no temp-ancestor guard takes the short root.
 - `shard_coverage`: the union of the shard selections equals the full collection, and the sum of the selections equals the full count.
 - `completion`: `candidate_only` is empty.
 
@@ -213,8 +229,10 @@ comm -12 baseline-ids.txt candidate-ids.txt   # common failures
 - PR evidence (commands and counts) is reproducible under the documented pin.
 - A structurally blocked gate is reported once with its measured cause, not retried.
 - A repair that unblocks its own gate commits cleanly, because the hook sees the working tree.
+- A mode check on checked-in files passes after the explicit index-versus-disk normalization, even when `git status` was clean before and after.
+- An exact event count is restored by a shorter temp root, with no change to the expected count.
 - A difference between two checkouts disappears after both checkouts use an equal environment identity.
-- Ancestor shared-write refusals clear after `TMPDIR` moves to a verified owner-only root, with no mutation of shared directories.
+- Ancestor shared-write refusals clear after `TMPDIR` moves to a verified owner-only root, with no mutation of shared directories. A module with no temp-ancestor guard takes a short root instead when a deep `HOME` leaves no short owner-only root.
 - A clean baseline set and a candidate set exist for each head, and the `candidate_only` set is empty.
 - Unrelated candidates that share a failing set are classified as a shared harness or host cause, not repaired separately.
 - A split profile reports a shard union equal to the full collection.
@@ -226,6 +244,7 @@ comm -12 baseline-ids.txt candidate-ids.txt   # common failures
 | A shared HPC host | Implementation validation on a shared HPC host, 2026-10-08/09 | 15 pre-existing failures under the login environment; 59/59 and 61/61 green under the pin; two independent parallel sessions reproduced the same phantom set and same recovery. See [notes](testing-shared-host-env-pinning-and-baseline.notes.md). |
 | A shared networked-filesystem host | Release-candidate interface pytest on a shared host with a networked filesystem, 2026-10-27 | Ambient `TMPDIR` resolved under a per-user `1775` directory; ancestor trust guards refused two deployment-staging tests. Relocation to a `0700` root under `HOME` healed both; the same session re-confirmed the umask pin against document-identity guards. See [notes](testing-shared-host-env-pinning-and-baseline.notes.md). |
 | A multi-candidate validation batch | Batch local validation with hosted CI unavailable, 2026-11-28 | Three unrelated candidates produced the same 156 non-passing outcomes; after a complete clone, a short owner-only root, and umask 022, the set fell to 7 host failures and each candidate had zero candidate-only failures. A single-process profile hit the session limit; two shards covered 21,083 of 21,083 tests. See [notes](testing-shared-host-env-pinning-and-baseline.notes.md). |
+| A shared networked-filesystem host | Shared-host validation under umask `0002` and `0077`, 2026-12-29 | A permissive-umask checkout had 1,443 tracked paths with disk mode group-writable against the index; `git status` was clean. An owner-only root below a deep `HOME` exceeded the socket-path bound and added one fallback event. After normalization and a short root, both modules passed under both masks. See [notes](testing-shared-host-env-pinning-and-baseline.notes.md). |
 
 ## References
 

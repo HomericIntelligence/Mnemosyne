@@ -201,3 +201,44 @@ A single-process full profile reached the runner's 5,400-second session limit af
 A linked worktree with a `.git` file made checkout tests fail. A partial clone made the secret-scan setup fail. A complete disposable clone removed both classes. The clone also made the full selection and the secret scan repeatable.
 
 The baseline-only set was not candidate evidence. It contained tests that changed between the base and the candidate, stale-base artifacts, and host-only noise. Only the candidate-only set supported attribution.
+
+## Seventh host measurement: silent mode drift and the temp-root limit conflict (2026-12-29)
+
+A shared networked-filesystem worktree carried two host-only failure classes during one
+validation of two surviving affected modules under umask `0002` and umask `0077`. The two
+masks produced identical failing node IDs and identical count deltas; neither class came
+from the source.
+
+| Probe | Result |
+| ----- | ------ |
+| Checkout creation umask | `0002` (created before the session pin) |
+| Tracked paths with disk mode `0664` against index mode `100644` | 1,443 before normalization; 0 after |
+| `git status --porcelain` and `git ls-files -m` before normalization | empty (git compares only the executable bit) |
+| `git status --porcelain` and `git ls-files -m` after normalization | empty again; the repair is filesystem-only |
+| Module guard on one tracked JSONL input | rejected mode `0664` through `mode & 0o022`; passed at `0644` after normalization |
+| Owner-only temp root below a deep `HOME` | 40 characters; the fixed suffix was 79 bytes; 40 + 79 = 119 against a 99-byte bound |
+| Platform temp root `/tmp` | 4 characters; 4 + 79 = 83 bytes, inside the bound |
+
+The second class came from the long temp root. The module derived a Unix-domain socket
+path and, because the root exceeded the bound, logged a documented fallback to the platform
+temp directory and continued. Every process added one fallback entry to its event log. Five
+assertions compared exact event lists and failed by one (`assert 4 == 3`, `assert 2 == 1`),
+and none named `TMPDIR` in its message. A shorter root removed the extra entry without any
+test change.
+
+The deep `HOME` made the two temp-root constraints conflict: an owner-only root below it was
+still too long for the socket bound. The failing module did not walk the temp ancestors, so
+the short shared root `/tmp` was the correct pin for it; modules that do walk those ancestors
+need the owner-only root instead and cannot share that pin.
+
+| Run | Result |
+| --- | ------ |
+| First module, `TMPDIR` below `HOME`, umask `0002` | 302 collected; 5 failed, 296 passed, 1 pre-existing skip |
+| Second module, pre-existing disk modes, umask `0002` | 49 collected; 2 failed, 47 passed |
+| Both modules after mode normalization and `TMPDIR=/tmp`, umask `0002` | 301 passed + 1 skip; 49 passed |
+| Both modules under umask `0077` | 301 passed + 1 skip; 49 passed |
+
+One pre-existing skip remained (a quarantine entry for an unrelated issue). The first
+module's socket bound was 99 bytes in the code; the earlier host measurement in these notes
+saw 107 bytes. Both bounds are below the fixed suffix values in use, so measure the bound
+and the fixed suffix on the host and in the code instead of reusing one number.
