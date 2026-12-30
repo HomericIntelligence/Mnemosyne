@@ -20,6 +20,7 @@ stored once in [history](https://github.com/HomericIntelligence/Mnemosyne/blob/1
 | Silent queue ejection | [Agamemnon PR #457](https://github.com/HomericIntelligence/Agamemnon/pull/457), [Nestor PR #133](https://github.com/HomericIntelligence/Nestor/pull/133) | verified-ci | Keep whole-gate-workflow diagnosis |
 | Coupled contexts and fleet rollback | [Mnemosyne PR #3189](https://github.com/HomericIntelligence/Mnemosyne/pull/3189) | verified-ci | Keep identical-name and narrow rollback rules |
 | Fail-closed test report | [Odyssey issue #5731](https://github.com/HomericIntelligence/Odyssey/issues/5731), [PR #5738](https://github.com/HomericIntelligence/Odyssey/pull/5738) | verified-ci; artifact trust controls not deployed | Keep dual contract, diagnostics-first order, and trust boundary |
+| Delayed aggregate with a failed dependency | Private automation repository, independent review | verified-local technique; aggregate job queued | Keep derivation from `needs` and the event skip policy |
 
 ## Required Context and Aggregator Cases
 
@@ -37,6 +38,20 @@ ProjectNestor PR #108 used a read-back after a branch-protection write and synth
 Bash verifier. The essential test pair used one fixture with the required approval count and one
 with a lower count, requiring exit 0 and non-zero respectively. A passing API response was not
 treated as proof that GitHub retained the requested value.
+
+### Delayed aggregate with a failed hard dependency
+
+A required aggregate job remained queued behind runner congestion while an upstream policy job had
+already completed with `failure` on a deterministic commit-message policy check. The workflow on
+the reviewed head gave the aggregate `if: always()`, listed the failed job in `needs`, and allowed
+no skips for `pull_request` events. The gate script rejected every non-success result that was not
+in the event's allowed-skip list. The aggregate result was therefore a determined failure before
+the job started.
+
+The review reported the gate as fail-determined and named the failed dependency. It did not wait
+for the aggregate job to execute and did not treat the gate as pending. The aggregate job had not
+materialized when the review was published; the result came from the workflow contract and the
+completed failed dependency.
 
 ## Wiring and Placement Cases
 

@@ -1,10 +1,10 @@
 ---
 name: gha-required-checks-branch-protection
 license: BSD-3-Clause
-description: "Design and diagnose GitHub Actions required checks, branch/ruleset protection, merge queues, and fail-closed aggregate reports. Use when skipped jobs block PRs, required contexts drift, a guard is advisory rather than merge-blocking, a full-replacement ruleset update needs rollback, merge-group runs eject green PRs, or reports can pass with missing upstream evidence."
+description: "Design and diagnose GitHub Actions required checks, branch/ruleset protection, merge queues, and fail-closed aggregate reports. Use when skipped jobs block PRs, required contexts drift, a guard is advisory rather than merge-blocking, a full-replacement ruleset update needs rollback, merge-group runs eject green PRs, reports can pass with missing upstream evidence, or a queued aggregate gate already has a failed dependency in `needs`."
 category: ci-cd
-date: 2026-07-30
-version: "2.0.0"
+date: 2026-12-30
+version: "2.1.0"
 user-invocable: false
 verification: verified-ci
 tags:
@@ -19,6 +19,8 @@ tags:
   - fail-closed
   - outcome-manifest
   - rollback
+  - pending-aggregate
+  - failed-dependency
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/gha-required-checks-branch-protection.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -35,7 +37,7 @@ reports. Detailed incidents and evidence live in
 [history](https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/gha-required-checks-branch-protection.history).
 
 The core patterns are `verified-ci`, including the summary aggregator, API read-back, live queue
-behavior, coupled merge-group contexts, and fail-closed reporting. Some planning patterns were only
+behavior, coupled merge-group contexts, and fail-closed reporting. Some other patterns were only
 verified locally or remain unverified; the [verification table](#verified-on) preserves those
 boundaries.
 
@@ -57,6 +59,8 @@ boundaries.
   synthetic `gh-readonly-queue/...` SHA.
 - An aggregate report can say “all tests passed” despite setup failures, skipped dependencies,
   missing artifacts, zero producers, or an incomplete matrix.
+- A required aggregate gate is still queued or has no result yet, and one job in its `needs` list
+  has already completed with a non-success result.
 
 ## Verified Workflow
 
@@ -79,6 +83,13 @@ boundaries.
    job in the gate workflow must be green even when that job is not itself pinned.
 6. **Require execution and evidence independently.** The full `needs` object decides upstream
    success; complete producer manifests prove evidence coverage. Artifacts alone prove neither.
+7. **Derive a delayed aggregate result from `needs`.** When the aggregate job is still queued or
+   has not started, read its `if:`, its `needs` list, and its event-scoped skip policy from the
+   workflow on the reviewed head. An `if: always()` aggregate that lists a failed job in `needs`,
+   where the event skip allowlist does not accept that job's result, has a determined failure
+   result before it runs. Report the gate as failed and name the failed dependency. Do not report
+   the gate as pending and do not wait for the aggregate to execute. If the failed job is not in
+   `needs`, or the event allows that job to skip, the aggregate result remains undetermined.
 
 ### Copy-ready pattern 1: one stable required aggregate
 
@@ -120,6 +131,23 @@ The structural test should compute all top-level jobs except an explicit allowli
 itself, then require exact equality with `required-checks-gate.needs`; also reject duplicates. Give
 the helper a negative-path test by removing one dependency from a parsed fixture and requiring the
 helper to report it. A test with an inverted assertion can otherwise pass while checking nothing.
+
+### Derive a delayed aggregate result from its dependencies
+
+A required aggregate job can stay queued for a long time during runner congestion. Do not spend a
+poll budget on the aggregate when a dependency already decides its result.
+
+```text
+failed job in needs | aggregate if: always() | event allows that job's skip | aggregate result
+------------------- | ---------------------- | --------------------------- | ----------------------------------------------
+yes                 | yes                    | no                          | determined failure; report the failed job
+no                  | any                    | any                         | undetermined; read the other dependencies
+yes                 | yes                    | yes (for skipped only)      | do not infer failure
+```
+
+The skip policy applies to the `skipped` result only. A `failure` or `cancelled` result is not an
+allowed skip. Read the workflow and gate script on the reviewed head; a default-branch copy can be
+older than the gate contract on the pull request.
 
 ### Copy-ready pattern 2: mutate a ruleset with restoration available
 
@@ -249,6 +277,7 @@ SHA emits the final required set.
 | Artifact-means-success | Trust an always-run upload | Uploads survive setup/test failure | Gate on `needs`; use manifests only for completeness |
 | Zero-group success | Sum whatever diagnostics downloaded | An empty partial set can still parse | Require the full producer set and hosted negative proof |
 | Raw artifact comment | Relay PR-controlled Markdown | It crosses into a write-token consumer | Enforce schema, bounds, escaping, bot identity, and a trusted red fallback |
+| Wait for a queued aggregate with a failed dependency | Polled the queued aggregate gate for its own conclusion after an upstream policy job had completed with failure | The aggregate used `if: always()` and listed the failed job in `needs` with an empty event skip allowlist, so the failure result was fixed before the job started and polling added no information | Read `needs` and the event skip policy; report the determined failure and name the failed job |
 
 ## Results & Parameters
 
@@ -256,6 +285,7 @@ SHA emits the final required set.
 | --- | --- |
 | Aggregate execution | `if: always()` with direct `needs` on every authoritative job |
 | Default accepted result | `success`; skips only by named job/event allowlist |
+| Delayed aggregate result | If the aggregate has `if: always()`, lists the failed job in `needs`, and the event skip allowlist does not accept that job's result, the result is determined failure before the job runs; report the failed dependency and do not wait |
 | Structural guard | Exact non-excluded jobs equals aggregate `needs`; duplicates rejected |
 | Ruleset mutation | GET snapshot, validated restore target, narrow transform, exact read-back, rollback |
 | Context identity | Exact emitted display name; account for bare repo and prefixed org forms |
@@ -279,6 +309,7 @@ SHA emits the final required set.
 | Queue ejection by non-required job | verified-ci | Agamemnon PR #457 and Nestor PR #133 |
 | Coupled-context failure and fleet rollback | verified-ci | Mnemosyne PR #3189 and 17-repository audit |
 | Fail-closed test report | verified-ci | Odyssey PR #5738; artifact trust hardening remained security-derived/not deployed |
+| Delayed aggregate with a failed dependency | verified-local technique | Aggregate job remained queued; failure derived from the completed failed dependency, `if: always()`, and an empty pull-request skip allowlist |
 
 ## References
 
