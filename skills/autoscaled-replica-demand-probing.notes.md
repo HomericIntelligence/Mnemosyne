@@ -67,3 +67,11 @@ A client-side bring-up run dispatched an identical evaluation task to each model
 ## Aside: dispatcher wedge
 
 One dispatcher instance froze for about thirty hours past its run deadline with zero log output while its status file stayed empty. A blocked stdout stream (output consumer stopped, `print` blocking on a full pipe) froze the loop before any further logging. Kill and relaunch recovered it. The fix class for long-running pollers: keep a deadline check that does not depend on stdout consumption, or log through a mechanism that cannot block the loop.
+
+## Terminal out-of-service branch (follow-up sweep)
+
+- A per-model probe sweep through an agent CLI sent a fixed short-answer probe to models on a serving gateway. One model answered HTTP 503 with error code `model_out_of_service`.
+- The payload stated that a request does not start the model and that an operator-fixed scale target owns the pool; only an operator load or pool-scale change can alter it.
+- The CLI's internal retry policy retried the request nine times with backoff. The harness `timeout` then killed the probe, and the recorded status was exit 124 (timeout).
+- The terminal refusal surfaced as a timeout in the status record; the real error code was recovered from the event stream's retry events.
+- Evidence limit: single-case observation. The retry-versus-terminal rule is taken from the gateway payload contract, which states that a request does not start the model.
