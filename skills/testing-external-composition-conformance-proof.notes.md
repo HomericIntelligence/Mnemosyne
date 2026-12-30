@@ -38,6 +38,22 @@ generalized.
 - The participant-failure tests failed the first slot. No case failed the last
   slot before aggregation.
 
+## Verification of a production-backed reference
+
+- At a later head, the first source kind drove the production controller and
+  the production stage acceptance helper. A call-count spy on the production
+  helper observed three calls: two participant calls and one aggregate call.
+- A driver-only identity mutation produced a different round identity, and the
+  transcript comparison failed. This showed that the reference path could
+  diverge from the driver.
+- The second source kind still built its result object with test-written
+  statements that matched the driver. The review reported this branch as a
+  non-blocking limit because the requirement permitted later extension and the
+  first source kind proved the production reference path.
+- A mutation placed inside a production helper, between the caller parse and a
+  second parse in the helper, caused the reference loop not to terminate. The
+  correct mutation point was a seam owned by the driver.
+
 ## Limits
 
 - The local knowledge checkout was ahead of the verified remote default branch
