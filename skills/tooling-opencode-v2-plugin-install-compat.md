@@ -119,8 +119,9 @@ After removal, verify with `opencode plugin list`, confirm the edited config fil
 
 ### Version-Pinned Entries and Upgrades
 
-A config entry can pin one version: `"plugins": ["<package>@<version>"]`. A pin changes
-how the management commands report staleness:
+A config entry can pin one version: `"plugins": ["<package>@<version>"]`. The pin lives in
+the user OpenCode configuration, not in the project repository. A pin changes how the
+management commands report staleness:
 
 - `opencode plugin check` compares a pinned entry with the pin, not with the registry.
   It prints `(current)` even when the registry lists a newer release.
@@ -148,6 +149,21 @@ The npm cache can keep one directory per version that was ever installed
 (`~/.cache/opencode/npm/<package>@<version>`) plus `<package>@latest`. After an upgrade,
 older version directories remain and are unused. They are harmless; do not treat them as
 leftovers that block the upgrade.
+
+To move a pin to one exact published release instead of the registry latest, confirm that
+the target version exists, then edit only the `@<version>` suffix in the configured entry:
+
+```bash
+npm view <package> versions --json                # confirm the target version is published
+# edit only the @<version> suffix in the plugins entry
+ls ~/.cache/opencode/npm/<package>@<version>/     # exact-version cache tree
+```
+
+Do not set the pin to a version that the registry does not list. Confirm that OpenCode
+fetched the target release by reading the `version` field in
+`~/.cache/opencode/npm/<package>@<version>/<timestamp>/node_modules/<package>/package.json`.
+`opencode plugin list` also shows the loaded version. Then verify the reload with the steps
+in Hot reload versus restart.
 
 ### Hot reload versus restart
 
@@ -181,6 +197,7 @@ succeeded; the command writes the config, and the running service decides whethe
 | Treat config-entry removal as complete plugin removal | Removed the `plugins` entry of a context-pruning plugin and treated `opencode plugin list` as proof of removal. | The plugin's dedicated config file, per-plugin state directory, and cached npm package remained on disk. `plugin list` does not show leftover files. | Inventory the config directory, `~/.local/share/opencode/storage/plugin/`, and `~/.cache/opencode/npm/` for the plugin's artifacts. Remove each leftover explicitly. |
 | Assume a config key next to the plugin is plugin-owned | Planned to delete a compaction key that the plugin's installer had set, because the key looked related to the plugin. | The official config schema showed the key (`compaction.auto`) is a core OpenCode key with a `true` default. Deleting it would have silently re-enabled built-in compaction. | Check the owner of an adjacent key in the official config schema before you delete it. A core key needs a deliberate decision, not cleanup by association. |
 | Trust `plugin check` as the staleness oracle | Ran `plugin check` on a version-pinned entry, read `(current)` as "no upgrade exists", and left the pin in place. | The check compares a pin with the pin. The registry listed a newer release that the pin excluded. | Compare the pin with `npm view <package> version`. Upgrade with `plugin remove <package>@<pin>` plus `plugin add <package>`. |
+| Look for the plugin version pin in the project repository | Searched the project for the package name when the user asked to update a plugin version. | The project held no plugin pin; the version pin was in the user OpenCode configuration. | Resolve a plugin version pin in the user OpenCode configuration and npm cache, not in the project repository. |
 
 ## Results & Parameters
 

@@ -257,3 +257,37 @@ the package installed with `opencode plugin add`.
   change made by the plugin CLI commands; the exact watcher mechanism was not inspected.
 - `plugin update` behavior on a pin was inferred from its documented target (outdated
   plugins) and from the check report; it was not run against a pin in this case.
+
+## Exact target version by pin edit (recorded 2026-12-30)
+
+Recorded from a separate user request to move an installed skill-providing plugin from
+one pinned release to a named target release.
+
+### Observed facts
+
+- The entry in `~/.config/opencode/opencode.json` was `"<package>@<old-version>"` in the
+  `plugins` array. The project repository had no plugin pin.
+- `npm view <package> versions --json` listed the target version as published.
+- Only the `@<old-version>` suffix was replaced by `@<target-version>`. No other entry
+  changed.
+- OpenCode fetched the exact-version cache tree at
+  `~/.cache/opencode/npm/<package>@<target-version>/<epoch-ms>/node_modules/<package>/package.json`;
+  its `version` field held the target version.
+- On the next session turn, the harness reported a changed skill list: descriptions
+  changed, one skill ID became unavailable, and new skill IDs appeared. No manual
+  restart was done.
+
+### Decision rule taken from this case
+
+1. Confirm that the target version is published before you edit the pin.
+2. To select an exact target release, change only the `@<version>` suffix of the pinned
+   entry.
+3. Verify the exact-version cache tree and the loaded version, not only the config text.
+4. An active session can refresh a skill-providing plugin after a later rescan. If the old
+   set remains, restart or reopen the session.
+
+### Evidence limits
+
+- The exact OpenCode CLI version during the edit was not recorded.
+- `opencode plugin update` was not run for this exact-version pin.
+- The old version cache tree was still on disk after the update; no cleanup was attempted.
