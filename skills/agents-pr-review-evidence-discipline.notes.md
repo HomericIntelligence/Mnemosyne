@@ -180,3 +180,44 @@ The refresh helper could not verify or update the local knowledge checkout in th
 environment. Duplicate and open-pull-request discovery used the local delivery
 revision and the GitHub pull-request list. One open pull request already changed
 this entry, so this amendment extends that pull request.
+
+## Pre-existing-claim base binding (v1.8.0 case, 2026-12-30)
+
+### Observed sequence
+
+A repaired pull request at a new review head said that one failing test
+"reproduces at the pre-repair base". The claim was checked at three revisions:
+
+| Revision | Result |
+| --- | --- |
+| Reviewed head | fail |
+| Earlier review head (before the repair commits) | fail |
+| True merge base against the target branch | pass |
+
+### Cause
+
+The earlier review head contained all branch commits except the repair commits.
+It did not contain the target branch alone. A failure that the branch introduced
+before the repair therefore failed at both heads and still passed at the merge
+base. The words "pre-repair base" named the earlier review head, not the base of
+the branch.
+
+### Decision value added over v1.7.0
+
+Rules 4 and 7 require proof for fixes and findings. The v1.6.0 rule 8 covers
+required-gate scope, and the v1.7.0 rule 9 covers exact-head verification of a
+claimed fix. None tells a reviewer which commit is the base of a pre-existing
+claim. Rule 10 binds that claim to the merge base of the reviewed head and the
+target branch. It also gives the classification: a pass at the merge base with a
+fail at the head is an introduced failure.
+
+### Disposition
+
+The reviewer classified the failure as introduced by the branch and returned
+NO-GO. The earlier review head was rejected as base evidence.
+
+### Limit
+
+The test ran in isolated worktrees at the two heads and at the merge base. Each
+run selected its own worktree source tree. The interpreter environment was
+shared across the three runs.

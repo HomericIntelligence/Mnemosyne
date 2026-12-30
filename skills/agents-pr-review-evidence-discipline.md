@@ -1,13 +1,13 @@
 ---
 name: agents-pr-review-evidence-discipline
 license: BSD-3-Clause
-description: "Use PR-head evidence for rename reviews, reproduce a review finding before remediation, classify the evidence face when a node fails locally but is green in CI (including blob-identity binding when the head's own CI is pending), match the required gate's file scope before you call a focused local check clean, verify each claimed review fix at an exact pull-request head from remote content, commit-scoped checks, and an extracted head tree, avoid unnecessary follow-up commits, and prove every added fix or regression test with a before/after result."
+description: "Use PR-head evidence for rename reviews, reproduce a review finding before remediation, classify the evidence face when a node fails locally but is green in CI (including blob-identity binding when the head's own CI is pending), match the required gate's file scope before you call a focused local check clean, verify each claimed review fix at an exact pull-request head from remote content, commit-scoped checks, and an extracted head tree, avoid unnecessary follow-up commits, and prove every added fix or regression test with a before/after result, and verify a pre-existing failure claim at the true merge base rather than an earlier pull-request head."
 category: tooling
 date: 2026-07-11
-version: "1.7.0"
+version: "1.8.0"
 user-invocable: false
 verification: verified-local
-tags: [pr-review, evidence-tagging, branch-vs-tip, dry-thrash, auto-merge, code-review, adr-014, verified-local, verified-ci, chore-rename, remedy-proof, mutation-check, regression-test, review-finding-reproduction, false-positive, blob-identity, pending-ci-run, setup-step-hang, gate-scope, whole-tree-typecheck, test-file-type-error, exact-head-fix-verification, commit-scoped-checks, head-tree-tests]
+tags: [pr-review, evidence-tagging, branch-vs-tip, dry-thrash, auto-merge, code-review, adr-014, verified-local, verified-ci, chore-rename, remedy-proof, mutation-check, regression-test, review-finding-reproduction, false-positive, blob-identity, pending-ci-run, setup-step-hang, gate-scope, whole-tree-typecheck, test-file-type-error, exact-head-fix-verification, commit-scoped-checks, head-tree-tests, pre-existing-claim, merge-base, base-attribution]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/agents-pr-review-evidence-discipline.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -20,7 +20,7 @@ history-cleanup-date: "2026-09-20"
 |-------|-------|
 | **Date** | 2026-07-11 |
 | **Objective** | Codify the review-evidence rules learned during the HomericIntelligence rename-sweep (ADR-015 + ADR-016) review cycle, so future agents don't repeat the same overclaim / false-positive patterns. |
-| **Outcome** | Nine rules: PR-head evidence, evidence tagging, dry-thrash avoidance, remedy proof, auto-merge isolation, environment-face separation (with blob-identity binding for a pending head run), review-finding reproduction, required-gate scope matching, and exact-head verification of a claimed fix. Apply on every PR review where a verdict or remediation depends on evidence. |
+| **Outcome** | Ten rules: PR-head evidence, evidence tagging, dry-thrash avoidance, remedy proof, auto-merge isolation, environment-face separation (with blob-identity binding for a pending head run), review-finding reproduction, required-gate scope matching, exact-head verification of a claimed fix, and pre-existing-claim base binding. Apply on every PR review where a verdict or remediation depends on evidence. |
 | **Verification** | verified-local (file-only; no CI observation on the rules themselves) |
 | **History** | [changelog](https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/agents-pr-review-evidence-discipline.history) |
 
@@ -45,6 +45,10 @@ history-cleanup-date: "2026-09-20"
 - Deciding whether an added regression test proves the behavior it names.
 - A review comment asserts a contradiction, a count mismatch, or a failing command,
   and you are about to change the artifact to satisfy it.
+- A pull request says a failing test or check "reproduces at the base", "is pre-existing",
+  or "was present before the repair", and you must verify that claim before a verdict.
+- A repaired pull request has an earlier review head, and the author treats that earlier
+  head as the base.
 
 ## Verified Workflow
 
@@ -102,6 +106,13 @@ mkdir -p <tmp>/head && curl -sSL https://codeload.github.com/<owner>/<repo>/tar.
 cd <tmp>/head && PYTHONPATH="$PWD" <env-python> -c "import <pkg>; print(<pkg>.__file__)"
 cd <tmp>/head && PYTHONPATH="$PWD" <env-python> -m pytest <tests> --override-ini="addopts=" -q
 # The printed module path must be inside <tmp>/head before you trust the run.
+
+# 12. Verify a "pre-existing at base" claim at the true merge base
+git fetch origin <target-branch>
+base=$(git merge-base <reviewed-head> origin/<target-branch>)
+git worktree add --detach <scratch-path> "$base"
+# Run the same node in <scratch-path> and in the reviewed head.
+# Pass at base + fail at head -> introduced by the branch.
 ```
 
 ### Detailed Steps
@@ -185,6 +196,21 @@ gh pr merge 444 --auto --rebase --repo HomericIntelligence/Agamemnon
 
 9. **Exact-head verification of a claimed fix.** When the author says that prior findings are fixed and the review is read-only, verify each claim against content at the exact current head commit. Read the head identity again before you verify and before you publish. Do not trust the commit message, the local checkout, or the default branch. For each claimed fix, fetch the file blob at the head commit and test the property that the finding names: a trailing newline is a byte check, and a cross-reference must resolve to an existing target at the same commit. Read the commit-scoped check records and the required job steps. A pull-request rollup row can show a stale or pending state, and a green job name alone does not prove that a named lint hook ran. When hosted checks do not execute focused behavior tests, extract the head tree into an isolated temporary directory, bind imports to that tree, print the imported module path to prove the binding, and run the focused tests there. Do not change the reviewed checkout or the branch. Apply a pass label only after a fresh read of the head commit, the open threads, and the required checks shows no unresolved blocking thread and only green required checks. Remove the sibling label in the same operation. Do not merge when the instruction reserves that action.
 
+10. **Pre-existing-claim base binding.** When a pull request says that a failing node is
+   "pre-existing" or "reproduces at the base", find the true merge base of the reviewed
+   head and the target branch. Run the node in a checkout at that merge base. Do not
+   use an earlier pull-request head as the base. An earlier pull-request head contains
+   the branch's own commits, so a branch-introduced failure can fail there and still
+   pass at the merge base. If the node passes at the merge base and fails at the
+   reviewed head, classify the failure as introduced by the branch. Report that result
+   even when the author compared against an earlier review head.
+
+**Concrete example from a review session:** a repaired pull request said that a failing
+test "reproduces at the pre-repair base". The test failed at the reviewed head and at
+the earlier review head, but it passed at the true merge base. The failure was
+introduced by the branch, and the review returned NO-GO. The earlier review head was
+not the base.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -198,6 +224,7 @@ gh pr merge 444 --auto --rebase --repo HomericIntelligence/Agamemnon
 | 7 | Reported the default-branch head as red from a local module run (3 failed, 375 passed) while the head's hosted run was still in progress | The failing test, template, and lockfile had the same blob SHAs as a hosted-CI-green pull-request head that passed all shards. The 6 pending shards had run for more than 65 minutes with the runner package-install step still `in_progress`. The failures were an environment face, not a head defect | Bind a green hosted run to the failing files by blob SHA before you report a head as red. Read pending job steps to tell a setup-step hang from a test failure |
 | 8 | Accepted a focused type check on the changed source files as proof that the required lint gate was clean | The required lint job ran a whole-tree hook that also type-checked the new regression test. The test named a module attribute that the module did not export, so the required lint job failed at that test line | Match the gate's file scope and hook. Run the gate hook over changed source and test files before a GO. A required-check failure in a test file blocks the verdict |
 | 9 | Accepted the commit message as proof of the fixes and treated mixed pull-request check rows as current evidence at a new head | The commit message is not evidence, and a pull-request rollup row can belong to another attempt or state. A local editable environment resolves the package to another checkout | Verify each claimed fix from head blobs, read commit-scoped check records and job steps, and run focused tests in an extracted head tree with an import-path proof |
+| 10 | Accepted a prior review head as the "pre-repair base" for a pre-existing failure claim | The failing node failed at the reviewed head and at the earlier review head, but it passed at the true merge base. The earlier head contained the same branch commits | Resolve the merge base of the reviewed head and the target branch. A prior PR head is not the base. Classify a base pass and a head fail as introduced |
 
 ## Results & Parameters
 
@@ -215,6 +242,7 @@ gh pr merge 444 --auto --rebase --repo HomericIntelligence/Agamemnon
 | Review finding asserts a contradiction, count mismatch, or failing command | Run the cited check on the reviewed head. If false, reply with the command and output and keep the artifact unchanged; if true, fix and show before/after | `verified-local` or `verified-ci` as observed |
 | Focused local check passes, but a required gate fails in a changed test file | Read the failed job log for the hook and file. Run the gate hook over all changed files. Post NO-GO with the file and line | `verified-ci` when the red required gate is observed, or `verified-local` after the gate hook is reproduced |
 | Read-only review of a claimed fix at a pull-request head | Verify each claim from head blobs, read commit-scoped check records and required job steps, and run focused tests in an extracted head tree bound by the import path. Apply the pass label only after a fresh head, thread, and check read | `verified-ci` for the checked commit; name the exact head |
+| Author says a failing node is pre-existing or "reproduces at the base" | Resolve the true merge base against the target branch and run the node at that base and at the reviewed head. Do not use an earlier PR head as the base | `verified-local` with both results; a base pass and a head fail is an introduced failure |
 
 ### Naming
 
@@ -233,3 +261,4 @@ gh pr merge 444 --auto --rebase --repo HomericIntelligence/Agamemnon
 | A private repository | Local module run at the default-branch head failed while the head's hosted run was pending | The failing files had the same blob SHAs as a CI-green pull-request head, and the pending shards were hung on a package-install step. Treated as an environment face |
 | A private repository | A focused type check on changed source files passed, but the required lint job failed in a new regression test | The lint job used a whole-tree type-check hook. The new test named an unexported module attribute. Reproduced locally and reported as a blocking finding at the exact head |
 | A public repository | Read-only review of a claimed fix at a pull-request head | Five prior findings verified from head blobs, required lint hooks verified in the job steps, all commit-scoped checks green, and focused tests run in an extracted head tree; label applied; no unresolved blocking thread |
+| A private repository | A repaired pull request claimed a failing test reproduced at the "pre-repair base" | The test failed at the reviewed head and at the earlier review head, but passed at the true merge base. Classified as branch-introduced |
