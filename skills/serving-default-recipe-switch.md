@@ -1,11 +1,11 @@
 ---
 name: serving-default-recipe-switch
-description: "Switch the default serving variant for a cluster while keeping the declared base recipe selectable and compatible with older live readers during a rolling upgrade. Use when: (1) a measured alternate engine or recipe must become the default through a cluster pin, (2) the previous base recipe must stay available for explicit selection or rollback, (3) variant cluster overrides can replace base cluster settings such as a protected replica floor, (4) base-specific tests or tools assume the declared base is the default, (5) validation records, generated facts, or reports must cover the new default view, or (6) a live default selection change can reach already-running readers that still use the old selection rule."
+description: "Switch the default serving variant for a cluster while keeping the declared base recipe selectable and compatible with older live readers during a rolling upgrade, and recover a default-engine mismatch after a prepare-time configuration sync. Use when: (1) a measured alternate engine or recipe must become the default through a cluster pin, (2) the previous base recipe must stay available for explicit selection or rollback, (3) variant cluster overrides can replace base cluster settings such as a protected replica floor, (4) base-specific tests or tools assume the declared base is the default, (5) validation records, generated facts, or reports must cover the new default view, or (6) a live default selection change can reach already-running readers that still use the old selection rule."
 category: architecture
-date: 2026-12-23
-version: "1.1.0"
+date: 2026-12-30
+version: "1.2.0"
 user-invocable: false
-tags: [serving, default-selection, engine-variant, cluster-pin, explicit-selection, base-recipe, rollback, validation-record, slot-cost, recipe-override, live-configuration, rolling-upgrade, compatibility-warning]
+tags: [serving, default-selection, engine-variant, cluster-pin, explicit-selection, base-recipe, rollback, validation-record, slot-cost, recipe-override, live-configuration, rolling-upgrade, compatibility-warning, prepare-sync, model-starting, holder-serving, pool-adopt-config]
 ---
 
 # Serving Default Recipe Switch
@@ -16,9 +16,9 @@ tags: [serving, default-selection, engine-variant, cluster-pin, explicit-selecti
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-12-23 |
+| **Date** | 2026-12-30 |
 | **Objective** | Make a measured alternate serving variant the default for selected clusters without losing the declared base recipe or letting derived tests, documents, and validation evidence follow the wrong view. |
-| **Outcome** | Operational. A default switch moved to the measured variant on two clusters for two models while the base recipe stayed explicitly selectable; base-specific consumers, derived facts, and validation records matched the final views. A later live switch stayed on hold while an older running reader lacked the new selection rule. |
+| **Outcome** | Operational. A default switch moved to the measured variant on two clusters for two models while the base recipe stayed explicitly selectable; base-specific consumers, derived facts, and validation records matched the final views. A later live switch stayed on hold while an older running reader lacked the new selection rule. A prepare-time sync then changed three live defaults before cutover and caused default-route 503s while holder-managed replicas stayed healthy; restoring only the previous engine values restored default-route completions without a pool adoption or restart. |
 
 A default switch is a selection change, not a recipe replacement. Keep the base
 recipe declared, put the default in the selection layer, and make each consumer
@@ -59,7 +59,7 @@ for conflicts in source-derived expected values.
 | How is the switch validated? | Render the baseline spec with an explicit baseline engine and the candidate spec with the new default. Run the gate after final image bindings. |
 | What if main changes after the jobs run? | Recompute conflicting expected digests from merged inputs, regenerate derived documents, and rerun focused checks. |
 | Who must understand the new default? | Every component running now that reads the configuration at request time. If an older reader uses the old selection rule, keep the live default unchanged. |
-| How does release sync guard a live default change? | Warn and record the model and both default engines when a synced configuration changes the default for a model with a running replica. Resolve the effective default with the runtime tolerant reader. |
+| How does release sync guard a live default change? | Warn and record the model and both default engines when a synced configuration changes the default for a model with a running replica. Resolve the effective default with the runtime tolerant reader. Do not sync a changed default engine while an older serving reader handles live traffic; a warning is detection, not permission. If the sync already happened, restore the previous engine values, leave pins and running replicas untouched, and prove a default-route completion. |
 
 ### Suggested Approach
 
@@ -139,6 +139,22 @@ compatibility field must not suppress the warning. A malformed, unreadable, or
 invalid configuration must not stop the sync. Remove the warning after no
 supported reader lacks the new selection rule.
 
+That warning policy does not make an engine-default change safe to write while
+the older gateway serves. Engine selection is also request routing, not only
+recipe rendering. A changed default can exclude every healthy replica of the
+previous engine and produce `model_starting` or `model_start_unavailable` for
+the affected models while sibling models continue to serve. Keep the previous
+default until every serving reader supports the new selection rule. If a
+prepare sync already changed it, stop the rollout and restore only the previous
+engine values. Do not run `pool adopt-config`, restart pools, restart the
+gateway, or restore unrelated configuration and model records. Preserve
+administrator-owned model JSON and pool pins. Full-file hash equality with the
+predecessor is not required; the recovered default engine is the required
+state. Prove recovery with default-route completions and stable no-replica
+refusal counters. A `service_state=starting` record or zero classic
+`live`/`ready` counters is not proof of an outage when holder-managed replicas
+still serve.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -151,6 +167,8 @@ supported reader lacks the new selection rule.
 | Used one prompt hash for both report fields | Labelled the prompts-file hash as the prompt-set hash | Review found the record carried a different prompt-set hash | Keep prompts-file and prompt-set hashes separate and use the exact field names in the report |
 | Changed a live default while an older reader still ran | Set the new default in the live configuration before every serving reader ran the release with the new selection rule | An older gateway read the configuration at request time and applied the old rule, so the new default could route or refuse live traffic incorrectly | Inventory live readers first. Keep the live default unchanged until every running reader has the new rule; validate with explicit selection. A warning detects the hazard but is not permission to make the change. |
 | Parsed the old default with the strict write model | Resolved the old and new default from live and synced configurations with strict schema validation in the change warning | A supported predecessor compatibility field failed validation, the probe returned no value, and the warning was suppressed while the sync still wrote the new default | Resolve the effective default with the same tolerant reader the runtime uses, include variant pins, and test a supported predecessor field, malformed input, and unreadable input. |
+| Synced a new default engine during prepare before cutover | The previous gateway kept serving previous-engine replicas while the live default selected another engine | Default-route requests returned `model_starting` and `model_start_unavailable` for the affected models even though holder-managed replicas stayed healthy. Zero classic counters also looked like an outage. | Restore the previous engine values immediately. Do not adopt configs, restart pools, or treat zero classic counters as proof of an outage. Verify default-route completions and that no-replica refusals stop increasing. |
+| Restored the entire candidate file after a default-engine outage | Full predecessor hash was not necessary because unrelated candidate edits remained live | Recovery depends on the effective engine selection, not on reverting every edit. | Restore only the affected engine values, preserve administrator-owned model JSON and pool pins, and compare the resolved default with the runtime tolerant reader. |
 
 ## Results & Parameters
 
@@ -174,6 +192,13 @@ live_default_switch:
   precheck: every running reader of the live configuration supports the new selection semantics
   older_reader_present: keep-live-default-unchanged
   validation_until_upgrade: explicit-selection
+  changed_default_engine:
+    rule: do-not-sync-while-older-reader-serves
+    warning_is_detection_not_permission: true
+    outage_signature: model_starting or model_start_unavailable while holder-managed replicas stay healthy
+    false_outage_signal: classic live/ready counters or service_state starting can ignore holder-managed serving
+    recovery: restore previous engine values only; no pool adoption or restart; preserve admin model JSON and pins
+    recovery_proof: default-route HTTP 200 and no-replica refusals stop increasing
   sync_warning:
     trigger: synced configuration changes the resolved default for a model with a running replica
     record: [model, old_default_engine, new_default_engine, warning]
@@ -198,7 +223,8 @@ validation_gate:
 - Base-specific tests and tools select the base view explicitly and pass.
 - Before a live switch, every running reader of the configuration supports the new selection rule; otherwise the live default stays unchanged and validation uses explicit selection.
 - A release sync that changes the resolved default for a model with a running replica still writes the configuration and records a warning that names the model and both engines. It emits no warning when the model has no running replica.
-- The warning resolves cluster pins, the default variant, and supported predecessor compatibility fields with the runtime reader. Malformed or unreadable inputs do not stop the sync.
+- The warning resolves cluster pins, the default variant, and supported predecessor compatibility fields with the runtime tolerant reader. Malformed or unreadable inputs do not stop the sync.
+- If a prepare sync already changed the default engine, the previous engine values are restored without pool adoption or restart. Default-route requests return HTTP 200 and no-replica refusals stop increasing; holder-managed serving counts, not zero classic counters, confirm serving.
 - The validation records bind to the final cookbook, spec, and image hashes, with baseline and candidate rendered for the intended views.
 - Generated-document checks, focused behavior checks, required CI, and merge complete.
 
@@ -208,6 +234,7 @@ validation_gate:
 | --------- | --------- | --------- |
 | Internal model-serving control plane | Default switch for two models across two clusters with the base engine recipe kept selectable; focused checks, validation gate, and full CI passed | See [notes](./serving-default-recipe-switch.notes.md) |
 | Internal model-serving control plane | Live default switch held while an older serving reader lacked the new selection rule; release-sync warning tests and config-reconciliation tests passed | See [notes](./serving-default-recipe-switch.notes.md) |
+| Production serving fleet | Prepare-time sync changed the default engine for three live cookbooks while the previous gateway served; default-route requests returned `model_starting` for the affected models. Restoring the previous engine values, without pool adoption or restart, restored default-route HTTP 200 responses and stopped no-replica refusals from increasing | Generalized coordinates. See [notes](./serving-default-recipe-switch.notes.md). |
 
 ## References
 
