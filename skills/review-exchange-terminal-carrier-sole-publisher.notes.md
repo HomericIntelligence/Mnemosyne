@@ -499,3 +499,56 @@ auditable than the owner override: void your own record, restore the chain,
 and rebuild the terminal state through the helper as a plain next transition.
 The owner override stays for records you cannot void: foreign carriers,
 adopt-as-gate records, and read-blind carriers.
+
+## Incident: forked author-response lineage (2026-10-18/19)
+
+### Shape
+
+One pull request carried an active two-round review exchange under a
+chain-verifying delivery helper. Two automation lanes under the same forge
+identity worked on the same branch while the exchange waited for its next
+reviewer round. The first lane's exchange had reached `awaiting_reviewer`
+after its author-response refresh. The second lane published two of its own
+author-response carriers in the same exchange: one refresh derived from the
+state that the first refresh had already succeeded, and one late author event
+derived from the round-1 genesis state after that state already had a
+successor. The late event also paired the new head revision with an older
+reviewed-scope digest.
+
+### Diagnosis
+
+- Terminal delivery rejected with: `One review-exchange state has multiple
+  derived successors.`
+- Enumerating every review on the pull request and extracting each carrier
+  envelope gave six records: one superseded-carrier notice record, one round-1
+  state carrier, and four author-event carriers.
+- Derived-children map: the genesis state had two children (the first lane's
+  first author event and the second lane's late author event), and the state
+  derived by the first lane's first author event had two children (the first
+  lane's refresh and the second lane's refresh). Two fork points, each with two
+  children.
+- The accepted lineage was the three-carrier linear chain; the other two
+  carriers were leaves that no accepted successor referenced.
+
+### What was done
+
+- Re-confirmed the fork from live state; the single open inline finding
+  thread, the state labels, and the review identities were read only.
+- With owner task authority, PUT body edits replaced only the two foreign
+  author-event carrier bodies with marker-free supersession notes that named
+  the exchange, the original envelope digest, the reason, and the accepted
+  lineage. The review objects stayed; no delete or dismissal succeeded (a
+  `PATCH` attempt returned 404; the endpoint accepts `PUT` only).
+- Re-enumeration showed both records as marker-free and the remaining chain
+  with at most one successor per state.
+
+### Outcome and limits
+
+- The head moved after the repair (a base-branch merge). Before terminal
+  delivery was re-run, a sibling lane delivered a fresh round-1 exchange GO at
+  the merged head, and the pull request merged. End-to-end terminal delivery
+  of the repaired exchange was therefore not observed; the linearity and
+  replay reasoning rests on the chain builder reading carrier envelopes from
+  review bodies, the accepted lineage's carriers staying byte-identical, and
+  the verified void-in-place primitive.
+- Single-case evidence; identifiers generalized.
