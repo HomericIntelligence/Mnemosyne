@@ -38,6 +38,23 @@ Independent review found items that the first commit missed:
 6. A pinned runtime-contract digest test changed after the field removal. The
    expected digest was recomputed through the production helper and updated.
 
+## Retained-behavior fixture branch (2026-12-30)
+
+A focused green run of a runtime policy test suite reported one failure and 17
+passes. The failing retained-behavior test called a shared config fixture
+helper with a retired maximum field as an override. The helper wrote the
+document and then called the strict authoring loader. The strict model rejected
+the retired field with `extra_forbidden` during setup, before the runtime
+behavior assertion ran.
+
+The test intent was to prove that current runtime budget logic ignores a legacy
+maximum field from a predecessor record. The repair kept the strict authoring
+helper for the current record. It then added the retired field to the raw
+document and loaded that document with the tolerant runtime reader. The strict
+authoring rejection stayed in a separate test. This branch adds the failure
+mode, the helper-versus-runtime loader choice, and the retained-behavior
+fixture pattern to the removal workflow.
+
 ## Decision branches
 
 - Keep the adjacent observed host-version field because process-snapshot identity
@@ -77,3 +94,16 @@ removal cadence rule, a deployment configuration drift audit, and a runtime
 driver-fit amendment. None shares this intent.
 
 Disposition: create one entry with supporting notes.
+
+## Amendment discovery (2026-12-30)
+
+Merged corpus candidates checked: `retired-config-key-silent-drop-resurrection`,
+`tdd-workflow-and-test-coverage-expansion`, `testing-stale-assertions-after-config-channel-migration`,
+`strict-pre-check-breaks-unstubbed-fixtures`, `testing-retired-lever-inertness-guard`, and
+`tolerant-reader-cross-version-records`. None owns the retained-behavior fixture branch for a
+retired configuration field loaded through a strict authoring helper. Open pull requests checked
+for changes to this entry and for related strict-validator, validation-error, fixture, and
+retired-field intents. None changes this entry or covers the same intent. Local corpus comparison
+used the recorded checkout revision; remote freshness of the local checkout was unverified.
+
+Disposition: amend this canonical entry and its notes.
