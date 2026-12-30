@@ -1,9 +1,9 @@
 ---
 name: tdd-workflow-and-test-coverage-expansion
-description: "Design behavior tests and coverage improvements for scripts, subprocesses, and refactors. Use for existing-test audits, stale-consumer sweeps after a seam, message, or declared-value change, correct mock seams, isolated shards, and CI discovery."
+description: "Design behavior tests and coverage improvements for scripts, subprocesses, and refactors. Use for existing-test audits, red-phase failure classification, stale-consumer sweeps after a seam, message, or declared-value change, correct mock seams, isolated shards, and CI discovery."
 category: testing
 date: 2026-06-15
-version: "2.3.0"
+version: "2.4.0"
 verification: verified-ci
 license: BSD-3-Clause
 user-invocable: false
@@ -35,6 +35,7 @@ changelog are in [history](https://github.com/HomericIntelligence/Mnemosyne/blob
 ## When to Use
 
 - A behavior change or bug fix needs a failing test before implementation.
+- A red-phase test run fails, and you must separate failures that reach the missing-behavior assertion from setup or lifecycle failures that stop before it.
 - A script, command handler, or subprocess-heavy module has little or no coverage.
 - An issue says “add any missing tests”; determine whether any are actually missing.
 - Single-line and multi-line input shapes behave differently.
@@ -62,6 +63,10 @@ changelog are in [history](https://github.com/HomericIntelligence/Mnemosyne/blob
    assertion runs. Sibling files can stay unopened and still fail CI on the old interface.
 3. **Prefer a regression before repair when practical.** An observed failure for the expected
    reason helps show that the test detects the defect. A test that began green does not prove this.
+   Before you treat a red run as evidence, classify each failure. An assertion failure on the
+   missing behavior supports the red phase. A setup, fixture, or lifecycle guard exception before
+   the assertion identifies a setup defect: repair the fixture, then rerun the red phase. A failure
+   count alone does not show that every test detects the missing behavior.
 4. **Patch the lookup binding.** Inspect how the target imports the dependency. Patch the consumer
    namespace when `from x import y` binds `y` there; patch a definition module only when the code
    performs the lookup there. Never guess from the dependency’s origin.
@@ -111,11 +116,16 @@ numeric floor is a planning parameter, not a universal definition of adequate co
 ### 2. Run red-green-refactor
 
 ```bash
-python3 -m pytest tests/unit/test_component.py -v  # RED: expected assertion/import failure
+python3 -m pytest tests/unit/test_component.py -v  # RED: expected failure on the missing behavior
 # implement the smallest behavior change
 python3 -m pytest tests/unit/test_component.py -v  # GREEN
 # refactor without changing the contract, then rerun
 ```
+
+Before you start the implementation, inspect each red failure. Separate assertion failures on the
+missing behavior from setup or lifecycle guard exceptions that occur before the assertion. Repair
+the fixture for each setup failure and rerun the red phase. Report the counts separately. A test
+that stops in setup does not show that its behavior assertion fails.
 
 Use Arrange-Act-Assert. Test normal, edge, and error behavior rather than private line structure.
 When an audit is already fully covered, avoid duplicate tests. Update the requirement mapping
@@ -260,11 +270,12 @@ the affected files passed.
 | Failure 11 | Use a generator-throw lambda | Obscures the intended exception boundary | Use a named raising helper |
 | Failure 12 | Update only the primary test file after a seam or message change | Sibling test files still drove the old seam or asserted the retired text, and CI failed them | Search the whole test tree for the old name and old text; update every consumer in the same change |
 | Failure 13 | Update only the module a policy or contract change names | Sibling fixtures still built the resource at the retired declared value; the fail-closed guard refused them at builder entry with the declared-value check, not at the assertion under test | After a declared-value change, search the whole test tree for the old literal and align or derive every fixture |
+| Failure 14 | Treated a nonzero failure count as a complete red-phase result | An all-failed run included one test that stopped in a lifecycle guard because its setup omitted required state, before its behavior assertion ran | Inspect each red failure; separate missing-behavior assertions from setup defects, repair setup, and rerun |
 ## Results & Parameters
 
 | Parameter | Contract |
 | --- | --- |
-| Red phase | Must fail for the expected missing behavior |
+| Red phase | Each failure must reach the intended assertion for the missing behavior; separate setup failures before the assertion |
 | Patch target | Namespace looked up by the code under test |
 | Parser matrix | Include materially distinct line/input shapes |
 | Import guard | Fresh interpreter, both orders, recursive AST walk |

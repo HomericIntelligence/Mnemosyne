@@ -16,6 +16,7 @@ retrievable main. The complete superseded main is archived only in the history c
 | EvaluationService seven-PR coverage swarm | [Immutable source at batch base](https://github.com/HomericIntelligence/Mnemosyne/blob/d377a8924aff84e5cc193b720130b4c57e38c5c3/skills/tdd-workflow-and-test-coverage-expansion.md) | verified-local |
 | Stale-consumer sweep after a seam or message change | This entry’s v2.2.0 delivery pull request | verified-ci |
 | Declared-value fixture sweep after a policy change | This entry’s v2.3.0 delivery pull request | verified-local |
+| Red-phase failure classification before implementation | This entry’s v2.4.0 delivery pull request | verified-local |
 
 ## Script-Coverage Campaigns
 
@@ -80,6 +81,15 @@ in one more test module that the change had never touched; a test-only commit al
 the focused runs passed. The classification is `verified-local`: green local runs, no hosted
 cause-and-effect run. The sweep keys stay the same shape as the seam and message cases, but the
 search term is the retired literal, not a name or a message fragment.
+
+## Red-Phase Failure Classification
+
+A new behavior suite reported that all 18 selected tests failed. The first run did not separate
+the causes. Seventeen failures reached assertions for the missing behavior. One test stopped
+before its assertion in a lifecycle guard because the fixture omitted the state that the guard
+requires. The valid red evidence was 17 tests. The remaining test needed fixture repair before
+the implementation started. The run had no collection or dependency setup error. The setup
+defect was in one test's precondition only.
 
 ## Compaction Disposition
 
