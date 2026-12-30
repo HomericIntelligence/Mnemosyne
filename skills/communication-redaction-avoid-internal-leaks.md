@@ -1,13 +1,13 @@
 ---
 name: communication-redaction-avoid-internal-leaks
 license: BSD-3-Clause
-description: "Prevent internal infrastructure identifiers from leaking into user-facing summaries, durable notes, PR bodies, reports, reproducibility packages, golden files, and reusable examples. Use when: (1) reporting operational validation or launch details, (2) writing durable artifacts from logs, endpoints, checkpoints, prompts, or commands, (3) committing repro artifacts copied from cluster runs."
+description: "Prevent internal infrastructure identifiers from leaking into user-facing summaries, durable notes, PR bodies, reports, reproducibility packages, golden files, and reusable examples. Use when: (1) reporting operational validation or launch details, (2) writing durable artifacts from logs, endpoints, checkpoints, prompts, or commands, (3) committing repro artifacts copied from cluster runs, or (4) building or reviewing an automated publication gate that scans shipped files for forbidden identifiers."
 category: documentation
-date: 2026-07-01
-version: "1.1.0"
+date: 2026-12-30
+version: "1.2.0"
 user-invocable: false
 verification: verified-local
-tags: [communication, redaction, documentation, reporting, reproducibility, artifacts, security]
+tags: [communication, redaction, documentation, reporting, reproducibility, artifacts, security, publication-gate, forbidden-token-scan]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/communication-redaction-avoid-internal-leaks.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -18,7 +18,7 @@ history-cleanup-date: "2026-09-20"
 
 | Field | Value |
 |-------|-------|
-| **Date** | 2026-07-01 |
+| **Date** | 2026-12-30 |
 | **Objective** | Keep operational reporting and reproducibility artifacts useful while preventing internal infrastructure identifiers from appearing in user-facing or durable artifacts unless explicitly requested. |
 | **Outcome** | Use neutral placeholders for commands, endpoints, logs, checkpoints, prompts, golden files, cluster debug paths, and launch details by default. |
 | **Verification** | verified-local - Inference Service repro artifacts were redaction-scanned locally and passed their PR CI; this skill amendment has local validation only until its own PR CI passes. |
@@ -32,6 +32,7 @@ history-cleanup-date: "2026-09-20"
 - Creating examples that could otherwise reveal infrastructure identifiers.
 - Packaging repro directories, golden files, raw responses, logits, tokens, benchmark outputs, or debug artifacts for a PR or issue.
 - Updating GitHub issues or PR descriptions from cluster-local evidence.
+- Building, extending, or reviewing an automated publication, packaging, or sanitize gate that scans shipped files for forbidden identifiers.
 
 ## Verified Workflow
 
@@ -45,6 +46,8 @@ Before publishing a user-facing or durable artifact:
 4. Scan every changed repro/doc/golden file, not just the latest file you edited.
 5. Run pre-commit over the full PR diff or package directory before pushing.
 6. Include exact internal details only when the user explicitly asks for that exact detail.
+7. Make an automated gate scan every shipped artifact class, including preserved or verbatim files; an existence check is not a content check.
+8. After other merges land, sweep the whole merged tree again.
 ```
 
 ```bash
@@ -62,9 +65,10 @@ rg -n "(/(home|mnt|scratch|data|users)/[^[:space:]]+|https?://[0-9]|[0-9]{1,3}(\
 5. **Preserve operational meaning.** Keep the command category, request shape, model family or public alias, token counts, failure mode, validation result, sequence of steps, and decision logic. Remove only the identifying values.
 6. **Check golden files directly.** Do not assume generated artifacts are safe because the docs are sanitized. Open or scan raw `output.txt`, `tokens.jsonl`, `logits.jsonl`, `request.json`, `response.json`, `server.log`, and `repro.sh` files before committing.
 7. **Run a package-wide scan.** Scan the whole repro/doc/test package or the full PR diff, not just the file changed in the latest commit. Older committed files can still fail hooks or leak stale details.
-8. **Run full relevant hooks.** For repro packages, run pre-commit over the package or the full PR diff so normalization and leak checks cover older golden/doc files too.
-9. **Respect explicit requests.** If the user asks for an exact command, exact endpoint, exact log path, or exact identifier, provide only the requested detail and avoid adding unrelated identifiers.
-10. **Do a final redaction pass.** Re-read the artifact before publishing and check code blocks, tables, commit messages, branch names, PR bodies, issue comments, and references.
+8. **Give an automated gate the full shipped inventory.** Build the forbidden-token scan set from every file class that ships, not from the files the tool generates. Apply the same content scan to copied, preserved, or verbatim metadata files, such as per-cell environment or launch metadata. A gate that only checks that a preserved file exists does not scan its content. Include every identifier class in the forbidden list: absolute paths and usernames, hostnames and ports, account and job identifiers. After other contributors' merges, re-sweep the whole merged tree; a clean scan of your own diff does not cover a later merged commit.
+9. **Run full relevant hooks.** For repro packages, run pre-commit over the package or the full PR diff so normalization and leak checks cover older golden/doc files too.
+10. **Respect explicit requests.** If the user asks for an exact command, exact endpoint, exact log path, or exact identifier, provide only the requested detail and avoid adding unrelated identifiers.
+11. **Do a final redaction pass.** Re-read the artifact before publishing and check code blocks, tables, commit messages, branch names, PR bodies, issue comments, and references.
 
 ## Failed Attempts
 
@@ -75,6 +79,8 @@ rg -n "(/(home|mnt|scratch|data|users)/[^[:space:]]+|https?://[0-9]|[0-9]{1,3}(\
 | Treating non-secret identifiers as harmless | Left infrastructure identifiers visible because they were not credentials | Internal topology and operational metadata can still be sensitive or unnecessary in durable artifacts | Apply least-disclosure to all internal identifiers, not only secrets |
 | Scanning only the newest edits | Ran checks on the latest changed files while older committed golden or doc files still existed in the PR | Repro packages accumulate raw files across commits; an earlier file can still leak or fail normalization hooks | Scan the full PR diff or the complete repro directory before every push |
 | Sanitizing docs but not raw artifacts | Updated README/runbook prose but left raw response, token, logit, or `repro.sh` artifacts unchecked | Reproducibility packages often expose the exact same internals through machine-readable files | Treat raw artifacts as durable documentation and redact them with the same policy |
+| Scanning only the artifacts the tool regenerates | Added the forbidden-token check to derived records and manifests; required preserved metadata files to exist but never scanned them | Preserved per-cell metadata kept raw absolute paths, usernames, and node ports into the merged tree | Build the gate's scan set from the shipped file inventory and scan preserved or verbatim files with the same rule |
+| Re-sweeping only your own diff after other merges | Checked the changed files before merge and did not sweep the merged tree again | Later merged commits added files that still exposed identifiers | Re-sweep the full merged tree before you report the exposure check complete |
 
 ## Results & Parameters
 
@@ -113,6 +119,7 @@ Next step: <sanitized action>
 - Verification status states only what actually ran.
 - Raw repro artifacts such as logs, JSONL files, request/response bodies, token/logit dumps, and rerun scripts were scanned directly.
 - Pre-commit was run over the full relevant package or PR diff, not only the newest files.
+- An automated gate's scan set covers copied and preserved metadata files, not only generated files, and the forbidden list includes paths, usernames, hostnames, and ports.
 
 ### Verified On
 
