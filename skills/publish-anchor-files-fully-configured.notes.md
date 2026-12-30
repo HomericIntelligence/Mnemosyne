@@ -157,3 +157,51 @@ Diagnosis and repair:
 Generalized evidence: the observed metadata difference was exactly the group
 field between the replacement and its siblings; changing only that group made
 the service accept the record on its next pass.
+
+## Restrictive final mode after write
+
+Added 2026-12-30 from a private shared utility repository. Identifiers are
+withheld.
+
+An atomic secure-write helper created a temporary file, applied the requested
+final permissions with `fchmod`, closed the descriptor, and then reopened the
+temporary file to write the content. With a writable final mode such as `0644`
+or `0600`, the flow succeeded. With `0400`, the reopen for writing failed with
+`PermissionError` because the final mode had already removed write permission.
+The repair moves the permission change after the write handle closes. Setting
+the mode by path at that point could apply it to a replacement at the same
+temporary name. The separate scoped mode change therefore reopens the entry
+through the bound parent directory and verifies its recorded identity and
+single link before `fchmod`.
+
+Repair:
+
+1. Create temporary files with private `0600` permissions only. Remove the
+   early permission parameter from temporary-file creation.
+2. Write the content, flush, sync, and close the handle while the temporary
+   file stays writable.
+3. Apply the final mode in a separate scope operation after the write closes.
+   Validate the mode range, close any remaining scope handles, reopen the
+   entry through the bound parent directory without following symbolic links,
+   verify the recorded device, inode, type, owner, and one link, then call
+   `fchmod` on that descriptor. Refuse a replacement, symbolic link, or
+   multiply linked path without changing its mode.
+4. Publish the configured temporary file with the atomic rename.
+
+Regression coverage:
+
+| Check | Result |
+| --- | --- |
+| Secure write with `0400` final mode | Published content matches; mode is `0400` |
+| Scoped mode change after writing | Mode is applied and survives publication |
+| Mode change on a replaced path | Raises an identity error; the foreign file keeps its original mode and content |
+| Focused I/O tests on the fixed revision | 736 passed |
+| Documentation maintenance test | Passes |
+| Lint, format, and type checks on changed files | Pass |
+
+Generalized evidence: the permission stage must follow the content write, and
+a path-based mode change must verify that the path still names the recorded
+single-link regular file before it calls `fchmod`. Temporary names stay private
+and writable at `0600` until the content is complete, so a restrictive final
+mode cannot prevent the write and a permissive final mode cannot expose partial
+content.
