@@ -211,3 +211,49 @@ the package installed with `opencode plugin add`.
   evidence above showed `plugin remove` removing only the config entry.
 - The running session kept the plugin loaded until restart. This was not observed
   directly; it follows the restart rule recorded for plugin changes.
+
+## Version-pinned upgrade and hot reload (2026-12-30, OpenCode v2.6.4)
+
+### Observed facts
+
+- A skill-corpus plugin (`@homericintelligence/athena-opencode`, a public npm package)
+  was configured as `"@homericintelligence/athena-opencode@0.7.0"` in `opencode.json`.
+- The npm registry listed `0.7.1` as the latest version (`npm view
+  @homericintelligence/athena-opencode version`); the release had been published weeks
+  earlier.
+- `opencode plugin check` printed the package at `0.7.0 (current)` while another plugin
+  in the same config showed `(update available)`. The check compares a pin with the pin,
+  not with the registry.
+- `opencode plugin update` without a target updates outdated plugins. The pinned entry
+  was not outdated by the check's own report, so it was not an update target.
+- Upgrade: `opencode plugin remove @homericintelligence/athena-opencode@0.7.0` removed
+  the entry; `opencode plugin add @homericintelligence/athena-opencode` installed and
+  added the current release. `opencode plugin list` then showed `0.7.1`.
+- The npm cache held version-keyed directories `athena-opencode@0.6.2` and
+  `athena-opencode@0.7.0`, plus a new `athena-opencode@latest`. The older directories
+  remained and were unused.
+- Hot reload: the service log showed `loading plugin` entries for the package within
+  seconds of the change, under the same service run identifier that was already running
+  before the change. The plugin redeployed its skill corpus; the deployed corpus version
+  marker showed `0.7.1`; skills that the session had reported unavailable became
+  available again. No restart occurred.
+- This updates the earlier inference recorded above that a running session keeps a changed
+  plugin loaded until restart: on v2.6.4 the running service reloaded on the config
+  change. The earlier inference still applies when no reload entry appears.
+
+### Decision rule taken from this case
+
+1. Treat `plugin check` `(current)` on a pinned entry as "current against the pin", not
+   as "no newer release". Compare with `npm view <package> version`.
+2. Upgrade a pin with `plugin remove <package>@<pin>` plus `plugin add <package>`. The
+   remove argument must match the configured specifier, pin included.
+3. After a plugin change on a running host, verify the reload before restarting: log
+   entry under the same run identifier, `plugin list` version, corpus version marker,
+   and skill availability. Restart only when the reload did not take effect.
+
+### Evidence limits
+
+- One observation of the hot reload, on one host version. The reload followed the config
+  change made by the plugin CLI commands; the exact watcher mechanism was not inspected.
+- `plugin update` behavior on a pin was inferred from its documented target (outdated
+  plugins) and from the check report; it was not run against a pin in this case.
