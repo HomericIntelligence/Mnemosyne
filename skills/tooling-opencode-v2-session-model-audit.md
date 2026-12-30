@@ -1,11 +1,11 @@
 ---
 name: tooling-opencode-v2-session-model-audit
-description: "Audit, explain, and retarget the model selection of OpenCode V2 sessions by provider or cost class. Use when sessions must leave free, deprecated, or incorrect models, when a bulk per-session model inventory is needed, or when a session uses a model that no configuration file declares."
+description: "Audit, explain, and retarget the model selection of OpenCode V2 sessions by provider, exact model ID, or cost class. Use when sessions must leave free, deprecated, or incorrect models, when a bulk per-session model inventory or exact-model ID session list is needed, or when a session uses a model that no configuration file declares."
 category: tooling
 date: 2026-10-18
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
-tags: [opencode, session-management, model-selection, model-provenance, local-discovery, sqlite, api, bulk-migration]
+tags: [opencode, session-management, model-selection, exact-model-id, model-provenance, local-discovery, sqlite, api, bulk-migration]
 ---
 
 # OpenCode V2 session model audit and retargeting
@@ -20,7 +20,7 @@ tags: [opencode, session-management, model-selection, model-provenance, local-di
 
 ## When to Use
 
-- A user asks which OpenCode sessions use a specific provider, free tier, or deprecated model.
+- A user asks which OpenCode sessions use a specific provider, exact model ID, free tier, or deprecated model, or asks for their titles within a time window.
 - Sessions must leave an unwanted model in bulk, for example after a policy change.
 - Unwanted model usage can come from a configuration default, a manual per-session selection, or a live local runtime server, and the correct repair differs.
 - A session uses a model that the global, project, and CLI configuration do not declare, or a model appears in the picker with no provider entry and no credential.
@@ -65,6 +65,22 @@ WHERE json_extract(model, '$.providerID') = '<provider>'
 ORDER BY time_updated DESC;
 ```
 
+Exact model ID inventory. Compare `json_extract(model, '$.id')` with the exact model ID. Do not shorten the ID to a family prefix in a `LIKE` pattern: sibling model IDs share the family prefix, and the query returns rows for the other models. If the user names a family, group the result by `json_extract(model, '$.id')` and report each model separately. Add a recency bound on the epoch-millisecond `time_updated` column when the request limits the time window:
+
+```sql
+SELECT id,
+       title,
+       json_extract(model, '$.id') AS model_id,
+       datetime(time_updated/1000, 'unixepoch') AS updated
+FROM session_v2
+WHERE json_extract(model, '$.providerID') = '<provider>'
+  AND json_extract(model, '$.id') = '<model-id>'
+  AND time_updated >= strftime('%s', 'now', '-<N> hours') * 1000
+ORDER BY time_updated DESC;
+```
+
+The `title` column can be NULL. Count the untitled rows with `title IS NULL` and report that count. Do not drop them from an inventory that the user expects to be complete.
+
 Configuration and local discovery. Search the global `opencode.json(c)`, each project `opencode.json(c)`, and `cli.json` for a `model` field and a `providers` entry. If these files declare neither, do not conclude that the model is unexplained. OpenCode V2 also probes local runtime servers at their default addresses and adds the discovered models without a configuration entry. The documented defaults are Ollama at `http://127.0.0.1:11434`, LM Studio at `http://127.0.0.1:1234/v1`, and vLLM at `http://127.0.0.1:8000/v1`.
 
 Probe the endpoint before you name a configuration cause. For vLLM, request `/health`, then `/v1/models`. OpenCode keeps only model cards whose `owned_by` is `vllm`. A positive result makes the live server the source: the model disappears when the server stops, or when you disable the built-in provider with `"plugins": ["-opencode.provider.vllm"]`. To use a different endpoint, set `providers.vllm.settings.baseURL`. Do not change the root `model` field to repair this case.
@@ -100,6 +116,7 @@ When no background service is running or the API is unavailable, report the gap 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
 | --------- | ---------------- | --------------- | ---------------- |
 | String match on the message store | `WHERE data LIKE '%"providerID":"<provider>"%'` on all `session_message` rows | The store contains `model-switched` event rows that record provider changes; the match counts them as usage | Filter `type = 'assistant'` so only actual responses count |
+| Family-prefix substring on the session model column | `WHERE model LIKE '%<family>%'` to list the sessions that use one model ID | Sibling model IDs share the family prefix, so the query returned rows for other models and mixed model IDs in one list without an error | Compare `json_extract(model, '$.id') = '<model-id>'` with the exact value; use a family pattern only for a deliberate grouped family inventory |
 | Session table alone | Read only `session_v2.model` for the inventory | The column holds the last-selected model; sessions that used the target model earlier and then switched back are missed | Scan assistant message rows for a complete usage inventory |
 | Configuration-first blame | Assumed a configuration default caused the usage | The global and project configs had no `model` field; selection was manual per session | Verify defaults in configuration before choosing a repair scope |
 | Stop after the configuration check | Found no `model` field and no provider entry, then called the model unexplained | A built-in local provider had discovered a live server at its default endpoint, so the model was absent from all configuration | Probe the documented local runtime endpoints before you attribute the model to configuration or to a manual selection |
@@ -117,6 +134,7 @@ Model reference shape used by the API and by the `session_v2.model` column:
 ### Expected Output
 
 - A list of sessions still set to the target provider, with title and last-update time.
+- A list of sessions set to one exact model ID, with no rows from sibling model IDs and with untitled rows counted.
 - A list of sessions with historical-only usage (current model already approved).
 - The provenance of a model that no configuration declares: configuration default, manual selection, or local runtime discovery.
 - After retargeting, the inventory query against `session_v2.model` returns zero matches.
@@ -127,6 +145,7 @@ Model reference shape used by the API and by the `session_v2.model` column:
 | --------- | --------- | --------- |
 | OpenCode v2.0.31 on Linux | Live audit and bulk retarget of a multi-project session store | Evidence in [notes.md](../skills/tooling-opencode-v2-session-model-audit.notes.md) |
 | OpenCode v2.3.2 on Linux | Session model with no configuration declaration | Discovery from a local vLLM server; evidence in [notes.md](../skills/tooling-opencode-v2-session-model-audit.notes.md) |
+| OpenCode v2.6.4 on Linux | Exact model ID session list with a time-window bound | Evidence in [notes.md](../skills/tooling-opencode-v2-session-model-audit.notes.md) |
 
 ## References
 
