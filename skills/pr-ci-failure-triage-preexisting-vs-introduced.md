@@ -1,9 +1,9 @@
 ---
 name: pr-ci-failure-triage-preexisting-vs-introduced
-description: "Classify red PR checks as introduced, pre-existing, flaky, environmental, stale-commit, or status-rollup artifacts before fixing or rerunning. Use after rebases/force-pushes, unrelated failures, merge-preview coverage changes, or hosted-only process-launch errors. Also use when the required check is a fan-in gate reported by a ruleset, when the failing symbol on the base was deliberately removed, when a base update turns a green branch red without a textual conflict, when grouped or sharded logs hide individual failed node identities, when failures reproduce only on the local host, or when a path-filtered check fails on stale in-repo plan inputs that main already repaired. Also use when an aggregate gate fails its own report step because a producer job output key is absent from `needs` while every upstream job succeeded. Also use when a green comparison lane may never execute the failing node because event-scoped profiles or shard planners select different test sets on identical trees. Also use when the default branch's CI is red at or immediately after your squash merge and a task gate requires green main CI before you report, or when per-commit run lookups return empty because the branch does not run every push. Also use when only some failing nodes reproduce on a pristine trunk worktree, or when a test fails as an absent exception because a derived identity stopped covering the edited dimension. Also use when a pre-existing classification leaves a follow-up-issue obligation while an aggregate tracker may already own the failing group — dedupe against open trackers before filing. Also use when a rebase or push gate must decide whether a red local run of the change's own test files belongs to the rebased head or reproduces unchanged at the pristine base commit. Also use when a content guard fails with an expected-versus-actual version or constant mismatch that you did not edit, or when your change's own content checks pass but one repository-wide guard fails on an unchanged file. Also use when a second lane drives the identical artifact from the identical prompt and pushes or reruns checks during your session. Also use when a diff touches only unclassified paths and a fail-closed CI classifier runs every optional check family and a deterministic failure in a check family unrelated to the diff reproduces on a re-run with no migrations or SQL in the diff — classify that as pre-existing main breakage, report it with evidence, and do not fold the repair into the PR. Also use when a fail-closed guard asserts a stat invariant such as a directory `st_nlink >= 2` and a whole module goes red on this host, because a shared-storage mount can report metadata values a local filesystem cannot produce. Also use when a guard that the branch adds reads a host-bound input such as the local deployment context and refuses a test fixture built to an older shape that passed at the base commit."
+description: "Classify red PR checks as introduced, pre-existing, flaky, environmental, stale-commit, or status-rollup artifacts before fixing or rerunning. Use after rebases/force-pushes, unrelated failures, merge-preview coverage changes, or hosted-only process-launch errors. Also use when the required check is a fan-in gate reported by a ruleset, when the failing symbol on the base was deliberately removed, when a base update turns a green branch red without a textual conflict, when grouped or sharded logs hide individual failed node identities, when failures reproduce only on the local host, or when a path-filtered check fails on stale in-repo plan inputs that main already repaired. Also use when an aggregate gate fails its own report step because a producer job output key is absent from `needs` while every upstream job succeeded. Also use when a green comparison lane may never execute the failing node because event-scoped profiles or shard planners select different test sets on identical trees. Also use when the default branch's CI is red at or immediately after your squash merge and a task gate requires green main CI before you report, or when per-commit run lookups return empty because the branch does not run every push. Also use when only some failing nodes reproduce on a pristine trunk worktree, or when a test fails as an absent exception because a derived identity stopped covering the edited dimension. Also use when a pre-existing classification leaves a follow-up-issue obligation while an aggregate tracker may already own the failing group — dedupe against open trackers before filing. Also use when a rebase or push gate must decide whether a red local run of the change's own test files belongs to the rebased head or reproduces unchanged at the pristine base commit. Also use when a content guard fails with an expected-versus-actual version or constant mismatch that you did not edit, or when your change's own content checks pass but one repository-wide guard fails on an unchanged file. Also use when a second lane drives the identical artifact from the identical prompt and pushes or reruns checks during your session. Also use when a shared-worktree writer is quiet between edit bursts for a long validation run, so a fixed 45-minute quiet window can return a false finished verdict. Also use when a diff touches only unclassified paths and a fail-closed CI classifier runs every optional check family and a deterministic failure in a check family unrelated to the diff reproduces on a re-run with no migrations or SQL in the diff — classify that as pre-existing main breakage, report it with evidence, and do not fold the repair into the PR. Also use when a fail-closed guard asserts a stat invariant such as a directory `st_nlink >= 2` and a whole module goes red on this host, because a shared-storage mount can report metadata values a local filesystem cannot produce. Also use when a guard that the branch adds reads a host-bound input such as the local deployment context and refuses a test fixture built to an older shape that passed at the base commit."
 category: ci-cd
-date: 2026-12-08
-version: "2.15.0"
+date: 2026-12-30
+version: "2.16.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: verified-ci
@@ -114,6 +114,8 @@ and the complete prior version is in
   classify as pre-existing, report the failure with evidence (a deterministic re-run, and a diff
   with no migrations or SQL), and do not fold the repair into the PR. Do not fix main's migration
   from a docs PR; file the failure separately.
+- Two sessions edit one shared worktree for the same issue, and the older session is quiet for
+  tens of minutes between edit bursts while it runs validation.
 
 ## Verified Workflow
 
@@ -505,13 +507,36 @@ with the signal, and record what you observed:
 - a lane that pushes every 10 to 30 minutes can be silent for 15 to 20 minutes
   without being finished.
 
-A robust quiet test needs a long window and two signals, not one. Require
-about 45 minutes with both signals unchanged:
+A robust quiet test needs a long window and two signals, not one. Require at
+least 45 minutes with both signals unchanged for a lane that pushes every 10 to
+30 minutes:
 
 - `gh api repos/<user>/<repo>/commits?sha=main&per_page=1 --jq '.[0].sha'`
   (the default-branch tip), and
 - `gh api repos/<user>/<repo>/pulls/<N>/reviews?per_page=100 --jq 'length'`
   (the count of published reviews on the pull request under review).
+
+The 45-minute window is not a completion verdict for a lane whose work cycle
+includes a long build or validation run. In one observed shared worktree, a
+writer edited in bursts 1 to 3 minutes apart, then made no file change for
+about 113 minutes, and resumed editing after a 45-minute quiet loop had reported
+IDLE. That quiet gap matched a long validation phase. Calibrate the quiet
+window from the writer's own cadence before you trust it:
+
+- sample one active period and measure the longest gap between edit bursts;
+- set the threshold above 2 times that gap and above the expected longest
+  validation run for the writer's task (on slow shared storage, a test suite
+  can take about 2 hours);
+- treat a quiet gap that starts directly after a dense edit burst as a possible
+  validation run, not as completion;
+- when you cannot measure the cadence, wait for a delivery boundary (a new
+  commit, a pushed branch, or a pull request) instead of a quiet verdict alone.
+
+When both lanes share one worktree and no pull request exists yet, use local
+signals in place of the forge reads: the `HEAD` object ID and a hash of `git
+status --short` plus `git diff` from that worktree. A writer can amend `HEAD`,
+so each new object ID is activity and resets the quiet count. Record the last
+edit time of the newest modified file as a third check.
 
 Sample every few minutes by default and less often (for example every 15
 minutes) while a lane is still active. Guard the sample with a short timeout,
@@ -543,6 +568,12 @@ After the quiet window, rebind everything before you act:
    stop: a merged target needs no review round, comment, or label, and a later
    verification read of one that merged is a report of the delivered state,
    not new work. See `pr-drive-stop-on-already-merged.md`.
+
+A quiet verdict does not make a sustained write safe. Immediately before the
+first write after the window, re-read the two signals and the writer's latest
+edit time. If any changed, discard the partial edit and return to the wait
+state. Keep the first edit small, and repeat the liveness read before a
+multi-file change.
 
 Note the limit of this rule. It does not replace the workflow that binds one
 review publisher per round. Two terminals published a few seconds apart fork
@@ -584,6 +615,7 @@ operational verification.
 | 17 | Prepared a new issue for a classified pre-existing failure without checking open trackers | An aggregate tracker already listed the same validation run and failing group in its curated ledger; a duplicate would have raced the owning lane's record and split one failure line across two owners | Before filing a classified pre-existing failure, search open issues by the failing node or module and by tracker keywords; when a ledger already owns the group, reference it in the report and file nothing |
 | 18 | Re-ran a touched test file to confirm a rebase, hit a fail-closed ancestor-path refusal in every test that created a temp tree, and treated the red file as a mergeability blocker | The same refusal reproduces at the pristine base commit on this host. The failure set was equal for the touched files, so the rebased head added no failure, and the refusal never reaches the hosted checks | Before the push, run the touched files on a pristine base worktree under one environment pin. An equal failure set with green hosted CI is pass-through evidence. When one configuration value controls the refusal, navigate it and rerun both heads instead of adjudicating each node |
 | 19 | Read a `directory_identity` failure on a large module as a defect and started to debug which tests were wrong | A shared-storage mount reported `st_nlink=1` for a directory that held a child, so every fail-closed `st_nlink >= 2` guard rejected a correct tree; the same set failed at the pristine base and hosted CI was green | Probe the mount with one `mkdir` plus `stat` before reading any test. The probe separates mount-reported metadata from a real identity change, which produce the same error message |
+| 20 | Declared a shared-worktree writer finished after the 45-minute two-signal quiet test | The writer edited in 1-3 minute bursts, then made no file change for about 113 minutes; the loop reported IDLE at 45 minutes, and the writer resumed editing after the wait session had begun to act | A fixed quiet window does not bound a writer that includes a long validation phase. Calibrate the window from observed edit gaps (above 2 times the longest gap and the expected longest validation run), or wait for a delivery boundary. Re-read writer liveness immediately before the first write |
 
 ## Results & Parameters
 
@@ -634,10 +666,17 @@ operational verification.
 - Mount metadata probe: `mkdir -p D/parent/child; stat -c '%n nlink=%h' D/parent`. A value
   of `1` classifies the failure as mount-reported metadata; `2` keeps it a real identity change.
   Record the probe output with the failure-set equality.
-- Concurrent-writer quiet test: two signals must hold unchanged for about 45 minutes
-  before you treat a second lane as finished. The default-branch tip alone is
-  insufficient, and a 25-minute quiet window is not; the other lane pushed one
-  minute after the third such window in one observed session.
+- Concurrent-writer quiet test: two signals must hold unchanged for a calibrated
+  quiet window before you treat a second lane as finished; 45 minutes is the
+  minimum for a lane that pushes every 10 to 30 minutes. The default-branch tip
+  alone is insufficient, and a 25-minute quiet window is not; the other lane
+  pushed one minute after the third such window in one observed session. A
+  45-minute window returned a false IDLE for a shared-worktree writer that was
+  quiet for about 113 minutes between edit bursts; measure the writer's edit
+  gaps before you trust the verdict. With one shared worktree and no pull
+  request, use the `HEAD` object ID and a hash of `git status --short` plus
+  `git diff` as the two signals, and re-read writer liveness immediately before
+  the first write.
 
 ## Evidence Boundary
 
