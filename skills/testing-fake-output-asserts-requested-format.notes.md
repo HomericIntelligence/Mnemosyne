@@ -41,3 +41,36 @@ that rule; it deserves its own entry.
   parser.
 - The full focused test module passed after the fix; the defect is not reachable
   through the new fakes because they reject the wrong argv.
+
+## Wrapper-injected flag rejected by a subcommand (generalized; identifiers removed)
+
+A second source session found the same class of defect in a repository-scoped
+adapter. The adapter routed commands through a transport helper that appended
+`--repo <owner>/<repo>` to every command. The branch-head read used the raw API
+subcommand, which rejects `--repo`; the command exited 1 with empty stdout. The
+helper called the runner with `check=False`, then parsed the empty stdout as
+"no branch". The caller compared the absent value with the expected revision and
+rejected every completed result.
+
+Unit tests used a command-runner fake that accepted any argv and any keyword
+arguments and returned a valid head. No test called the real adapter.
+
+## Fix shipped in the same session
+
+1. Call the raw transport directly for the raw API subcommand and put the full
+   repository path in the endpoint: `repos/<owner>/<repo>/branches/<branch>`.
+2. Check `returncode != 0` and return the failure value with a warning. A missing
+   branch and a failed read both return the failure value; the caller fails closed.
+3. Add three regressions against the real adapter: the exact argv has no `--repo`;
+   a non-zero exit returns the failure value; invalid stdout returns the failure value.
+4. Probe the real adapter with a read-only live call: a known branch head, a missing
+   branch, and an invalid name.
+
+## Verification
+
+- The three new regressions passed against the real adapter.
+- The real adapter returned the live head for the known branch and the failure
+  value for the missing and invalid inputs.
+- A read-only call with the old argv form exited 1 with `unknown flag: --repo`.
+- The old transport path appended `--repo`, so the exact-argv assertion fails
+  against the prior implementation.
