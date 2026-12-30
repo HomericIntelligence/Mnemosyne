@@ -109,3 +109,56 @@ version (`27.0.0-alpha.0.4.0`) and failed with
 `ValueError: invalid literal for int() with base 10: '0-alpha'`. A supported
 `node` and `npm` placed on `PATH` from a directory outside the home directory
 let the hook install and run.
+
+## Amendment Evidence for v3.2.0
+
+An installed repository hook ran a broad test hook. A temporary Git fixture
+spawned Git commands with an inherited environment. The outer hook had exported
+repository selectors, a temporary index, and a hook configuration. Fixture
+`git add` and `git commit` used the real repository index, and the outer hook
+ran inside the fixture directory without its configuration file. Fixture
+`git config` also wrote the real repository-local author identity. A later
+commit inherited that test identity.
+
+The repair made the fixture helper use a finite child environment without Git
+repository selectors or command-scoped configuration. Each fixture Git command
+used the fixture directory as `cwd`, disabled GPG signing and hooks with
+repository-local `-c` options, and had a bounded timeout. The focused tests
+passed normally and with the outer hook's Git variables reproduced. Hook-created
+index, worktree, and local-configuration changes were removed; the
+configuration was restored to the user default. A signed commit ran the
+installed hooks successfully.
+
+### Plan-command scope gap
+
+A hosted required-checks run failed at the reviewed head after the plan's
+verification commands passed. The plan list covered changed-path format and
+lint, type checking of the changed package paths only, and the changed test
+files. The required `lint` job ran the repository pre-commit hooks, and a
+separate required security job ran a low-severity SAST baseline check.
+
+Three deterministic failures came from the scope difference:
+
+- The whole-tree type-check hook covered the package, scripts, and tests
+  directories. A new test read an attribute from a union return type whose
+  other members had no such attribute. The focused type check passed because
+  it did not include the tests directory.
+- The fast-test hook collected the whole test tree. A module-level assertion
+  in a routing-property test failed at collection because a new route reason
+  was absent from the test's reason-budget map.
+- A new subprocess import, used only for a type annotation, added one
+  low-severity SAST finding. The pre-commit SAST hook ran at medium severity
+  and passed. The required job compared low-severity counts with a reviewed
+  baseline file and failed on the increase.
+
+All three failures were reproduced locally at the same head. The full
+whole-tree type command returned the same two union-attribute errors and the
+same checked-file count as the hosted run. A collection-only pytest run on the
+registry test returned the same import-time assertion. A targeted SAST run on
+the new module reported the same low-severity finding.
+
+Decisions retained in the main skill: compare a plan command with the exact
+hook and required-job commands on paths, selectors, and thresholds; extend
+registry enumerations and reviewed baselines in the same change that adds a
+name or import; and reproduce each failed required job with the exact command
+before reporting it.

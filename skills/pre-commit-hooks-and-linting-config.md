@@ -1,13 +1,13 @@
 ---
 name: pre-commit-hooks-and-linting-config
-description: "Use when adding, configuring, debugging, or enforcing pre-commit and lint hooks; reconciling local/CI tool versions and environments; diagnosing formatter, staged-file, hook-stage, file-scope, or pass_filenames false greens; or deciding whether a lint finding may be suppressed."
+description: "Use when adding, configuring, debugging, or enforcing pre-commit and lint hooks; reconciling local/CI tool versions and environments; diagnosing formatter, staged-file, hook-stage, file-scope, pass_filenames, or temporary Git fixture leakage; when a plan or issue verification command passes but a required hook or CI job fails on a path, selector, or severity gap; or deciding whether a lint finding may be suppressed."
 category: tooling
 date: 2026-07-13
-version: "3.1.0"
+version: "3.2.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: verified-precommit
-tags: [pre-commit, linting, ruff, mypy, bandit, markdownlint, ci, pixi, hooks, formatting]
+tags: [pre-commit, linting, ruff, mypy, bandit, markdownlint, ci, pixi, hooks, formatting, verification-scope, sast-baseline]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/pre-commit-hooks-and-linting-config.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -18,7 +18,9 @@ history-cleanup-date: "2026-09-20"
 
 Use pre-commit as the local entry point for the same deterministic checks that CI
 requires. A green substitute command is not evidence that the actual hook, stage,
-environment, file scope, or required CI step passed.
+environment, file scope, or required CI step passed. A plan or issue verification
+command is a substitute when its paths, test selector, or severity threshold is
+narrower than the exact hook or required job.
 
 The corpus is `verified-ci` overall; newer checker and commit-abort patterns are
 `verified-precommit`. Per-case status is retained in [the notes](./pre-commit-hooks-and-linting-config.notes.md).
@@ -30,6 +32,10 @@ Full superseded versions are in [history](https://github.com/HomericIntelligence
   `exclude:`, `stages:`, `pass_filenames:`, or repository lint configuration.
 - CI fails although a related local command passed, especially formatter versus
   linter, skipped-hook, environment, or full-diff scope mismatches.
+- A plan or issue verification command passes, but a required hook or job checks
+  more paths, collects more test modules, or scans a different severity level.
+- A change adds a route key, enum member, registry value, or module import, and
+  a whole-tree test collection or a reviewed SAST baseline fails.
 - TOML is malformed, Ruff differs from a lockfile, Bandit scans the wrong target,
   mypy sees an untracked file, or a local executable shadows the project version.
 - A formatter changes files in CI, a commit appears not to advance `HEAD`, or a
@@ -37,6 +43,9 @@ Full superseded versions are in [history](https://github.com/HomericIntelligence
 - Removing a duplicate CI lint job or changing an exclusion that may be
   load-bearing.
 - A lint suppression, `--exit-zero`, or `continue-on-error` is proposed.
+- Installed hooks run tests that create temporary Git repositories, and fixture
+  Git commands fail, run the outer hook, or modify the real index or local
+  configuration.
 
 ## Core Rules
 
@@ -55,6 +64,12 @@ Full superseded versions are in [history](https://github.com/HomericIntelligence
 8. Give each hook an explicit `stages:` list. A hook without `stages:` inherits
    every type in `default_install_hook_types`, so a linter can run again in
    `commit-msg`.
+9. Isolate temporary Git repositories from the hook's repository environment
+   and hook path. Fixture Git commands must not use the real index, local
+   configuration, or installed hooks.
+10. Compare a plan or issue verification command with the exact hook and
+    required-job commands. A passing subset over changed paths, selected test
+    files, or a different severity level is not gate evidence.
 
 ## Verified Workflow
 
@@ -177,6 +192,19 @@ active suppressions. Do not claim a policy is enforced before hook wiring exists
   int() with base 10: '0-alpha'`. Expose a supported `node` and `npm` through a
   `PATH` directory outside the home directory, or pin the hook language/runtime,
   then rerun the exact hook.
+- When a hook runs tests that create temporary Git repositories, isolate every
+  fixture Git command. Use a finite child environment that removes `GIT_DIR`,
+  `GIT_INDEX_FILE`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`,
+  `GIT_ALTERNATE_OBJECT_DIRECTORIES`, and command-scoped `GIT_CONFIG_*`
+  entries. Pass `-c commit.gpgSign=false -c core.hooksPath=/dev/null` only for
+  commands in the temporary repository, and set the fixture directory as `cwd`.
+- A hook can export repository selectors or a temporary index. A bare fixture
+  `git` command can then write the real index, run the outer hook in a
+  directory without `.pre-commit-config.yaml`, or write the real local
+  configuration with `git config`. Setting `PRE_COMMIT_ALLOW_NO_CONFIG=1` alone
+  hides the hook error but does not prevent those writes. Verify the fixture
+  normally and with the outer hook's Git variables present. After a failed hook
+  run, inspect the real index and local configuration for fixture values.
 
 ### 6. Treat commit failure before signature failure
 
@@ -228,6 +256,33 @@ handled. Do not infer from directory names alone.
   artifacts; do not compile opportunistically in every hook run.
 - `.editorconfig`: set `root = true`, LF, final newline, charset, and file-type
   indentation; preserve Markdown trailing spaces if the corpus uses hard breaks.
+
+### 9. Close a plan-command scope gap
+
+A plan or issue verification command list is a local subset. Read the hook
+`entry:` and the required CI job commands before you treat a green run as gate
+evidence. Compare paths, selectors, and thresholds:
+
+- **Paths.** A plan command can type-check only the changed package paths while
+  the hook runs the whole configured tree, including tests. Run the hook
+  command. For example, a new test can pass at runtime and fail the whole-tree
+  type check when it reads an attribute from a union return type whose other
+  members have no such attribute.
+- **Selectors.** A focused test run does not collect the whole test tree. A
+  test module with a module-level assertion over a shared registry fails at
+  collection, before the selected tests run. When you add a registry value
+  such as a route reason or enum member, find the tests that enumerate the
+  registry and extend their maps in the same change.
+- **Thresholds.** A pre-commit SAST hook can run at medium severity while a
+  required CI job scans low severity and compares counts with a reviewed
+  baseline file. A new import of a flagged module, even one used only for a
+  type annotation, adds a low finding and fails the baseline check. Review the
+  finding, then update the baseline with its required review reference, or
+  remove the import.
+
+Reproduce each failed required job with the exact hook or job command before
+you report it. A clean source review does not replace a failed required gate;
+the gate verdict stays failed until the check passes.
 
 ## Copy-ready Baseline
 
@@ -282,15 +337,21 @@ and no uncommitted formatter changes.
 | Auto-fix trust | Assumed formatter mutation completed the repair | Some rules, including table layout, remain | Inspect the diff and rerun the exact hook |
 | Default stage inheritance | Installed `pre-commit` and `commit-msg` without hook `stages:` | Each hook without `stages:` ran under both hook types | Set `stages: [pre-commit]` on non-message hooks |
 | Home-directory runtime bootstrap | Let pre-commit discover `node` and `npm` under the user home directory | Pre-commit rejected them and nodeenv selected a prerelease default that failed integer parsing | Put a supported runtime on `PATH` outside the home directory or pin the hook runtime |
+| Shared outer Git environment | Let temporary-repository tests inherit the installed hook's Git environment and hook path | Fixture Git commands used the real index and local configuration; a failed hook run staged fixture content and changed the next commit identity | Use a finite child environment, disable hooks and signing only in the fixture, and inspect the index and configuration after hook failure |
+| Plan command as gate evidence | Ran the issue's verification commands: changed-path format and lint, type check on the changed package paths, and the changed test files | The required gate failed: a test-only type error from the whole-tree type check, a module-level registry assertion at collection, and a low-severity SAST baseline increase from a new import | Compare the plan command with the exact hook and required-job commands; run the whole-tree scope and update registry maps and reviewed baselines for each new name or import |
+| Focused test files as collection evidence | Ran only the test module for the changed stage | A different test module failed at import-time collection because a new route key was absent from its enumeration map | A focused test run does not collect unrelated modules; run the whole-tree collection or the fast-test hook selection after you add a registry value |
 
 ## Results & Parameters
 
 The result is a reproducible local gate whose command, environment, stage, and
 file scope match required CI. The principles and most patterns are `verified-ci`.
 The Pixi policy-checker,
-Bandit filename, commit-abort, stage-inheritance, and runtime-bootstrap
-diagnoses were verified locally or through pre-commit as identified in the
-notes; do not upgrade them to CI evidence without a supporting run.
+Bandit filename, commit-abort, stage-inheritance, runtime-bootstrap, and
+fixture-isolation diagnoses were verified locally or through pre-commit as
+identified in the notes; do not upgrade them to CI evidence without a supporting
+run. The plan-command scope-gap cases were observed in a hosted required-checks
+run, and the type error, collection failure, and new finding were reproduced
+locally at the same head, as recorded in the notes.
 Repository-specific commands and versions are examples, not universal defaults.
 
 ## References
