@@ -3,7 +3,7 @@ name: git-commit-signing-failures-and-setup
 description: "Use when required-signature policy blocks a conflict-free PR; GitHub reports unsigned, no_user, unknown_key, unverified_email, or bad signatures; local cryptographic checks disagree with GitHub; noninteractive workers silently fail to sign; a fresh headless host needs SSH signing; a restored host or later session inherits a stale signing-key path; email privacy rejects a push; amend produced a signed sibling that the PR did not adopt; a healthy signing host still yields an unsigned commit; a single-introduced-commit range needs only a tip amend; an aggregate required job fails as a cascade of the named failing job; local verify-commit reports that gpg.ssh.allowedSignersFile needs to be configured and exist; an enqueue probe on a green, armed, BLOCKED PR reports that a conversation must be resolved; a merge-queue repository never admits an armed, CI-green PR and no `merge_group` run appears for it; Diagnose with REST, align identity and registered key, re-sign every affected commit without changing content, verify an embedded signature in place after key registration, separate verification noise from a real fault, and verify the exact remote PR head before merge."
 category: tooling
 date: 2026-12-08
-version: "2.11.0"
+version: "2.12.0"
 user-invocable: false
 license: BSD-3-Clause
 verification: mixed
@@ -40,6 +40,9 @@ not completed through a green merge. Case evidence is in
   not verified on the account.
 - A new checkout or worktree uses a repository-local `user.email` that shadows the correct global
   identity.
+- Several commits carry a placeholder author/committer and a matching wrong `Signed-off-by`
+  trailer, while repository-local `user.name`/`user.email` and `commit.gpgsign=false` shadow the
+  valid global signing setup.
 - `git log --show-signature` is good but GitHub still marks the commit unverified.
 - An agent inherits `commit.gpgsign=true` yet emits unsigned commits in a noninteractive shell.
 - A fresh remote/headless host needs GitHub-valid SSH signing.
@@ -360,6 +363,31 @@ git push --force-with-lease origin HEAD:<branch>
 Do not add `--reset-author` here unless the identity itself must change; `amend` preserves the
 existing author and committer.
 
+#### Whole-range identity rewrite with placeholder local configuration
+
+When several commits carry a placeholder author/committer and a matching `Signed-off-by`, do not
+trust the repository-local `user.name`/`user.email` or `commit.gpgsign=false`: the local values
+re-inject the placeholder identity and can suppress signing even when the global setup is valid.
+For every rewritten commit, supply `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`,
+and `GIT_COMMITTER_EMAIL` (or explicit `-c` values) and force `-S`; a global configuration check is
+not proof of the effective identity.
+
+Remove every existing `Signed-off-by` line that names a different identity before you add the
+canonical trailer. `git commit -s` appends a nonmatching trailer instead of replacing it, so the
+old placeholder line would remain and break the one-trailer rule. Preserve each commit's tree and
+message body. A `git commit-tree -S <tree> -p <parent> -m <message>` rebuild with the stored tree
+and explicit environment does this without a working-tree replay. Verify that each new commit has
+the same tree and exactly one matching trailer:
+
+```bash
+git log origin/main..HEAD \
+  --format='%H %an <%ae> %cn <%ce> %G? %(trailers:key=Signed-off-by,valueonly)'
+```
+
+Local signature verification precedes the push, but GitHub can verify a commit only after it
+exists on the remote. After the lease-protected push, query REST for every commit SHA and require
+`verified:true, reason:valid`; repair and lease-push again if any commit is not valid.
+
 ### 5. Recover a PR-head sibling safely
 
 This pattern remains only `verified-local`. `git commit --amend -S` creates a sibling of the old
@@ -448,6 +476,8 @@ real public-key body in guidance or notes.
 | Trust `git config --global user.email` | Assumed the global identity defined the commit | A repository-local placeholder overrode it; the signature was valid but GitHub reported `unverified_email` | Read the effective value with `git config --show-origin --get user.email` before signing |
 | Sign only the tip | Amended the latest commit | Older introduced commits remained unsigned | Rewrite and verify the whole range |
 | Omit `--reset-author` | Re-signed with stale bot identity | `no_user` persisted | Reset to an attributable identity during rewrite |
+| Trust the local commit config during a rewrite | Let the normal signed commit path read repository-local settings | A placeholder `user.name`/`user.email` and `commit.gpgsign=false` overrode the valid global signing setup, so commits remained unattributed and unsigned | Supply explicit author/committer environment or `-c` values and force `-S` on every rewritten commit |
+| Add `-s` without removing a stale trailer | Signed a commit whose old `Signed-off-by` named another identity | The old trailer remained and the new one was appended, giving two trailers | Remove every nonmatching `Signed-off-by` line before you add exactly one matching trailer |
 | Rely on default key | Multiple keys existed | A foreign/unregistered key signed the commit | Pin the registered signing key |
 | Trust GraphQL immediately | Saw transient UNSIGNED | Signature state lagged REST | Poll REST by SHA |
 | Register SSH key as auth-only | Uploaded without signing type | GitHub had no signing key for verification | Use `--type signing` |
@@ -473,6 +503,8 @@ real public-key body in guidance or notes.
 | Hosted signature | REST `verified == true`, `reason == valid` |
 | Identity | Verified email or `<id>+<login>@users.noreply.github.com` |
 | Identity source | `git config --show-origin --get user.email` resolves to a verified email or canonical noreply; author, committer, and sign-off agree |
+| Rewrite identity | Explicit author/committer environment or `-c` values; repository-local config and `commit.gpgsign=false` are not authoritative |
+| DCO trailer rewrite | Remove nonmatching `Signed-off-by` lines before adding exactly one matching trailer |
 | SSH key registration | Signing key, not authentication-only |
 | Signing preflight | `gpg.format` set, `user.signingkey` set, and the key file present on this host |
 | Verification preflight (SSH) | `gpg.ssh.allowedSignersFile` set and the file exists before you require a local `verify-commit` pass; a missing file blocks verification, not signing |
@@ -518,6 +550,12 @@ real public-key body in guidance or notes.
   (the ruleset strict-policy parameter was off, so behind-base was not the named cause). A
   signed fix for the flagged code, resolution of the remaining outdated thread, and a re-probe
   (`already in the queue`) admitted it; the merge queue then merged it.
+- Placeholder-identity whole-range rewrite (operator session, 2026-12): verified-ci. A
+  repository-local placeholder identity and `commit.gpgsign=false` overrode the valid global
+  signing setup across several commits with stale `Signed-off-by` trailers. Rebuilding every
+  commit with its stored tree, explicit author/committer environment, forced `-S`, and one
+  matching trailer produced valid local signatures; after the lease-protected push, REST
+  reported `verified:true, reason:valid` for every commit.
 
 ## Companions
 
