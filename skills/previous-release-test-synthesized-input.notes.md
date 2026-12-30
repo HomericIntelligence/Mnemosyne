@@ -32,9 +32,32 @@ no source-project identifiers, paths, host names, or issue numbers.
   positive-operation tests, local use of zero only in the dedicated edge-case
   test, and construction-time root selection in the fixture.
 
+## Added narrower-override branch
+
+- **Scope.** A read-only focused previous-release compatibility test run executed
+  one test file parameterized over two shipped peers. Two cases failed and 10
+  tests passed. Both failures were in local configuration validation before the
+  test called a released reader after the failing write.
+- **Fixture setup.** The stored predecessor pair had minimum 0 and maximum 1.
+  The test set a model-level elastic floor to 1, then changed the deployment-level
+  elastic floor to 2 and expected a predecessor compatibility error.
+- **Failure and resolver evidence.** The write was accepted and `pytest.raises`
+  reported `DID NOT RAISE`. The production resolver gave precedence to the
+  non-null model-level value, so the effective elastic floor remained 1. The
+  compatibility condition `0 + 1 <= 1` remained true. Acceptance of the write was
+  correct.
+- **Classification.** Both failures were fixture expectation defects. They were
+  not current-code defects and not peer-code defects. No source or test file was
+  edited, and no repaired test was run.
+- **Canonical disposition.** This branch adds a fixture-defect decision to the
+  existing previous-release failure-attribution entry. It does not create a
+  separate configuration-test entry.
+
 ## Verification record
 
-For the added branch: one focused local test run and a source read of the
-fixture helper and validation path. The original entry remains bound to its
-verified CI delivery. Open pull requests were inspected for the same intent;
-none targeted this entry or supplied the same shared-fixture baseline branch.
+For the added branches: focused local test output and source reads of the
+fixture helpers, resolver precedence, and validation path. The original entry
+remains bound to its verified CI delivery. The existing open pull request for
+this entry was amended instead of creating a near-duplicate entry. The new
+narrower-override evidence is from a read-only run; the test repair was not
+executed.
