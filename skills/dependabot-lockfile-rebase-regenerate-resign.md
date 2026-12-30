@@ -1,162 +1,160 @@
 ---
 name: dependabot-lockfile-rebase-regenerate-resign
 license: BSD-3-Clause
-description: "Resolve dependency-bot manifest and lock conflicts by preserving intended constraints, regenerating locks, and following repository signing policy."
+description: "Resolve dependency-bot manifest and generated-lock conflicts, or integrate newer default-branch content while preserving constraints, history policy, canonical security pins, and commit signing. Use when a bot dependency pull request is stale, conflicting, or needs a required base fix, and rebase or force-push might be prohibited."
 category: ci-cd
 date: 2026-06-11
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 verification: verified-ci
 tags:
   - dependabot
-  - pixi-lock
   - lockfile
-  - pixi
-  - pyproject
   - dependency-bump
   - rebase
+  - merge-commit
+  - history-preserving
   - semantic-merge
   - regenerate
   - locked
-  - re-sign
-  - gpg-signing
+  - signed-commit
+  - dco
   - bot-pr
-  - fleet-sync
   - conflict-resolution
   - constraint
-  - mypy
   - force-with-lease
+  - fast-forward-push
   - stale-info
-history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/dependabot-lockfile-rebase-regenerate-resign.history"
-history-cleanup-date: "2026-09-20"
 ---
 
-# Dependabot Lockfile Rebase: Semantic-Merge, Regenerate, Re-Sign
+# Dependency-Bot Lock Integration: Preserve Constraints, History, and Signatures
 
 ## Overview
 
 | Field | Value |
 |-------|-------|
 | **Date** | 2026-06-11 |
-| **Objective** | Resolve a reported Dependabot dependency-bump conflict, or an active security task that needs main content, without hand-merging the generated lock; preserve main's refactored manifest layout and re-sign every commit so pr-policy accepts it |
-| **Outcome** | PR #1032 (HomericIntelligence/ProjectHephaestus, author `app/dependabot`) rebased and MERGED this session; CI (including the `--locked` gate) passed green |
-| **Verification** | verified-ci |
+| **Objective** | Resolve dependency-bot manifest and generated-lock conflicts, or integrate required default-branch content, without weakening constraints, hand-merging generated locks, or violating history and signing policy |
+| **Outcome** | The original rebase workflow passed local and hosted checks and merged. The history-preserving merge branch passed local lock, audit, workflow, and focused checks in a later bounded integration and was pushed for independent review. |
+| **Verification** | `verified-ci` overall; the history-preserving branch is `verified-local` |
 
 ## When to Use
 
-- A Dependabot (or other bot) dependency-bump PR shows `CONFLICTING`/`DIRTY` and the conflict is on `pixi.lock` plus `pyproject.toml`/`pixi.toml`.
-- `hephaestus-fleet-sync` (or any `--author @me`-scoped rebase tool) ran but did NOT touch the bot PR — its discovery deliberately skips PRs you didn't author, so bot PRs are invisible to it and need a MANUAL pass.
-- main has REFACTORED the dependency layout since the bot opened the PR (e.g. moved a dep out of separate `[feature.dev.dependencies]`/`[feature.lint.dependencies]` blocks into a consolidated `[feature.shared.dependencies]` block), so the PR's stale edit targets a location that no longer exists.
-- You hit a `pixi.lock` merge conflict and are tempted to `--ours`/`--theirs`/hand-edit it — don't; regenerate.
-- pr-policy requires every commit cryptographically signed with the committer email matching a UID on your GPG key (NOT the bot's noreply email), and the bot's commits are signed by the bot.
-- Your rebased bot branch fails to push with `stale info` although the lease was fresh when you fetched — the bot force-updated its own remote branch while you worked.
+- A dependency-bot pull request is `CONFLICTING` or `DIRTY`, especially on a generated lockfile and its manifest.
+- A dependency-bot branch lacks newer default-branch content that an active task needs, such as a security fix, policy fix, or canonical transitive dependency pin.
+- The default branch refactored the dependency layout after the bot opened the pull request, so the bot edit targets an obsolete block.
+- A generated lockfile conflict tempts a manual merge, `--ours`, or `--theirs` selection.
+- Repository policy requires signed commits or DCO trailers, and the bot commits do not satisfy that policy.
+- Repository policy or task instructions **prohibit rebase and force-push**, or require preservation of the bot branch history.
+- A bot branch moves during integration and a lease push reports stale information.
 
-Do not rebase a bot PR merely because it is old. After task completion, rebase
-only to resolve a reported merge conflict; repository CI/CD owns other main
-integration.
+Do not rewrite or integrate a bot pull request only because it is old. Integrate it when a reported conflict, active task requirement, explicit bounded scope, or necessary default-branch fix requires it. Leave unrelated dependency pins unchanged.
 
 ## Verified Workflow
 
 ### Quick Reference
 
+Choose one integration mode before you change the branch.
+
 ```bash
-# 0. Isolated worktree (never rebase a bot PR in the shared checkout)
-REPO=HomericIntelligence/ProjectHephaestus
-BRANCH=dependabot/pip/python-dependencies-6615f4149c
-KEY_EMAIL='<signing-email>'
+# Prepare one isolated worktree from the exact live pull-request head.
 git fetch origin
-git worktree add /tmp/pr-1032 -b rebase/dependabot-1032 "origin/$BRANCH"
-cd /tmp/pr-1032
+git worktree add <worktree> -b <integration-branch> <exact-head>
+cd <worktree>
+git rev-parse HEAD
 
-# 1. Only if a host-reported conflict or an active security task requires main
-#    content, rebase onto main AND re-sign every commit (bot signed them; pr-policy wants YOUR key + committer email)
-git rebase origin/main \
-  --exec "git -c user.email=$KEY_EMAIL commit --amend --no-edit -S --reset-author"
+# Mode A — permitted rebase: rewrite and re-sign every replayed commit.
+git rebase origin/<base> \
+  --exec 'git commit --amend --no-edit -s -S --reset-author'
+# Resolve manifests and generated locks, then run canonical validation.
+git push --force-with-lease=refs/heads/<pr-branch>:<recorded-old-head> \
+  origin HEAD:refs/heads/<pr-branch>
 
-# 2. On a pyproject.toml / pixi.toml conflict: SEMANTIC merge.
-#    Keep main's layout; apply ONLY the bump's real constraint change to main's CURRENT location.
-#    Here: mypy "<2,>=1.8.0" -> ">=1.8.0,<3", re-applied to main's consolidated
-#    [feature.shared.dependencies] block; drop the PR's obsolete reintroduced [feature.dev]/[feature.lint] block.
-git add pyproject.toml pixi.toml
-git -c user.email=$KEY_EMAIL rebase --continue   # (--exec re-signs the amended commit)
-
-# 3. On a pixi.lock conflict: do NOT hand-merge a generated file. Take main's lock, then REGENERATE.
-git show origin/main:pixi.lock > pixi.lock   # or: git checkout --theirs pixi.lock
-pixi lock                                    # often: "Lock-file was already up-to-date" if resolved ver already satisfies the widened constraint
-git add pixi.lock
-
-# 4. MANDATORY local validation BEFORE pushing — proves lock matches manifest (mirrors CI's --locked gate)
-pixi install --locked
-
-# 5. Force-push (lease-safe); PR keeps state:implementation-go + auto-merge and lands when CI re-runs green
-git push --force-with-lease origin HEAD:"$BRANCH"
+# Mode B — history-preserving merge: preserve the bot head as first parent.
+git merge --no-ff -S --signoff \
+  -m "Merge branch '<base>' into <pr-branch>" origin/<base>
+# Resolve only authorized conflicts, then run canonical validation.
+git push origin HEAD:refs/heads/<pr-branch>
 ```
+
+For a conflicted Mode B integration, use `git merge --no-ff --no-commit origin/<base>`, stage only resolved in-scope paths, then create the signed DCO commit with `git commit -S -s`. Do not use force.
 
 ### Detailed Steps
 
-1. **Use an isolated worktree.** Never rebase a bot PR in your main checkout — bot branches force-push under you and the shared clone's state matters for concurrent work. First confirm the host-reported conflict or active-task main-content need.
-2. **Re-sign during the rebase.** The bot's commits carry the bot's signature. pr-policy requires each commit signed with a key whose UID email matches the committer email — use `--exec 'git -c user.email=<key-email> commit --amend --no-edit -S --reset-author'`. Do NOT use the bot's noreply email and do NOT trust `git log --show-signature` alone (it can show "Good signature" while GitHub still reports the commit unverified — check `gh api .../commits/<sha> --jq .commit.verification`).
-3. **Manifest conflicts are CONSTRAINT EDITS, not 3-way text merges.** Read what real change the bump makes (one constraint string), then apply ONLY that to main's CURRENT layout. If main moved/renamed/consolidated the dependency block, re-apply the bump to the NEW location and DELETE the PR's stale reintroduced block. Blindly keeping the PR's old structure reintroduces a layout main deliberately removed.
-4. **Update BOTH manifests.** `pyproject.toml` and `pixi.toml` must agree — a consistency test (`test_dependency_floor_consistency.py`) asserts they match. Editing only one fails CI.
-5. **Never hand-merge `pixi.lock`.** It encodes resolved versions + hashes; any manual/`--ours`/`--theirs` merged result is invalid. Take main's lock and REGENERATE with `pixi lock` (or `pixi install`). If the already-resolved version satisfies the widened constraint (e.g. mypy 1.20.2 satisfies `<3`), `pixi lock` reports "Lock-file was already up-to-date" and the lock is unchanged — that's correct, not a failure.
-6. **Validate `--locked` before pushing.** Run `pixi install --locked`; it must succeed. This proves the lock matches the manifest and mirrors CI's `--locked` gate — a mismatched lock fails CI.
-7. **Force-push lease-safe and let auto-merge finish.** `git push --force-with-lease`. The PR retains its `state:implementation-go` label and armed auto-merge, so it lands once CI re-runs green.
-8. **If the push reports `stale info`, compare before you retry — never force a stale copy over the bot's newer branch.** The bot can regenerate its branch while you rebase (a scheduled re-run, a new dependency group resolution, or a manual re-create). Re-fetch and compare:
+1. **Confirm need, mode, and live state.** Record the pull-request state, exact head, base branch, and proposed integration mode. Stop or report if the pull request is closed or already contains the required base change. Use a separate isolated worktree for each bot pull request. Never rewrite a bot branch in a shared checkout.
 
-   ```bash
-   git fetch origin "$BRANCH"
-   git log --oneline -3 "origin/$BRANCH"
-   git merge-base --is-ancestor origin/main "origin/$BRANCH" && echo "bot head is based on the current trunk tip"
-   ```
+2. **Follow the repository history policy.**
+   - In **rebase mode**, rewrite only when policy permits it and the task needs the base content. Re-sign every replayed commit with a committer email that matches a signing-key UID. Include DCO sign-off when required. Do not keep the bot signature on rewritten commits.
+   - In **history-preserving merge mode**, use a signed DCO merge commit. The original bot head must be the first parent and the merged base commit the second parent. Do not rebase, amend, squash, force-push, or alter unrelated pins. Resolve only dependency, workflow, and lock conflicts in scope.
+   - Verify the local signature, hosted verification when available, and the required trailer before publication.
 
-   - If the bot's new head is **already based on the current trunk tip**, its regenerated bump is newer evidence of the same intent and supersedes your rebase. Discard your local copy (`git reset --hard "origin/$BRANCH"` in the worktree) and push nothing. The bot's own commit signature shows `%G?` `E` locally because your trust ring cannot check the bot's key; the forge verifies it, so do not "fix" it.
-   - If the bot's new head is **not** based on the current trunk tip, redo the rebase from its new head (steps 1–7).
-   - A blind retry after a re-fetch can overwrite the bot's newer bump with your older resolution. Compare first; push only when your rebased head is the content that must land.
+3. **Treat manifest conflicts as constraint edits.** Read the intended version change from the bot commit. Apply only that change to the current default-branch layout. Remove an obsolete block that the bot reintroduced. Update every manifest that must agree. A text-valid merge that restores a retired layout is still a defect.
+
+4. **Never hand-merge generated lockfiles.** A lockfile records resolved versions and hashes. On conflict or stale metadata, start from the merged base lockfile and regenerate with the owning tool. Use a plain lock refresh for manifest metadata changes. Do not use a broad upgrade unless the task explicitly authorizes it. If the resolver reports that the lock already satisfies the change, keep it unchanged.
+
+5. **Keep the merged base's canonical security pins.** Compare the final lockfile package record with the merged base for each base-updated or security-pinned transitive dependency. Keep the base version and hashes when the task requires that canonical fix. A clean merge can still be wrong if a stale bot change or manual resolution restores an older entry. Check the final scoped diff against the merged base to prove that only intended bot updates and required base changes remain.
+
+6. **Run the repository's canonical validation before publication.**
+   - Install or synchronize the complete locked dependency set.
+   - Run the read-only lock freshness check.
+   - Run the fail-closed dependency audit without weakening, suppressing, or bypassing it. Report local packages that the scanner cannot audit.
+   - For workflow or action updates, run the offline workflow security scan, workflow schema validation, and inventory check.
+   - Run focused tests for the changed workflow, policy, bot-identity, or lock behavior.
+   - When dependency tools change, run the affected lint, format, and type checks.
+   - Run whitespace and conflict-marker checks, and verify that the working tree is clean before commit or push.
+
+7. **Recheck live state and publish by mode.** Re-read pull-request state, head, and remote ref immediately before push. Stop if the pull request closed or the remote head moved. In rebase mode, use a lease pinned to the recorded old head. In merge mode, use a normal fast-forward push. Never use a plain force push. After a normal or lease push, read the remote head again.
+
+8. **Handle a moved bot branch by comparison, not overwrite.** Re-fetch and compare the new bot head and its base. If the bot already regenerated its bump on the required base, that head is newer evidence of the same intent: preserve it and push nothing. If the branch moved to content that still needs integration, start from the new exact head. Do not overwrite the newer bot work with an older local resolution.
+
+9. **Record the exact integrated base.** The default branch can advance during validation. Report the base commit each pull request actually merged. Add another integration only when the task requires the newer base or a new conflict blocks it. Do not silently chase a moving default branch.
 
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
 |---------|----------------|---------------|----------------|
-| Rely on fleet-sync | Expected `hephaestus-fleet-sync` to rebase the DIRTY Dependabot PR with the rest of the queue | Its PR discovery is scoped to `--author @me` (by design, #1070/#1071), so bot-authored PRs are invisible and silently skipped | For a policy-permitted rebase, handle the bot dependency PR manually; @me-scoped fleet tooling will never pick it up |
-| Keep the PR's manifest block | Resolved the `pyproject.toml`/`pixi.toml` conflict by keeping the bot's side of the block | main had refactored mypy into a consolidated `[feature.shared.dependencies]` block; keeping the PR side reintroduced the obsolete `[feature.dev.dependencies]`/`[feature.lint.dependencies]` blocks main had removed | Manifest conflicts are constraint edits onto main's CURRENT layout — re-apply only the bump to the new location, drop stale structure |
-| Hand-merge the lockfile | Tried to resolve `pixi.lock` conflict markers / use `--ours`/`--theirs` | A merged generated lock encodes inconsistent resolved versions + hashes → invalid → CI `--locked` gate fails | Never hand-merge `pixi.lock`; take main's lock and regenerate with `pixi lock` |
-| Keep the bot's signature | Left Dependabot's commits as-is after rebase | pr-policy requires every commit signed with a key UID email matching the committer; the bot's signature/email don't match your key | Re-sign every commit during rebase via `--exec` with `-S --reset-author` and `user.email=<your key email>` |
-| Edit only one manifest | Updated the mypy constraint in `pyproject.toml` only | `test_dependency_floor_consistency.py` asserts `pyproject.toml` and `pixi.toml` agree | Update BOTH manifests in lockstep for any cross-referenced constraint |
-| Push past a moved bot branch | Rebasing a batch of PRs, pushed the rebased bot branch with `git push --force-with-lease` | The push rejected with `stale info`: the bot had force-updated its own remote branch between the initial fetch and the push, regenerating the bump on the current trunk tip | Re-fetch, compare the bot's head against the trunk tip, and discard the local rebase when the bot's head supersedes it; the bot's regenerated bump is the newer intent, and a retry would clobber it |
+| Rely on author-scoped sync tooling | Expected a tool scoped to the current user's pull requests to update bot pull requests | Bot-authored branches are outside that scope and are skipped silently | Use a separate manual integration pass for bot branches |
+| Keep the bot's manifest block | Resolved the manifest conflict by keeping the bot side | The default branch had refactored and consolidated the dependency block; the bot side restored an obsolete layout | Apply only the constraint edit to the current default-branch layout |
+| Hand-merge the lockfile | Removed conflict markers or selected one whole side in a generated lockfile | A mixed generated lockfile can contain inconsistent versions and hashes and fail the locked check | Regenerate the lockfile with the owning tool |
+| Keep the bot signature after rewrite | Left the original bot commit identity or signature on a replayed commit | Rewritten objects carry a new identity and can fail signature or DCO policy | Re-sign every rewritten commit with the required committer identity and sign-off |
+| Edit only one manifest | Updated one dependency manifest and omitted its peer manifest | A consistency check requires all related manifests to agree | Apply the constraint change to every related manifest |
+| Push past a moved bot branch | Retried a lease push after the bot regenerated its branch | The remote head had moved and contained newer evidence of the same intent | Re-fetch, compare base and content, and preserve or integrate from the new head |
+| Rebase or force-push under a history-preservation rule | Applied the normal bot-rebase recipe when the task prohibited history rewrite | It violated scope and replaced the preserved bot parent instead of adding a merge commit | Use a signed DCO merge commit and a normal fast-forward push |
+| Accept the stale branch lockfile as final | Trusted the bot branch or a direct diff against the default branch without checking the merged lock entry | The stale branch carried an older transitive pin while the default branch had a required canonical security fix | Compare the final package record with the merged base and keep the base version and hashes |
+| Chase a moving default branch after merge | Tried to keep replacing the integration base while validation ran | The validation target moved and the bounded integration work could not finish | Record the exact integrated base; merge a newer base only when a new conflict or scope requires it |
 
 ## Results & Parameters
 
-Verified instance (HomericIntelligence/ProjectHephaestus, PR #1032, MERGED, verified-ci):
+`verified-ci` rebase instance:
 
 ```text
-PR:            #1032
-Author:        app/dependabot
-Branch:        dependabot/pip/python-dependencies-6615f4149c
-Manifest edit: mypy "<2,>=1.8.0"  ->  ">=1.8.0,<3"   (in BOTH pyproject.toml AND pixi.toml)
-Layout note:   main consolidated mypy into [feature.shared.dependencies];
-               re-applied the bump there, dropped the PR's reintroduced
-               [feature.dev.dependencies]/[feature.lint.dependencies] block
-Lockfile:      "Lock-file was already up-to-date" — mypy 1.20.2 already satisfied <3, no lock change
-Re-sign email: <signing-email>
-Validation:    pixi install --locked  (must succeed before push)
-Push:          git push --force-with-lease
-Result:        auto-merge retained (state:implementation-go); CI green; MERGED
+Constraint edit: re-apply one dependency constraint to the refactored manifest layout
+Lockfile:       resolver reports the current lock already satisfies the constraint
+Validation:     locked install and required hosted checks pass
+Push:           lease-protected push, then merge after checks pass
 ```
 
-Second verified instance (v1.2.0, verified-local; batch rebase of five open PRs
-in one session, one of them a dependency-bot branch):
+`verified-local` moved-branch branch:
 
 ```text
-Trigger:       git push --force-with-lease rejected with "stale info"
-Cause:         the bot force-updated its remote branch during the batch;
-               its regenerated bump was already based on the trunk tip
-Action:        re-fetch, compare bases, reset the worktree branch to the
-               bot's head, push nothing
-Signature:     the bot's own head shows %G? E locally; the forge verifies it
-Outcome:       PR stayed mergeable with the bot's own head; the other four
-               rewritten branches re-signed clean during their rebases
+Trigger:        the bot regenerated its branch on the required base during work
+Observation:    a lease push reports stale information
+Action:         re-fetch, compare base and content, preserve the bot head, push nothing
 ```
 
-Core lesson: a dependency-bump conflict is a **constraint edit + lock regeneration**, NOT a 3-way merge of the lockfile — and bot PRs are invisible to `@me`-scoped fleet tooling, so they need a hand pass. When the bot's own branch moves under you, its regenerated head supersedes your local rebase; compare bases before any retry push.
+`verified-local` history-preserving integration:
 
-**Related skills:** `pr-rebase-conflict-resolution-patterns` (general rebase/conflict playbook) and `dependency-update-automation-bot-prs` (Renovate config + bot-PR scope/drift review). This skill is the Dependabot-lockfile-specific rebase case.
+```text
+Scope:          two open dependency-bot pull requests needing required base content
+Worktrees:      one isolated worktree per exact bot head
+Merge:          signed DCO merge commits; original bot head first parent, base second
+Lockfile:       generated lock auto-merged cleanly and kept the base canonical pin
+Validation:     locked sync, lock check, fail-closed audit, workflow scans and schema,
+                focused workflow and policy tests, lint/format/type checks, diff checks
+Publication:    normal fast-forward pushes after live head checks; no force or rebase
+Outcome:        hosted signatures verified; pull requests stayed open for review
+```
+
+Parameters: one worktree per pull request; exact live head as start point; explicit path staging; signed DCO commit; pinned lease for rewrite mode; normal push for merge mode; canonical base pin retained; no unrelated dependency edits.
+
+**Related skills:** `pr-rebase-conflict-resolution-patterns` for general conflict resolution and `dependency-update-automation-bot-prs` for bot pull-request scope review.
