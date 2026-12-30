@@ -1,9 +1,9 @@
 ---
 name: pr-ci-failure-triage-preexisting-vs-introduced
-description: "Classify red PR checks as introduced, pre-existing, flaky, environmental, stale-commit, or status-rollup artifacts before fixing or rerunning. Use after rebases/force-pushes, unrelated failures, merge-preview coverage changes, or hosted-only process-launch errors. Also use when the required check is a fan-in gate reported by a ruleset, when the failing symbol on the base was deliberately removed, when a base update turns a green branch red without a textual conflict, when grouped or sharded logs hide individual failed node identities, when failures reproduce only on the local host, or when a path-filtered check fails on stale in-repo plan inputs that main already repaired. Also use when an aggregate gate fails its own report step because a producer job output key is absent from `needs` while every upstream job succeeded. Also use when a green comparison lane may never execute the failing node because event-scoped profiles or shard planners select different test sets on identical trees. Also use when the default branch's CI is red at or immediately after your squash merge and a task gate requires green main CI before you report, or when per-commit run lookups return empty because the branch does not run every push. Also use when only some failing nodes reproduce on a pristine trunk worktree, or when a test fails as an absent exception because a derived identity stopped covering the edited dimension. Also use when a pre-existing classification leaves a follow-up-issue obligation while an aggregate tracker may already own the failing group — dedupe against open trackers before filing. Also use when a rebase or push gate must decide whether a red local run of the change's own test files belongs to the rebased head or reproduces unchanged at the pristine base commit. Also use when a content guard fails with an expected-versus-actual version or constant mismatch that you did not edit, or when your change's own content checks pass but one repository-wide guard fails on an unchanged file. Also use when a second lane drives the identical artifact from the identical prompt and pushes or reruns checks during your session. Also use when a diff touches only unclassified paths and a fail-closed CI classifier runs every optional check family and a deterministic failure in a check family unrelated to the diff reproduces on a re-run with no migrations or SQL in the diff — classify that as pre-existing main breakage, report it with evidence, and do not fold the repair into the PR. Also use when a fail-closed guard asserts a stat invariant such as a directory `st_nlink >= 2` and a whole module goes red on this host, because a shared-storage mount can report metadata values a local filesystem cannot produce. Also use when a guard that the branch adds reads a host-bound input such as the local deployment context and refuses a test fixture built to an older shape that passed at the base commit."
+description: "Classify red PR checks as introduced, pre-existing, flaky, environmental, stale-commit, or status-rollup artifacts before fixing or rerunning. Use after rebases/force-pushes, unrelated failures, merge-preview coverage changes, or hosted-only process-launch errors. Also use when the required check is a fan-in gate reported by a ruleset, when the failing symbol on the base was deliberately removed, when a base update turns a green branch red without a textual conflict, when grouped or sharded logs hide individual failed node identities, when failures reproduce only on the local host, or when a path-filtered check fails on stale in-repo plan inputs that main already repaired. Also use when an aggregate gate fails its own report step because a producer job output key is absent from `needs` while every upstream job succeeded. Also use when a green comparison lane may never execute the failing node because event-scoped profiles or shard planners select different test sets on identical trees. Also use when the default branch's CI is red at or immediately after your squash merge and a task gate requires green main CI before you report, or when per-commit run lookups return empty because the branch does not run every push. Also use when only some failing nodes reproduce on a pristine trunk worktree, or when a test fails as an absent exception because a derived identity stopped covering the edited dimension. Also use when a pre-existing classification leaves a follow-up-issue obligation while an aggregate tracker may already own the failing group — dedupe against open trackers before filing. Also use when a rebase or push gate must decide whether a red local run of the change's own test files belongs to the rebased head or reproduces unchanged at the pristine base commit. Also use when a content guard fails with an expected-versus-actual version or constant mismatch that you did not edit, or when your change's own content checks pass but one repository-wide guard fails on an unchanged file. Also use when a second lane drives the identical artifact from the identical prompt and pushes or reruns checks during your session. Also use when a diff touches only unclassified paths and a fail-closed CI classifier runs every optional check family and a deterministic failure in a check family unrelated to the diff reproduces on a re-run with no migrations or SQL in the diff — classify that as pre-existing main breakage, report it with evidence, and do not fold the repair into the PR. Also use when a fail-closed guard asserts a stat invariant such as a directory `st_nlink >= 2` and a whole module goes red on this host, because a shared-storage mount can report metadata values a local filesystem cannot produce. Also use when a guard that the branch adds reads a host-bound input such as the local deployment context and refuses a test fixture built to an older shape that passed at the base commit. Also use when a test module fails with `EINVAL` from an atomic-exchange syscall (`renameat2(RENAME_EXCHANGE)`) on a shared mount while node-local storage accepts the same primitive."
 category: ci-cd
-date: 2026-12-08
-version: "2.15.0"
+date: 2026-12-30
+version: "2.16.0"
 license: BSD-3-Clause
 user-invocable: false
 verification: verified-ci
@@ -41,6 +41,7 @@ tags:
   - content-guard-mismatch
   - unedited-file-failure
   - mount-reported-metadata
+  - mount-reported-syscall-capability
   - impossible-stat-value
   - directory-nlink
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/pr-ci-failure-triage-preexisting-vs-introduced.history"
@@ -104,6 +105,9 @@ and the complete prior version is in
   head, and every delta belongs to the reviewed resolution.
 - A fail-closed guard asserts a stat invariant (`st_nlink >= 2` on a directory) and a whole
   module goes red on this host, so you suspect the tests before the mount.
+- A test module fails with `EINVAL` from an atomic-exchange syscall
+  (`renameat2(RENAME_EXCHANGE)`) on a shared mount, while node-local storage accepts the same
+  primitive and the worktree adds no source change.
 - A guard that the branch adds reads a host-bound input, such as the local deployment context,
   and refuses a test fixture built to an older shape that the same node accepted at the base
   commit.
@@ -274,6 +278,7 @@ git diff "$OLD_BASE".."$PRE_UPDATE" -- <subject-source-files>
 | The same nodes fail set-identically on a pristine trunk worktree on this host, and trunk CI is green | Host/environment window | Report FYI with the reproduction evidence; do not patch the PR for it |
 | The identical failing node set reproduces at the pristine base commit on this host while hosted CI is green, and a gated mutation (push, merge, delivery) must proceed | Environment-attributed pass-through | Record the per-file failure-set equality and the representative root cause, then proceed without weakening any check. The gate proves that the resolution adds no failure, not that the host is green |
 | The host root cause is a metadata value that a local filesystem cannot produce, such as a directory `st_nlink` that stays at `1` after gaining a child, and a guard asserts `st_nlink >= 2` | Mount-reported metadata | Prove it with one directory probe, record the probe output beside the failure-set equality, and keep the guard unchanged. Do not relax the assertion to accept the mount |
+| The host root cause is an unsupported filesystem primitive, such as `renameat2(RENAME_EXCHANGE)` returning `EINVAL` on a shared mount, and a module that replaces stored versions or publishes atomically fails on this host | Mount-reported syscall capability | Prove it with a direct probe of the exact syscall on the shared mount and on node-local storage. `EINVAL` on the mount and success on node-local classifies the failure as environmental when the worktree adds no source change or the pristine base fails identically. Record the probe output beside the failure-set equality and keep the tests and product code unchanged |
 | The host root cause is a fail-closed trust check on an ancestor path, and one configuration value (for example the temp root) can reach it | Fail-closed navigation | Relocate that value to a compliant location and rerun the identical commands on both heads. Adjudicate the failure set when navigation is unavailable or slower than proving equality; keep the value pinned and recorded |
 | Only some of the failing nodes reproduce on a pristine trunk worktree; the rest pass there | Mixed attribution: the reproducing nodes are pre-existing, the others are branch-introduced | Split the failure set per node. Repair the branch-introduced nodes; report the reproducing nodes with their counts and do not fold them into one "fails on trunk" claim |
 | The asserted failure is an absent exception or a no-op, and the guard that should raise now compares equal because a mid-stream change removed the changed dimension from a derived identity | Fixture identity collision | Repair the fixture so it still distinguishes the two sides on the dimension the guard now reads, and assert the invariant the guard protects — not the label the old identity model produced |
@@ -308,6 +313,33 @@ pass-through case, not a pass.
 The reverse also holds. When the probe reports `2` and the guard still fails closed, the cause is a
 real identity change, and the guard is doing its job. Distinguish the two by the probe, not by the
 error label; both produce the same `directory_identity`-style message.
+
+A shared-storage mount can also reject a syscall capability that a local filesystem provides. The
+common shape is an atomic exchange (`renameat2` with `RENAME_EXCHANGE`) inside a version-replacement
+helper: the exchange raises `OSError: [Errno 22] Invalid argument` (`EINVAL`), and every test node
+that reaches the replacement path fails in one module. Recognize it with a direct syscall probe on
+both storage classes before you read any test:
+
+```python
+import ctypes, os
+libc = ctypes.CDLL(None, use_errno=True)
+# x86_64: renameat2 syscall 316, AT_FDCWD=-100, RENAME_EXCHANGE=2
+def rename_exchange(a, b):
+    r = libc.syscall(316, -100, os.fsencode(a), -100, os.fsencode(b), 2)
+    if r != 0:
+        e = ctypes.get_errno()
+        raise OSError(e, os.strerror(e))
+# Run on temp files under the shared mount and under node-local storage (for example /tmp).
+```
+
+Do not import the product helper to run the probe; the plain interpreter can lack the project
+package path. Invoke the syscall directly. A mount that returns `EINVAL` while node-local storage
+succeeds classifies the failing nodes as environmental when the worktree has no source change or
+the identical set reproduces at the pristine base. Record the probe output and keep the tests
+unchanged. Check the flag in the failing frame: `RENAME_NOREPLACE` and `RENAME_EXCHANGE` are
+separate primitives. When the product itself must run on that storage, a missing fallback is a
+separate owned defect with its own product failure, not an environmental classification of a
+zero-delta delivery.
 
 When you design the guard rather than triage it, `directory-identity-check-stable-stat-fields`
 covers which stat fields are safe to compare.
@@ -584,6 +616,7 @@ operational verification.
 | 17 | Prepared a new issue for a classified pre-existing failure without checking open trackers | An aggregate tracker already listed the same validation run and failing group in its curated ledger; a duplicate would have raced the owning lane's record and split one failure line across two owners | Before filing a classified pre-existing failure, search open issues by the failing node or module and by tracker keywords; when a ledger already owns the group, reference it in the report and file nothing |
 | 18 | Re-ran a touched test file to confirm a rebase, hit a fail-closed ancestor-path refusal in every test that created a temp tree, and treated the red file as a mergeability blocker | The same refusal reproduces at the pristine base commit on this host. The failure set was equal for the touched files, so the rebased head added no failure, and the refusal never reaches the hosted checks | Before the push, run the touched files on a pristine base worktree under one environment pin. An equal failure set with green hosted CI is pass-through evidence. When one configuration value controls the refusal, navigate it and rerun both heads instead of adjudicating each node |
 | 19 | Read a `directory_identity` failure on a large module as a defect and started to debug which tests were wrong | A shared-storage mount reported `st_nlink=1` for a directory that held a child, so every fail-closed `st_nlink >= 2` guard rejected a correct tree; the same set failed at the pristine base and hosted CI was green | Probe the mount with one `mkdir` plus `stat` before reading any test. The probe separates mount-reported metadata from a real identity change, which produce the same error message |
+| 20 | Imported the product helper to probe the failing exchange syscall, or treated the exchange `EINVAL` as a branch regression | The project package was not on the plain interpreter path, and the worktree carried no source change; the same primitive failed on the shared mount and succeeded on node-local storage | Probe the syscall directly with `ctypes` on both storage classes; classify the failures as environmental only when the mount fails and node-local succeeds |
 
 ## Results & Parameters
 
@@ -634,6 +667,10 @@ operational verification.
 - Mount metadata probe: `mkdir -p D/parent/child; stat -c '%n nlink=%h' D/parent`. A value
   of `1` classifies the failure as mount-reported metadata; `2` keeps it a real identity change.
   Record the probe output with the failure-set equality.
+- Mount syscall probe: invoke `renameat2(RENAME_EXCHANGE)` directly with `ctypes` on temp files
+  under the shared mount and under node-local storage. `EINVAL` on the mount and success on
+  node-local classifies the failure as mount-reported syscall capability; record the probe output
+  with the failure-set equality.
 - Concurrent-writer quiet test: two signals must hold unchanged for about 45 minutes
   before you treat a second lane as finished. The default-branch tip alone is
   insufficient, and a 25-minute quiet window is not; the other lane pushed one

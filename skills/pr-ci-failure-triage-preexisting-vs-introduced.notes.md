@@ -18,6 +18,7 @@
 | Post-merge promotion-profile red classified pre-existing outside delivery scope carried a follow-up-issue obligation, while an aggregate tracker already owned the failing group | single-issue worker lane in a public batch-scheduler infrastructure repository; a release-train red tracker with a curated group ledger | `verified-ci`: the tracker's ledger already named the same red run, the attributing commit, and the merged pull request under an existing group; no new issue was filed and the worker report referenced the group | Added the open-tracker dedupe gate before filing classified pre-existing failures |
 | Rebased pull request whose touched test files stayed red in one checkout; the identical failure set reproduced at the pristine base commit and hosted checks were green | anonymized repository, shared host whose configured temp root is group-writable; a fail-closed service-path guard refused every test that created a temp tree | `verified-local`: 63 of 63 failing node identities matched per file at the base commit and at the rebased head; the focused tests covering the conflict resolutions passed; the hosted merge state moved from `DIRTY` to `BLOCKED` | Added the environment-attributed pass-through row, the fail-closed navigation row, the rebase-gate subset of the pristine-base oracle, and the "no added failure, not green" evidence rule |
 | A guard the branch adds reads the locally bound deployment context and refused a promotion fixture whose cluster carried one pool record; the same node passed at the pristine base commit | anonymized release-authoring repository under review; promotion manifests compared against an operator-bound context that named three models while the fixture carried one | `verified-local`: the node failed at the reviewed head and passed at the pristine base commit under the same interpreter, temp root, and umask; reverting only the fixture repair failed the node again; the production context file named the refused model and the release binder already refused a manifest that lacked a policy-model record; after the repair the module went to 146 passed and the hosted required check passed | Added the context-dependent-guard row, its production-configuration check, and the accepted-shape success node requirement |
+| Test module failed with `EINVAL` from `renameat2(RENAME_EXCHANGE)` on a shared mount while node-local storage accepted the same primitive | anonymized repository, shared-storage mount, atomic-exchange replacement helper in a versioned store | `verified-local`: 3 failing nodes all raised errno 22 at the exchange call; a direct syscall probe returned `EINVAL` on the mount and success on node-local storage; the clean worktree carried no source change | Added the mount-reported syscall capability row, the direct syscall probe, and the pass-through rule |
 
 ## Rebase gate on a red-on-this-host checkout
 
@@ -201,3 +202,25 @@ value of `2` with a continuing failure means the guard is correct and the tree m
 
 Disposition: the session stayed read-only, recorded the concurrent-writer
 window, and added Section 9.3 with a two-signal, 45-minute quiet test.
+
+## Mount-reported unsupported exchange syscall
+
+A delivery worktree carried no source change, and a focused test run of the public-client installer
+module produced 82 passed and 3 failed. All three failing nodes raised `OSError: [Errno 22] Invalid
+argument` from a `renameat2` call with the `RENAME_EXCHANGE` flag inside the replacement helper.
+
+The first probe attempt imported the product helper directly. The plain interpreter lacked the
+project package path and raised `ModuleNotFoundError` before the probe ran. The probe then invoked
+the syscall directly with `ctypes` on temp files under the shared mount and under node-local
+storage:
+
+```text
+shared mount:  RENAME_EXCHANGE FAILS errno=22 (Invalid argument)
+node-local:    RENAME_EXCHANGE OK
+```
+
+The three failing nodes also failed in a clean worktree with no source delta, so the delivery added
+no failure. Disposition: environmental host-window classification (mount-reported syscall
+capability), pass-through with the probe output recorded; no assertion or product helper was
+changed. A product fallback for exchange on that storage is a separate owned defect, not a
+classification of this zero-delta delivery.
