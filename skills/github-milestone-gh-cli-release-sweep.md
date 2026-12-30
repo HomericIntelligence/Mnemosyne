@@ -1,13 +1,13 @@
 ---
 name: github-milestone-gh-cli-release-sweep
 license: BSD-3-Clause
-description: "Manage GitHub milestones and release-board sweeps with the gh CLI. The gh CLI has no milestone subcommand, so creation and due-date repair go through the REST API; the API normalizes a milestone due_on to midnight UTC on write, so verify due dates by calendar-date component, not by exact timestamp. Use when creating milestones from a script, assigning a large mixed issue and pull-request backlog to milestones, or verifying that a release board has zero unassigned items. Use the REST PATCH path when the target milestone is CLOSED: the gh CLI resolves names through an OPEN-only query and reports a closed milestone as not found. Use the REST PATCH path also when `gh issue edit --milestone` fails with a GraphQL 'API rate limit already exceeded' error while `gh api rate_limit` shows remaining quota: the error is false, and retrying the CLI command never succeeds."
+description: "Manage GitHub milestones and release-board sweeps with the gh CLI. The gh CLI has no milestone subcommand, so creation and due-date repair go through the REST API; the API normalizes a milestone due_on to midnight UTC on write, so verify due dates by calendar-date component, not by exact timestamp. Use when creating milestones from a script, assigning a large mixed issue and pull-request backlog to milestones, verifying that a release board has zero unassigned items, or listing all issues in a milestone: pass --state all and a high --limit because the defaults are open issues and 30 rows. Use the REST PATCH path when the target milestone is CLOSED: the gh CLI resolves names through an OPEN-only query and reports a closed milestone as not found. Use the REST PATCH path also when `gh issue edit --milestone` fails with a GraphQL 'API rate limit already exceeded' error while `gh api rate_limit` shows remaining quota: the error is false, and retrying the CLI command never succeeds."
 category: tooling
 date: 2026-10-24
-version: "1.3.0"
+version: "1.4.0"
 user-invocable: false
 verification: verified-local
-tags: [github-cli, gh-api, milestone, release-train, release-board, due-on-timezone, due-on-normalization, batch-assignment, issue-sweep, pr-sweep, tracker-epic]
+tags: [github-cli, gh-api, milestone, release-train, release-board, due-on-timezone, due-on-normalization, batch-assignment, issue-sweep, pr-sweep, tracker-epic, milestone-membership, closed-issues]
 ---
 
 # GitHub Milestones with the gh CLI and Release-Board Sweeps
@@ -20,7 +20,7 @@ tags: [github-cli, gh-api, milestone, release-train, release-board, due-on-timez
 | **Objective** | Create a full release train of GitHub milestones from automation, sweep every open issue and pull request into the correct milestone, and verify a zero-unassigned end state. |
 | **Outcome** | Successful. Thirteen milestones created and date-corrected, approximately 700 open issues and all open pull requests assigned with zero failures, verified by zero-count unassigned queries. |
 
-Two API facts drive every decision in this skill:
+Three CLI and API facts drive every decision in this skill:
 
 1. The `gh` CLI has **no** `milestone` subcommand. Milestones are managed only
    through the REST API path `repos/{owner}/{repo}/milestones`.
@@ -28,6 +28,9 @@ Two API facts drive every decision in this skill:
    (observed 2026-12): a sent `...T12:00:00Z` value is stored and returned as
    `...T00:00:00Z`. Verify due dates by calendar-date component, never by
    exact-timestamp equality against the sent value.
+3. `gh issue list` defaults to `--state open` and to 30 rows. A complete
+   milestone membership list must pass `--state all` and an explicit high
+   `--limit`.
 
 ## When to Use
 
@@ -46,6 +49,8 @@ Use this skill when one or more of these conditions apply:
   milestones, and you must prove completeness (zero unassigned).
 - You run a release train: one tracker epic per milestone, plus periodic
   re-sweeps as new issues and pull requests arrive between sweeps.
+- You must report or export all issues in a milestone, including closed
+  members, as a compact list such as comma-separated numbers.
 
 For audit-remediation epic coordination (wave sequencing, verify-and-close of
 already-fixed findings), see
@@ -111,6 +116,13 @@ gh issue list --state open --limit 1000 --json milestone \
   --jq '[.[] | select(.milestone == null)] | length'
 gh pr list --state open --limit 500 --json milestone \
   --jq '[.[] | select(.milestone == null)] | length'
+
+# 7. List a milestone's full issue membership, including closed issues.
+#    The default --state is open, so --state all is required. The default
+#    --limit is 30; compare the row count with the limit and paginate when
+#    they match. --jq can format the numbers as one comma-separated line.
+gh issue list --milestone "{title}" --state all --limit 1000 \
+  --json number --jq '[.[].number] | join(",")'
 ```
 
 ### Suggested Approach
@@ -157,6 +169,14 @@ gh pr list --state open --limit 500 --json milestone \
    between sweeps with no milestone. Run the two unassigned queries first,
    classify only the unassigned set, assign, and re-verify. A sweep is done
    only when both queries return zero and the failure log is empty.
+8. **List membership with an explicit state and limit.** `gh issue list
+   --milestone` defaults to open issues and to 30 rows. For a complete
+   membership list, pass `--state all` and a high `--limit`. If the row count
+   equals the limit, paginate instead of claiming completeness; see
+   [github-issue-census-live-state](github-issue-census-live-state.md). For a
+   compact report, use `--json number --jq '[.[].number] | join(",")'`. This
+   list contains issues only; list pull-request members separately through
+   `gh pr list --json milestone`.
 
 ## Failed Attempts
 
@@ -169,6 +189,7 @@ gh pr list --state open --limit 500 --json milestone \
 | Issue-only sweep | Assigned all open issues and verified zero unassigned issues | The release board still showed unassigned pull requests; milestone state spans both kinds. | Sweep and verify `gh pr list` separately from `gh issue list`; both counts must be zero. |
 | Retroactive sweep by name | Closed the new milestones, then ran `gh issue edit {n} --milestone "<closed title>"` over the backlog | Every item after the first few reported `'<title>' not found`, which reads as a per-item defect. `gh issue edit` and `gh pr edit` resolve names through `milestones(states:[OPEN])` only. Items already placed before the milestones were closed stayed correct, so the failure boundary looked arbitrary. | Assign to a closed milestone with `gh api -X PATCH repos/{owner}/{repo}/issues/{n} -f milestone={number}`. Probe one item against a known closed milestone before running the full loop. |
 | False rate-limit failure | `gh issue edit {n} --milestone "{title}"` on an OPEN milestone returned `GraphQL: API rate limit already exceeded for user ...` although `gh api rate_limit` showed remaining core and GraphQL quota | The error is false: quota remains and no wait clears it. Retry, backoff, and a quota-reset wait all run against a limit that was never reached | Switch to `gh api -X PATCH repos/{owner}/{repo}/issues/{n} -f milestone={number}`. Treat a CLI rate-limit error that contradicts `gh api rate_limit` as a CLI defect, not a quota state |
+| Default membership list | Listed a milestone with `gh issue list --milestone "{title}"` and no explicit state or limit | `--state` defaults to `open`, so closed members disappear without error; `--limit` defaults to 30, so larger milestones truncate | Pass `--state all` and a high `--limit` for membership reports, then compare the row count with the limit |
 
 ## Results & Parameters
 
@@ -179,6 +200,8 @@ gh pr list --state open --limit 500 --json milestone \
 | `due_on` | `YYYY-MM-DDT00:00:00Z` | Date-only intent. The API normalizes any sent time component to midnight UTC (observed 2026-12); verify the date component on readback. |
 | `gh issue list --limit` | 1000 | Default page size truncates large backlogs silently. |
 | `gh pr list --limit` | 500 | Same reason as above. |
+| `gh issue list --state` | `all` for full milestone membership | The default `open` omits closed members without error. |
+| `gh issue list --jq` | `'[.[].number] \| join(",")'` | Formats the issue numbers as one comma-separated line. |
 | Closed-milestone assignment | `PATCH repos/{owner}/{repo}/issues/{n}` with `milestone={number}` | The only reachable path for a closed milestone, and the only reliable path after a false CLI rate-limit error; the CLI name lookup filters to OPEN milestones. |
 | Failure log | one `kind#number -> milestone` line per failed edit | Inspect before any verification claim. |
 
@@ -189,6 +212,8 @@ gh pr list --state open --limit 500 --json milestone \
   live `open_issues`/`closed_issues` counts.
 - Both unassigned queries return `0`.
 - The failure log is empty.
+- A full membership query returns both open and closed issue numbers, and its
+  row count is below the explicit limit or the query paginates.
 
 ## Verified On
 
@@ -198,9 +223,12 @@ gh pr list --state open --limit 500 --json milestone \
 | Release-history reconstruction | 2026-11 retroactive sweep: closed shipped-release milestones, then placed ~3,700 closed issues and pull requests by closing commit | Closed-milestone resolution failure and the REST recovery are in [github-milestone-gh-cli-release-sweep.notes.md](../skills/github-milestone-gh-cli-release-sweep.notes.md). |
 | Large inference-platform repository | 2026-11 open-milestone re-homing of epics between release milestones: four single-issue moves and two new milestones | False GraphQL rate-limit failure on `gh issue edit --milestone` with remaining quota, and the REST PATCH recovery, are in [github-milestone-gh-cli-release-sweep.notes.md](../skills/github-milestone-gh-cli-release-sweep.notes.md). |
 | Private multi-service monorepo | 2026-12 release-train re-date: seven open milestones re-dated by REST PATCH | `due_on` time-component normalization (noon sent; midnight stored and returned, three consistent observations); exact-timestamp readback failed on a correct write; date-component readback passed. Details in [github-milestone-gh-cli-release-sweep.notes.md](../skills/github-milestone-gh-cli-release-sweep.notes.md). |
+| Large inference-platform repository | 2026-11 milestone membership report: all issues in one milestone returned as a comma-separated number list | 181 member issues returned with `--state all --limit 1000`; the membership included closed issues, and the default `--state open` would have omitted them. Details in [github-milestone-gh-cli-release-sweep.notes.md](../skills/github-milestone-gh-cli-release-sweep.notes.md). |
 
 ## References
 
 - [GitHub REST API: milestones](https://docs.github.com/en/rest/issues/milestones)
 - [gh CLI manual: issue edit / pr edit](https://cli.github.com/manual/)
 - [Related skill: audit-epic-sequencing-milestone-attachment](audit-epic-sequencing-milestone-attachment.md)
+- [Related skill: github-issue-census-live-state](github-issue-census-live-state.md) — complete membership from live reads and the capped-list rule.
+- [Related skill: github-accidental-bulk-milestone-undo](github-accidental-bulk-milestone-undo.md) — issue and pull-request membership split for milestone moves.
