@@ -84,6 +84,41 @@ because the broken implementation also reports `PASS`. A control that cannot
 distinguish the fixed harness from the broken one is not evidence. Add the
 failure mode to the fake client and assert the fixed verdict.
 
+## Live process identity and a new baseline
+
+A live counter comparison used scheduler admission metrics on one serving
+gateway generation. Each snapshot recorded UTC time, release identity, process
+start time, generation, metrics endpoint, and the selected class counters. The
+before and after snapshots of the first evidence window had one process start
+time and no counter decreased.
+
+After that window and before the report, an external handoff replaced the
+gateway generation. Release identity, source, configuration classes, and their
+values did not change. The old generation stayed alive for several minutes
+while it drained. Its old metrics endpoint still answered and its counters
+still changed from traffic. The replacement generation had a new endpoint and a
+new process start time.
+
+The original evidence bundle stayed in place as historical evidence. A fresh
+baseline and after-snapshot pair was collected against the replacement
+generation. The endpoint was derived again from the current runtime record for
+each snapshot. Every new snapshot had the same generation and process start
+time, no admission counter decreased, and the selected probes returned success.
+The report named the external handoff, the new baseline, and the unchanged
+configuration values. No local restart command ran.
+
+A class counter series was absent before its probe and was recorded as absent,
+not as zero. Concurrent background traffic moved other class series during each
+window, so the report named the observed movement and did not claim an exact
+single-request delta. During the earlier evidence window, the cached public
+status stayed stale while the live process identity and metrics were readable;
+the next baseline used the live identity.
+
+General rule from the case: bind each live snapshot to its process start time
+and generation; derive the endpoint from the current runtime record; and start
+a new baseline when either identity value changes. Do not subtract counters
+across processes or generations.
+
 ## Related rules
 
 - [shell-negation-exit-status-capture](../skills/shell-negation-exit-status-capture.md)
@@ -91,3 +126,6 @@ failure mode to the fake client and assert the fixed verdict.
   is recorded correctly but never read at the decision point.
 - [backup-before-state-mutation](../skills/backup-before-state-mutation.md)
   covers the restore-side obligation. This entry covers the verification side.
+- [replica-routing-proof-by-counter-delta](../skills/replica-routing-proof-by-counter-delta.md)
+  covers per-replica topology changes and rerunning a routing probe against the
+  current replica set.
