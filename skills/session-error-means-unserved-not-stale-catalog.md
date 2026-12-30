@@ -1,9 +1,9 @@
 ---
 name: session-error-means-unserved-not-stale-catalog
-description: "Diagnose a session or job that reports its provider model as unavailable when another session uses the same model list correctly. Use when: (1) one session or job fails with a model-unavailable or no-route error while a sibling works, (2) the reporter says both sessions have the same model list, (3) the provider catalog lists an entry that the serving endpoint refuses, (4) an entry is published with a switch turned off because its backend has no live replicas, or (5) a member list appears truncated to a smaller count than the published set."
+description: "Diagnose a session or job that reports its provider model as unavailable when another session uses the same model list correctly. Use when: (1) one session or job fails with a model-unavailable or no-route error while a sibling works, (2) the reporter says both sessions have the same model list, (3) the provider catalog lists an entry that the serving endpoint refuses, (4) an entry is published with a switch turned off because its backend has no live replicas, (5) a member list appears truncated to a smaller count than the published set, or (6) a session shows a model-unavailable message while its stored model is served and its latest turn succeeded."
 category: debugging
-date: 2026-11-07
-version: "1.0.0"
+date: 2026-12-30
+version: "1.1.0"
 user-invocable: false
 verification: verified-live
 tags:
@@ -14,6 +14,7 @@ tags:
   - disabled-entry
   - live-replicas
   - provider-error
+  - historical-error
   - diagnosis
 ---
 
@@ -23,9 +24,9 @@ tags:
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-11-07 |
+| **Date** | 2026-12-30 |
 | **Objective** | Find why one session reports its provider model as unavailable while another session with the same model record works. |
-| **Outcome** | Successful. The published catalog was correct. The failing session named an entry that had no live replicas, so the host had hidden it. The repair moved the session to a served entry. |
+| **Outcome** | Successful. The published catalog was correct. Direct probes proved which entries were served. An unserved session entry needs a move to a served entry. A served entry with a succeeded latest turn needs no model change; one verifying turn completes the recovery. |
 
 ## When to Use
 
@@ -34,6 +35,8 @@ tags:
 - The provider catalog lists an entry that the serving endpoint refuses.
 - A publisher sets a selectable switch to off for an entry whose backend has no live replicas.
 - A member list shows fewer entries than the publisher emits.
+- A session shows a model-unavailable message, but its stored model is served and its
+  latest turn succeeded.
 
 ## Verified Workflow
 
@@ -52,32 +55,39 @@ tags:
 
 ### Suggested Approach
 
-1. Read the failing session's stored model record. Treat it as ground truth for what
-   that session will request. Do not infer it from a title, a transcript, or the
-   current session.
-2. Compare it with a session that works. Identical records rule out a per-session
-   configuration fault. A different entry is the first cause candidate.
-3. Read the publisher output directly. Run the publisher and print each entry with
+1. Read the failing session's stored model record and its latest turn outcome.
+   Treat the record as ground truth for what that session will request. Do not
+   infer it from a title, a transcript, or the current session.
+2. Check the latest turn outcome before you change state. A model-unavailable
+   message in the transcript can be an older failure row. If the stored model is
+   served and the latest turn succeeded, the message is historical. Make no model
+   change and re-verify with one real turn.
+3. Compare the stored model with a session that works. Identical records rule out
+   a per-session configuration fault. A different entry is the first cause
+   candidate.
+4. Read the publisher output directly. Run the publisher and print each entry with
    its visibility switch and state. A large published set that reaches the host as
    a small set is not a truncation bug. The host removes entries that the publisher
    marked not selectable.
-4. Confirm the state independently. Send one minimal request to each suspect entry
+5. Confirm the state independently. Send one minimal request to each suspect entry
    through the serving endpoint. A refusal that names the serving set proves the
    entry is not served. Do not trust only the status record or the catalog list.
-5. Separate the three states before you name a cause:
+6. Separate the three states before you name a cause:
    - **declared**: the release inventory names it;
    - **published**: the catalog lists it;
    - **served**: the endpoint accepts it now.
    Only *served* can accept a request. A gap between published and served is
    normal when a backend is down.
-6. Repair the session, not the catalog. Point the session at an entry that is
+7. Repair the session, not the catalog. Point the session at an entry that is
    served. Do not force a not-selectable entry to appear. If the publisher hid it
    because no backend is live, making it selectable again only moves the failure.
-7. Verify by one real turn. Read the session outcome and require a succeeded
+8. Verify by one real turn. Read the session outcome and require a succeeded
    state. A stored model change alone does not prove recovery.
-8. Report the three states to the reporter. The common premise, that both sessions
-   share a model list, is usually true and not the fault. The fault is the selected
-   entry.
+9. Report the three states to the reporter. The common premise, that both sessions
+   share a model list, is usually true and not the fault. When the stored model is
+   unserved, the fault is the selected entry. When it is served and the latest turn
+   succeeded, the fault is the historical message; report that the session had
+   already recovered.
 
 **Distinguish this from the opposite case.** Another entry in this corpus teaches
 how to keep a degraded entry selectable when the host hides it by state word. Apply
@@ -99,6 +109,7 @@ selection command, confirm the stored value, then confirm one real turn.
 | Repair by forcing the entry visible | Planned to turn the switch on for the failing entry | Serving the entry needs a live backend, which did not exist. The entry would fail on the first request again | Fix the session for an unserved entry; force visibility only for a served one |
 | Trust the status record alone | Read the published status counts and stopped | The record is a publication, not an admission test. One direct request per suspect entry gives decisive proof | Probe the serving endpoint; use the status record to explain the count |
 | Change the stored model and stop | Wrote the new model to the session and assumed recovery | The selection endpoint accepted the value. A failed turn state from before the change still read as failure | Require one succeeded turn before you report a repair |
+| Treat a transcript error row as the current fault | Started a repair without comparing the error-row time with the latest turn outcome | The stored model was served and the latest turn had succeeded, so the report described an older failure | Check the latest turn outcome first; send one verifying turn and change no model |
 | Mutating test on the real session | Sent a down entry to the live selection endpoint to confirm the mechanism | The endpoint accepted it and the session then failed one turn before the repair | Use a scratch session for this probe, or expect to restore and re-verify |
 
 ## Results & Parameters
@@ -108,6 +119,7 @@ selection command, confirm the stored value, then confirm one real turn.
 ```yaml
 diagnosis:
   session_record: stored provider and model id     # ground truth
+  latest_outcome: newest turn outcome              # current state; older errors can be historical
   sibling_record: a session that works             # control
   publisher: run it and print entries with switch  # what is offered
   serving_probe: one minimal request per entry     # what is served now
@@ -119,6 +131,7 @@ states:
 repair:
   unserved_entry: point the session at a served entry
   served_but_hidden: see the visibility-gate rule instead
+  historical_error: change no model; re-verify with one real turn
   completion: one succeeded turn after the change
 ```
 
@@ -129,12 +142,13 @@ repair:
 - The member list holds only the served entries, so the count matches the live count.
 - A direct request to a hidden entry is refused and names the serving set.
 - After the repair, the session reports a succeeded turn.
+- A served stored model with a succeeded latest turn needs no change; one new turn succeeds.
 
 ## Verified On
 
 | Project | Context | Details |
 | --------- | --------- | --------- |
-| Self-hosted model gateway and its agent-host provider extension | One session reported its model as unavailable while a sibling session used the same provider. The catalog held 14 declared entries, 2 served, and the failing session named one of the 12 unserved ones | [notes](session-error-means-unserved-not-stale-catalog.notes.md) |
+| Self-hosted model gateway and its agent-host provider extension | One session reported its model as unavailable while a sibling session used the same provider. The catalog held 14 declared entries and 2 served. Direct probes refused the 12 unserved entries. The stored model was served and the latest turn had succeeded; an older failure row carried the unavailable message | [notes](session-error-means-unserved-not-stale-catalog.notes.md) |
 
 ## References
 
