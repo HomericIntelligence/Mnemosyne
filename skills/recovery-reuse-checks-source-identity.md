@@ -3,7 +3,7 @@ name: recovery-reuse-checks-source-identity
 description: "Keep restart and reuse checks from accepting a completed result for a different input or execution selection. Use when a recovery path accepts a persisted stream, checkpoint, or cached result after a restart, an in-memory state reset, or a policy, selection, or source change, or when a configuration-change regression checks a later job instead of the restarted unit."
 category: architecture
 date: 2026-12-30
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 tags:
   - recovery
@@ -68,6 +68,16 @@ Apply this predicate on the recovery path before it accepts a completed record. 
 5. Fail closed on a missing field. A stored record without the source digest or revision is not reusable. Do not treat an absent field as a match.
 6. Test each axis alone. Change only the roster, the participant selection, the aggregate selection, the fallback model, or the source revision. For each case, assert that recovery starts a fresh job at the first unit with no resume session and that no reused result enters the round. A later unit can be fresh for an unrelated reason when its own record is incomplete or missing, so an assertion on a later job's resume session can pass while the first completed unit stays reused. Check the restarted position and the round's accepted inputs. Remove each comparison in turn and confirm that its test fails.
 
+### Prove a Regression Fails Without the Fix
+
+Weaken only the guarded comparison and keep every helper symbol that the
+regression imports. If the test imports a helper added by the same change, a
+full revert of the change makes the test fail during import or setup with a
+missing symbol. That failure does not prove that the guard rejects the record.
+Edit the comparison to the earlier weaker behavior, keep the rest of the
+change, and confirm that the test reaches its recovery assertion and fails
+there.
+
 Supporting evidence and the capture detail are in
 [recovery-reuse-checks-source-identity.notes.md](recovery-reuse-checks-source-identity.notes.md).
 
@@ -75,7 +85,7 @@ Supporting evidence and the capture detail are in
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
 | --------- | ---------------- | --------------- | --------------- |
-| Compare configured policy fields only | The recovery predicate checked the configured roster and configured provider and model. | A member with no explicit model used a stage fallback. A fallback change left the fingerprint equal, so a completed record from the old effective model was accepted. | Compare the effective selection that the start path resolves, not only the configured fields. |
+| Compare configured policy fields only | The recovery predicate checked the configured roster and configured provider and model. A later fix added the missing configured role selection to the same fingerprint. | A member with no explicit model used a stage fallback. A fallback change left the fingerprint equal, so a completed record from the old effective model was accepted. | Adding configured fields does not close an inherited or fallback gap. Compare the stored effective provider and model to the selection that the start path resolves. |
 | Compare selection but not source identity | The predicate checked the roster and the effective provider and model, and the start path compared the source digest. | A new input revision cleared the in-memory round state but kept a stable record key. Recovery ran before the start path and accepted the completed record for the previous input. | Include the source digest and revision in the recovery predicate. |
 | Rely on the start path to reset changed records | The start path reset a record when the source or selection changed. | The recovery path accepted a completed record before the start path ran, so the reset never applied to that record. | Apply the same identity check on the recovery path, before acceptance. |
 | Clear in-memory round state and assume fresh sessions | A state clear removed the round object, and the code expected a complete new round. | The clear did not rotate the durable key or remove completed records. The old completed records were still present for each stable key. | A local state clear is not durable invalidation. Change the key, the predicate, or the stored records. |

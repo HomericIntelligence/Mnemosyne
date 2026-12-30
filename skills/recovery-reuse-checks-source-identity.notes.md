@@ -40,6 +40,25 @@ empty resume session. It passed because the next job was a later slot whose own
 stream was incomplete. An assertion that the next job was a fresh first slot
 failed at the reviewed head.
 
+## Expanded configured fingerprint
+
+A later review of a fixed recovery check showed that adding the missing
+configured role selection to the fingerprint did not close the effective
+selection gap. A targeted regression that changed the explicit role selection
+passed. A change only to an inherited fallback model left the configured
+fingerprint equal. The recovery path accepted the completed result from the old
+effective model until the stored effective provider and model joined the
+comparison.
+
+## Regression mutation check
+
+The regression for the effective selection imported a helper added by the fix
+commit. Removing the whole fix commit would remove that helper and fail the
+test during import with a missing symbol. The check kept the helper and
+replaced only the recovery comparison with the earlier weaker comparison. The
+test then failed at the recovery assertion. That failure proved the comparison
+condition, not the import.
+
 ## Verification
 
 - Focused stage and controller suites passed: 245 tests.
@@ -48,6 +67,9 @@ failed at the reviewed head.
 - The existing regression covered the effective selection axis only.
 - The missing source identity comparison was confirmed by a temporary probe test.
   The probe was removed after the run.
+- A later head passed 369 focused tests. The effective-model regression passed
+  at the fixed head and failed when only the effective comparison was weakened
+  in place while the imported helper remained.
 
 ## Privacy note
 
