@@ -1,6 +1,6 @@
 ---
 name: pr-drive-stop-on-already-merged
-description: "Stop a review-and-merge or rebase drive at the binding step when the target pull request is already merged, and do not use merge-state readiness as a start signal for a terminal pull request. Check the lifecycle state again before you start after you waited for another lane. Use when a task says to review, rebase, or drive a pull request to merged, before any review round, rebase, comment, or auto-merge. Also use when the readiness field reports an unknown value, when a terminal review carrier has a submit time after the merge time and you must confirm the delivered verdict, when a long task (for example a CI-failure fix session) queued behind a concurrent writer and your final verification read reports green against a head you never bound, or when a squash merge leaves the reviewed head off the default branch and the merged scope must match the reviewed file set."
+description: "Stop a review-and-merge or rebase drive at the binding step when the target pull request is already merged, and do not use merge-state readiness as a start signal for a terminal pull request. Check the lifecycle state again before you start after you waited for another lane. Use when a task says to review, rebase, or drive a pull request to merged, before any review round, rebase, comment, or auto-merge. Also use when the readiness field reports an unknown value, when a terminal review carrier has a submit time after the merge time and you must confirm the delivered verdict, when a long task (for example a CI-failure fix session) queued behind a concurrent writer and your final verification read reports green against a head you never bound, or when a squash merge leaves the reviewed head off the default branch and the merged scope must match the reviewed file set, or when a merge command replies that the pull request was already merged while the readiness fields stay unknown after every check passed."
 category: ci-cd
 date: 2026-10-31
 version: "1.3.0"
@@ -28,6 +28,7 @@ tags: [pull-request, merge-state, review-drive, terminal-state, forge, zero-writ
 - A rebase or conflict-resolution task gives a readiness field (for example a merge-state status) as the only stated condition to continue.
 - A rebase-only task requires a force-push and a status comment, and the target merge deleted the source ref.
 - A squash merge makes the reviewed head no ancestor of the default branch, so a head ancestry test fails for delivered content.
+- A merge command replies that the pull request was already merged, or the readiness fields stay unknown after the full check rollup is green.
 - You hold a stale claim that the pull request is open, blocked, or waits for review.
 - A long task was queued behind a concurrent writer who owned the same
   artifact, and your final verification read shows green against a head you
@@ -58,6 +59,10 @@ git diff --name-only <merge-commit-oid>^1 <merge-commit-oid>
 
 # 4. A deleted source ref cannot receive a rebase push.
 git ls-remote origin "refs/heads/<pr-branch>"
+
+# 5. A merge attempt on an already-merged target is idempotent: it exits 0
+#    with an "already merged" reply. Treat that reply as delivered and prove
+#    the delivery on the default branch.
 ```
 
 ### Suggested Approach
@@ -82,13 +87,18 @@ git ls-remote origin "refs/heads/<pr-branch>"
    pull request often reports a non-ready, unknown readiness value, because no merge
    computation runs for it. A task that says "continue when the readiness value is not
    ready" therefore still stops here.
-5. Stop with zero forge writes. Do not publish a reviewer round, an author response,
+5. Treat a merge attempt on an already-merged target as idempotent. When the readiness
+   fields stay unknown while every check is green, read the lifecycle state. A merge
+   command against a target that already merged exits 0 and prints an already-merged
+   reply. That reply is a delivery confirmation, not a failure. Do not retry the merge
+   and do not post a blocker comment. Prove the delivery on the default branch (step 3).
+6. Stop with zero forge writes. Do not publish a reviewer round, an author response,
    a status comment, or an auto-merge request. A merged target needs no blocker
    comment: the delivery is on the pull request itself. A "post the blocker and
    stop" rule applies only when the verdict is unreachable or the delivery happened
    somewhere else. Do not push to a deleted source ref: a push recreates the branch
    for content that is already on the default branch.
-6. Record the session lesson and close the task through its already-complete rule.
+7. Record the session lesson and close the task through its already-complete rule.
    Do not start the review or rebase workflow on a closed artifact.
 
 Continue useful work when a step is unavailable. If the merge commit is absent from
@@ -171,6 +181,7 @@ artifact can change state.
 | Tested ancestry of the reviewed head after a squash merge | Ran `git merge-base --is-ancestor <reviewed-head> <remote>/<default-branch>` | The squash merge rewrites the reviewed commits, so the test reported delivered content as missing | Use the forge merge commit object for the ancestry test; a failed head ancestry test after a squash merge is expected |
 | Compared the reviewed head tree with the merge commit tree for the delivered scope | Ran `git diff --stat <reviewed-head> <merge-commit>` | The diff also included default-branch movement, so its path list included many paths outside the reviewed scope | Compare the merge commit first-parent path list (`git diff --name-only <merge>^1 <merge>`) with the pull request file list |
 | Flag a post-merge terminal review carrier | Treated a review carrier whose submit time was later than the merge time as proof that the verdict followed the merge | An armed auto-merge fires on the last required check and does not wait for the terminal carrier publication | Compare the carrier's bound commit with the merged head and confirm the exclusive GO label; record the carrier timing in the report and stop |
+| Poll merge readiness after a green check rollup | Waited on `mergeable` and `mergeStateStatus`, which stayed `UNKNOWN` in two reads after every check had passed | The merge had landed asynchronously and the readiness computation had not caught up; readiness is not the lifecycle state | Read `state,mergedAt,mergeCommit`; attempt the merge; treat an exit-0 already-merged reply as delivered and prove the content on the default branch |
 
 ## Results & Parameters
 
@@ -189,6 +200,8 @@ Decision table for the binding read:
 | State is merged; the source ref is deleted | Do not push or recreate the ref; the content is on the default branch |
 | State is merged; the terminal review carrier submit time is after the merge time | Confirm the carrier is bound to the merged head and the exclusive GO label is present; continue the stop. Carrier timing alone is not a delivery-order defect |
 | State is merged; merge commit is absent from the default branch | Treat delivery as unproven; re-check the forge record |
+| Every check is green and the readiness fields are unknown | Read the lifecycle state; attempt the merge; an exit-0 already-merged reply is a delivery confirmation |
+| A merge command replies that the pull request was already merged | Delivery is done; do not retry and do not post a blocker comment; prove the delivery on the default branch |
 | State is closed without a merge | Report the terminal state and follow the task rule for delivered or stopped work |
 | A verification read after a wait shows green against an unbound head | Re-read the lifecycle state before any report; the green belongs to the lane that drove the artifact |
 
@@ -203,6 +216,7 @@ A stop report contains:
 - the review-state label that records the delivered verdict;
 - the terminal review carrier binding and timing, when the carrier submit time is
   after the merge time;
+- the merge command reply, when a merge attempt found that the target already merged;
 - the reason the readiness field did not apply, when the task used that field as its
   start condition; and
 - the lesson step that closes the task.

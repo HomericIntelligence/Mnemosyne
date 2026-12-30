@@ -142,3 +142,29 @@ that the verdict followed the merge. An armed auto-merge fires on the last
 required check and does not wait for the carrier publication. Read the carrier
 binding and the exclusive state label, and record the delivery note when one
 exists.
+
+## Idempotent merge reply on a target that already merged
+
+A delivery session drove a review-and-merge task after the review workflow had
+opened the pull request. All checks on the head, including the required-checks
+gate, were `COMPLETED` with conclusion `SUCCESS`. The merge contract for that
+repository was the required check rollup, with no label gate and no approving
+review object.
+
+1. The readiness read (`mergeable` and `mergeStateStatus`) returned `UNKNOWN`
+   in two reads five seconds apart, while the check rollup was green.
+2. The merge command for the pull request answered with an already-merged
+   reply and exit status 0. The pull request had merged asynchronously; the
+   readiness fields were recomputing around a merge that had already landed.
+3. The session did not retry the merge and did not post a blocker comment. It
+   refreshed the local delivery checkout and proved the delivered content on
+   the default branch by version, byte size, and rule text.
+
+General rules:
+
+- The readiness fields are not the lifecycle state. When they stay `UNKNOWN`
+  after every check passed, read `state,mergedAt,mergeCommit`.
+- A merge attempt on an already-merged target is idempotent. An exit-0
+  already-merged reply is a delivery confirmation, not a failure.
+- Prove the delivery on the default branch, by content or by the merge commit
+  ancestry proof, before you report completion.
