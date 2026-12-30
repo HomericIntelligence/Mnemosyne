@@ -19,6 +19,7 @@ prior main is archived in [history](https://github.com/HomericIntelligence/Mnemo
 | Hosted path signs or does not sign (operator session, 2026-12) | this amendment | verified-local | Added the hosted-path table: Git Data API commit is unsigned, the UI edit and the Merge API are signed; the UI path was not completed |
 | Missing allowed-signers file blocks local verification (operator session, 2026-12) | this amendment | verified-local | Added the missing-file diagnostic and bootstrap: a re-signed object verified in place after the file was built from the public key and the config was set; no second rewrite |
 | Conversation-blocked queue admission (operator session, 2026-12) | this amendment | verified-ci | Added the conversation probe row and fix-first recovery: signed fix, resolve remaining outdated thread, re-probe to already-in-queue, queue merged |
+| Placeholder identity with stale DCO trailers (operator session, 2026-12) | this amendment | verified-ci | Added explicit author/committer and forced-signing rewrite guidance, stale-trailer removal, stored-tree `commit-tree` rebuild, and per-commit hosted verification |
 
 ## Case Details
 
@@ -127,6 +128,18 @@ Resolving that remaining thread and re-probing returned `Pull request is already
 queue`; `mergeQueueEntry` showed position 1 in `AWAITING_CHECKS`, and the queue merged the PR
 after its merge-group checks passed.
 
+### Placeholder identity with stale DCO trailers
+
+CI-backed (operator session, 2026-12). Several commits had a placeholder author/committer and a
+matching `Signed-off-by` trailer. Repository-local `user.name` and `user.email` named that
+placeholder, and `commit.gpgsign=false` disabled the valid global signing setup. GitHub therefore
+reported `verified:false`, `reason:no_user` for those commits. The repair rebuilt every commit from
+its stored tree with explicit author/committer environment variables and forced `-S`, removed each
+stale `Signed-off-by` line, and added one trailer that matched the maintainer identity. The
+rewritten commits preserved their trees and message bodies. Local verification passed before the
+push; after the lease-protected push, REST reported `verified:true`, `reason:valid` for every
+commit. GitHub can run hosted verification only after the commit exists on the remote.
+
 ### Merge-queue admission held by an unsigned ancestor
 
 CI-backed. `enqueuePullRequest` returned `UNPROCESSABLE` with `Commits must have verified
@@ -141,7 +154,7 @@ authors preserved), the required gate re-ran green and the merge queue admitted 
   in-place `unknown_key` repair, object-level unsigned classification, the sole-commit amend
   boundary, the email-attribution classification and config-origin preflight, the
   aggregate-gate cascade reading, the hosted-path signing table, the missing
-  allowed-signers verification bootstrap, and the conversation-admission probe row with its
-  fix-first recovery order.
+  allowed-signers verification bootstrap, the placeholder-identity rewrite and stale-trailer
+  removal rules, and the conversation-admission probe row with its fix-first recovery order.
 - Moved here: repository-specific PRs, incident chronology, and fleet statistics.
 - Archived only: exhaustive status-code tables, command transcripts, and repeated examples.
