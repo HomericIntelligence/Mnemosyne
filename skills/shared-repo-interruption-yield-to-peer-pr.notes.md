@@ -183,3 +183,39 @@ identifiers are intentionally omitted.
   writer. A durable-delivery mandate is satisfied by a verified sibling publication. A
   missing-run or missing-pull-request surface at discovery time is not proof that a lane is
   dead; only reflog plus remote state plus a delayed re-read can show dead, parked, or live.
+
+## Campaign evidence: resume through a long gap with a quoted provider error and superseded criteria
+
+Supporting evidence for the version 1.4.0 addition. Generalized from a verified-live session;
+identifiers are intentionally omitted.
+
+- Context: an interactive session stopped during a restart while it waited on a plan-review
+  dispatch. It stayed idle for more than two months. When a later turn ran during an
+  infrastructure outage, the provider returned an HTTP 503 model-out-of-service error; the
+  assistant row had empty content and the turn ended as failed.
+- A recovery prompt from an outage coordinator then quoted that error text as "your previous
+  turn stopped with" and asked to continue the interrupted task. The quoted text was an error
+  payload from the failed turn. The last completed step was the plan-review dispatch before the
+  gap, with no implementation commit.
+- Evidence recovery: the active session store lacked the pre-failure messages after a database
+  repair. A preserved pre-repair database copy held the full message stream. The failed turn
+  appeared as an assistant row with empty content and a provider error field; the earlier turns
+  carried the reasoning, tool calls, and the plan artifact.
+- Workspace probes: `git worktree list` had no worktree for the planned branch, no local branch
+  matched the task, and the scratch plan directory was gone. The shared checkout was detached
+  at a different commit and carried an unrelated untracked file from another lane. It was left
+  untouched.
+- Forge probes: the issue was closed as completed about a month after the interruption. Every
+  pull request that referenced the issue, in all states, showed merged release pull requests
+  that delivered the changed configuration and validation rule. Two later merged changes
+  retired one of the two originally required configurations and renamed the other; the renamed
+  configuration still carried the intended behavior. The guard also accepted the new value.
+- Disposition: verify the original criteria against the live default-branch tip, cite the
+  closed issue and the merged pull requests, report the retired and renamed criteria with their
+  superseding merges, and stop. Zero local writes, no recreated worktree, no competing pull
+  request, no operational command from the quoted error text.
+- Rule added: a quoted stopping text can be a provider error payload, not task progress. Also,
+  an original criterion that fails on the current default branch can show intentional later
+  supersession rather than partial delivery. Classify it from the later merge records. A long
+  gap can also remove local work artifacts and leave a shared checkout owned by another lane;
+  probe it read-only and leave it untouched.
