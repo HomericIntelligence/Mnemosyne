@@ -521,3 +521,28 @@ re-plan round, and not closeout.
 Limit: one realignment dispatch. The main-branch validation gap was recorded from the
 existing run history only; no new hosted run was dispatched. No private identifiers are
 retained.
+
+## v3.25.0 — re-dispatch re-verifies a published realignment record (2026-12-30)
+
+Source evidence: a second implementation dispatch for the same umbrella issue after the
+zero-work realignment record from v3.24.0 was already published. The dispatch text still
+carried the older approved plan and directed realignment when the plan and tree conflict.
+
+Checks and results (generalized):
+
+- The issue comment thread held a newer published plan revision, a plan-review comment,
+  and the published realignment record from the earlier dispatch.
+- The record's head was older than the current default-branch head. A history query for
+  the record head to the current head found no commit that touched any cited target path.
+- The named dependency pull request was still closed with no merge, the task branch had
+  no pull request, the successor issue stayed open with its approved plan, and the child
+  issue state matched the record.
+- The anchor files stayed absent: the test module and documentation page were still
+  removed, and the cited workflow file still used the replacement architecture.
+
+Rule applied: the realignment record is write-once. The later dispatch verifies the
+published record against the current head and adds no second record, no source change,
+and no pull request when nothing relevant changed.
+
+Limit: one re-dispatch. The default branch moved only by unrelated commits between the
+record head and the dispatch head. No private identifiers are retained.
