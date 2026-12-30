@@ -79,3 +79,34 @@ latest-per-name dedupe can promote a red foreign-lane attempt over a green push-
 the same workflow. The event field and the head branch are the lane key: read both before any
 parent-commit comparison. A promotion pull request that re-targets each new default-branch head
 re-runs at every merge SHA, so every merge commit on such a repository can carry this shape.
+
+## Transient setup-failure incident (2026-11-08)
+
+Privacy-safe evidence for the setup-failure branch. The identifiers and repository are omitted.
+
+1. A reviewed change merged to the default branch. The pull-request CI run was green. The push
+   run at the merge commit showed a red aggregate required gate and one failing upstream job: a
+   secrets scan. The parent commit on the default branch had passed that same job.
+2. The failing job's job record showed its only failed step was the scan invocation step. The
+   step log contained the script's own category line, `setup-failed`, with exit code 22. The
+   script writes this category when a setup prerequisite fails before the scan; it redirects the
+   fetch, digest, and extraction output to a private temp directory.
+3. The repository script fetches a version-pinned tool archive, checks its fixed SHA-256 digest,
+   and extracts the binary into a private temp directory. The log did not show which of those
+   operations failed because all output was redirected.
+4. The same fetch, digest check, and extraction were repeated locally against the same URL and
+   pinned digest: the HTTP response was 200, the archive matched the pinned SHA-256 value, and
+   the archive listed the tool binary. This made a broken or replaced upstream asset unlikely and
+   pointed to a transient runner network failure.
+5. `gh run rerun <run-id> --failed` was run against the default-branch push run. The rerun
+   completed with conclusion success. The check runs at the merge commit then showed 79 success,
+   3 skipped (conditionally gated jobs), and 0 failure. The previously red aggregate gate and the
+   secrets scan were both success.
+6. A parent-pair job-name diff alone had the parent passing and the merge failing, which the
+   existing decision table would classify as "possibly introduced". Reading the failing step and
+   the script's own `setup-failed` token changed the classification to transient infrastructure.
+   The scan never ran, so no finding existed and no code change was warranted.
+
+Additional rule learned: after a pull request merges, a rerun is still available on the
+default-branch push run for that commit. The earlier note that "reruns are no longer possible"
+applies to the pull-request branch, not to the default-branch run.
