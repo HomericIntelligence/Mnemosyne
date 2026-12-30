@@ -69,6 +69,23 @@ A superseded review finding, withdrawn under a later authority reframe, had sugg
 The owner decision that resolved the issue instead required the behavior. The lesson:
 cite the authority record, not the withdrawn finding.
 
+## Case record: late review finding after merge (amendment 1.3.0)
+
+An independent review started while a pull request was open. The pull request merged before
+the review completed. The merged head already had an independent GO review and the review
+state label. The late review reproduced one edge-case defect and found no merge-blocking
+issue.
+
+The lane did not post a duplicate verdict, reopen the pull request, or change the label.
+It opened one focused follow-up issue with the reproduction, the affected merged commit, and
+acceptance criteria. It added one short link comment on the merged pull request. The merged
+GO record stayed as issued. The defect was real but outside the merge-blocking scope, and
+the follow-up issue owned it.
+
+Boundary: the zero-write stop rule applies when a drive finds an already-merged target at
+its first binding read. This case applies when a review was already in flight before the
+merge and produced new information after the merge.
+
 ## Duplicate and adjacent-rule evidence
 
 - A sibling "stop on already merged" rule decides the zero-write stop. That rule applies when
