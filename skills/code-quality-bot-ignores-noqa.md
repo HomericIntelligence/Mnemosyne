@@ -1,13 +1,13 @@
 ---
 name: code-quality-bot-ignores-noqa
 license: BSD-3-Clause
-description: "Triage GitHub code-quality findings and suggested patches against runtime behavior. Use for re-export shims, lazy exports, Protocol stubs, and unresolved review threads."
+description: "Triage GitHub code-quality findings and suggested patches against runtime behavior. Use for re-export shims, lazy exports, Protocol stubs, post-pytest.raises unreachable alerts, and unresolved review threads."
 category: tooling
 date: 2026-07-30
-version: "1.3.1"
+version: "1.4.0"
 user-invocable: false
 verification: verified-ci
-tags: [github, pull-request, code-quality, review-threads, noqa, automated-suggestions, F821, E501, full-repo-lint, behavior-preservation]
+tags: [github, pull-request, code-quality, review-threads, noqa, automated-suggestions, F821, E501, full-repo-lint, behavior-preservation, pytest, reachability, static-analysis]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/code-quality-bot-ignores-noqa.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -18,10 +18,10 @@ history-cleanup-date: "2026-09-20"
 
 | Field | Value |
 |-------|-------|
-| **Date** | 2026-05-27; amended 2026-07-30 |
+| **Date** | 2026-05-27; amended 2026-12-30 |
 | **Objective** | Triage GitHub Code Quality findings and proposed patches independently, preserve intentional runtime behavior, validate accepted suggestions, and unblock PRs held by unresolved bot threads |
-| **Outcome** | Resolved 10 false-positive bot threads across two PRs, established executable oracles for mixed real/false-positive findings, and added a validation workflow after five suggestions made a green PR fail with six `F821` and two `E501` errors |
-| **Verification** | verified-ci (ProjectHephaestus PRs #604 and #606 unblocked and merged; Inference360 PR #486 repaired at `2e26a71` with all exact-head checks green, 1,445 tests passed, and 85.22% coverage). The v1.2.0 PEP-562/PEP-544 triage material remains verified-local. |
+| **Outcome** | Resolved 10 false-positive bot threads across two PRs, established executable oracles for mixed real/false-positive findings, added a validation workflow after five suggestions made a green PR fail with six `F821` and two `E501` errors, and confirmed a post-`pytest.raises` assertion reachable with line coverage |
+| **Verification** | verified-ci (ProjectHephaestus PRs #604 and #606 unblocked and merged; Inference360 PR #486 repaired at `2e26a71` with all exact-head checks green, 1,445 tests passed, and 85.22% coverage). The v1.2.0 PEP-562/PEP-544 triage material and the v1.4.0 post-`pytest.raises` reachability branch are verified-local. |
 
 ## When to Use
 
@@ -31,6 +31,8 @@ history-cleanup-date: "2026-09-20"
 - Your repo's org-level branch protection (or rulesets) has `required_review_thread_resolution: true`
 - An automated "unused import" suggestion removes a module alias that may still have executable consumers
 - An "implicit string concatenation" suggestion is semantically harmless but makes the Python source exceed the configured line limit
+- A code-quality or CodeQL check flags an assertion or cleanup statement after a `with pytest.raises(...)` block as unreachable
+- You must decide whether to restructure a passing test or confirm a static-analyzer false positive with execution evidence
 - Several automated suggestion commits land together and the previously-green PR begins failing `F821`, `E501`, or the repository's aggregate validation gate
 
 **The "dynamic re-export" trigger (the most common cause).** This bites the `_impl_module`-style
@@ -174,11 +176,11 @@ Then use the GraphQL `resolveReviewThread` mutation for each thread. The REST `p
 
 ### Triaging bot findings: false-positive vs genuine
 
-**The bot does static, diff-scoped analysis that does NOT understand PEP 562 lazy exports or
-PEP 544 Protocol stubs.** The resolve-via-GraphQL remedy applies ONLY to confirmed false
-positives. Every bot thread must be triaged individually — some findings are REAL and must be
-fixed in code. Do not blanket-resolve. Below are the three finding shapes observed on
-ProjectHephaestus PR #1851 (epic #1809, the `hephaestus/automation/pipeline/` package).
+**The bot does static, diff-scoped analysis that does NOT understand PEP 562 lazy exports,
+PEP 544 Protocol stubs, or runtime reachability after a caught exception.** The resolve-via-GraphQL
+remedy applies ONLY to confirmed false positives. Every bot thread must be triaged individually —
+some findings are REAL and must be fixed in code. Do not blanket-resolve. Below are the finding
+shapes observed in practice.
 
 **Shape 1 — `__all__` export "not defined" on PEP-562 lazy-export packages (CAN BE REAL — must triage).**
 The package `__init__.py` declares `__all__ = ["PipelineConfig", "run_pipeline", ...]` but defines
@@ -219,6 +221,23 @@ to `pass` — that trades one bot nitpick for another and violates the in-repo `
 fixed by deleting the first assignment. This reinforces the discipline: not every bot thread is a
 false positive; triage each on its merits.
 
+**Shape 4 — a statement after `with pytest.raises(...)` flagged "Unreachable code" (TRIAGE WITH EXECUTION EVIDENCE).**
+A static analyzer can flag an assertion or cleanup statement after a `pytest.raises` context as
+unreachable. Do not rewrite a passing test from the analyzer report alone. Test whether the flagged
+statement executes.
+
+Triage rule:
+
+- Run the exact focused test node. Then measure line coverage for the test file and inspect the
+  flagged line.
+- If the test passes and the coverage report lists the flagged line in executed lines, the finding
+  is a false positive. Reply in the thread with the exact node result and the line-level evidence,
+  then resolve the thread. Keep the code unchanged.
+- If the flagged line is missing from executed lines or the test fails, the finding is real. Repair
+  the test so the line executes, then rerun the exact test and line-level check.
+- A passing test does not prove that the assertion ran. A coverage report that has no data for the
+  test file also does not prove that the line did not run. Correct the coverage scope first.
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -234,6 +253,8 @@ false positive; triage each on its merits.
 | Accepted explicit-concatenation suggestions as mechanical style fixes | Two rewritten expressions occupied 101 and 127 source columns under a 100-column Ruff limit, producing two `E501` errors. | Source indentation matters; split literal content with explicit `+` while preserving the rendered value. |
 | Trusted a passing formatter after accepting suggestions | `ruff format --check` accepted the source while `ruff check` still reported all eight defects. | Run both formatting and lint checks over the complete changed source/test surface. |
 | Applied five suggestions without restoring a green aggregate gate | The final five-commit suggestion batch reached CI with six `F821` and two `E501` errors. | Run the repository's complete gate after each suggestion or reviewed atomic batch. |
+| Restructured a passing test after a post-`pytest.raises` "Unreachable code" alert | Started a `try`/`finally` edit before checking execution evidence | The exact test passed and line coverage showed the flagged assertion in executed lines. The edit was unnecessary and was removed. | Confirm reachability with exact-node and line-level evidence first; resolve a confirmed false positive with no code change. |
+| Treated an empty coverage report as proof that a test assertion was unreachable | Used a repository coverage configuration that measured only package source | The report omitted the test file, so it gave no evidence for the flagged line | Make the coverage scope include the test file and check executed and missing lines. No data is a measurement gap. |
 
 ## Results & Parameters
 
@@ -294,6 +315,13 @@ gh pr view <N> --json mergeStateStatus,statusCheckRollup,reviews --jq '{
 
 If `state: BLOCKED` + `failingChecks: []` + all reviews are by bots → run the resolveReviewThread loop.
 
+### Expected evidence for a post-`pytest.raises` reachability check
+
+- Exact focused test output: `1 passed`.
+- Coverage record: the test file is present, the flagged line is in executed lines, and no line in the
+  flagged block is missing.
+- Outcome: a false positive with no code change when both hold; repair and rerun when either fails.
+
 ## Related Skills
 
 - `ci-failure-triage-and-diagnosis` — exact-log-first diagnosis and PR-versus-main failure
@@ -310,3 +338,4 @@ If `state: BLOCKED` + `failingChecks: []` + all reviews are by bots → run the 
 | ProjectHephaestus | PR #659 (find_pr_for_issue re-export) | A deliberate `from ._review_utils import find_pr_for_issue  # noqa: F401` re-export in `implementer.py` — added so tests can `patch("hephaestus.automation.implementer.find_pr_for_issue")` and the runtime call `self._impl_module.find_pr_for_issue(...)` resolves dynamically — was flagged "Import of 'find_pr_for_issue' is not used." PR showed `mergeStateStatus: BLOCKED`, `mergeable: MERGEABLE`, all CI green. Sibling re-exports (`invoke_claude_with_session`, `current_trunk_githash`) followed the identical pattern but were NOT flagged (only diff-changed lines get comments). Resolved 1 thread via `addPullRequestReviewThreadReply` (one explanatory reply) + `resolveReviewThread` → PR unblocked and MERGED within seconds. |
 | ProjectHephaestus | PR #1851 (epic #1809 `hephaestus/automation/pipeline/` package) | Three new finding shapes on one PR, each triaged individually (verified-local). (1) **`__all__` "not defined" on a PEP-562 lazy-export package** — the `__init__.py` declared `__all__ = ["PipelineConfig", "run_pipeline", ...]` with names bound lazily via `def __getattr__(name)` (PEP 562, per ADR-0002). Two of the listed names had NO lazy backing → GENUINE bug (`from pkg import X` → `ImportError`); FIXED by wiring the missing `__getattr__` branches. Acceptance oracle: `python -c "import pkg; [getattr(pkg,n) for n in pkg.__all__]"`. (2) **Protocol `...` bodies flagged "Statement has no effect"** on `stages/base.py` — PEP 544 interface-marker idiom, ALWAYS a false positive; refuted (see sibling skill `python-protocol-stub-ellipsis-not-pass`) + resolved via GraphQL, no code change. (3) **duplicate `exit_code` assignment "unnecessary as it is redefined before use"** — GENUINE dead store; FIXED by deleting the first assignment. Lesson: triage every bot thread; the resolve-via-GraphQL remedy is for confirmed false positives only. |
 | Inference360 | [PR #486](https://github.com/LLM360/Inference360/pull/486) (five automated suggestion commits) | The bot's import-removal patch left six live alias references (`F821`), and two explicit-concatenation patches exceeded the configured source limit (`E501`). The repair preserved the valid suggestions, restored the alias, split literal content without changing generated shell output, and passed all exact-head checks with 1,445 tests and 85.22% coverage. |
+| A Python automation repository (name withheld) | Post-`pytest.raises` unreachable alert on a passing cleanup assertion | Exact focused node passed; line coverage listed the flagged assertion in executed lines with no missing lines in its block. The reply cited the exact node and line evidence, and the thread was resolved with no code change. |
