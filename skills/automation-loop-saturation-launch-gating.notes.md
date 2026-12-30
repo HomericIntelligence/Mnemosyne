@@ -67,3 +67,51 @@ done
   window, and relaunch; do not count `circuit_open` items as separate defects.
 - Active manual work exists on the same issues (branches or pull requests created
   during the run): do not launch a competing loop; coordinate or stand down.
+
+## Amendment 2026-12-29: Unavailable requested role models and approved substitution
+
+Source observation: a 2026-11-07 launch request pinned a model for each automation
+role, requested a separate fallback model, set the worker count, and selected an
+agent runtime. The request targeted a large milestone of open issues.
+
+Decision-relevant evidence:
+
+- Direct content probes against the serving endpoint showed one requested model
+  answered in less than one second.
+- A second requested model appeared in the served catalog and the published
+  status record reported two live replicas. Minimal raw completions produced no
+  output for more than eight minutes, and the endpoint returned sustained
+  queue-full and admission-timeout errors. The reported replica count did not
+  prove admission capacity.
+- A third requested model had zero live replicas, appeared in the declared
+  inventory but not in the served catalog, and returned no-route and no-worker
+  errors.
+- An on-demand load request for each unavailable model returned a protected-tier
+  refusal because each model had a positive declared replica floor. The request
+  changed no state and left operator pool start as the only recovery path.
+- A monitor probed the two unavailable models every five minutes and recorded
+  four not-ready cycles before it stopped. The agent presented the verified
+  state and explicit choices to the user. The user chose to substitute the one
+  live model for all roles and the fallback. The agent updated the launch
+  configuration and its comments, stopped the monitor, launched, and observed
+  worker claims and admitted work in the log.
+
+Limits:
+
+- Later completion of the campaign is not part of this evidence. A harness
+  restart cancelled the supervised shell handle after the launch verification;
+  see [detached-launch-survives-harness-restart](detached-launch-survives-harness-restart.md).
+- The single-agent CLI probe timeout was also a budget dimension: a raw request
+  to the serving endpoint and repeated probes were part of the evidence, not one
+  client timeout alone.
+
+Extracted rules:
+
+- A user-pinned per-role mapping is a requirement. A configured fallback model
+  is a runtime error policy, not approval to replace a role before launch.
+- The random-pool rule that repeats a live model when the pool has fewer entries
+  than roles does not apply to a user-pinned mapping.
+- Check the replica floor before an on-demand load attempt. A protected-tier
+  refusal needs an operator.
+- Record the user's approved mapping and reason in the launch configuration or
+  run header, then verify admitted work in the log.
