@@ -1,11 +1,11 @@
 ---
 name: local-test-env-guard-divergence
-description: "Attribute environment-sensitive validation failures to the shell before you search for a code regression. Use when an ownership-, mode-, or ancestor-permission-sensitive check is red in a developer shell but green in CI (or the inverse): a divergent umask, a shared or group-writable TMPDIR, an unsynchronized virtual environment, or an ambient environment variable is a first-class suspect. Also use it when a local test run is red for a host reason: a fixed runner uid, a host-only path, an ignored temporary root, a linked-worktree layout, or load flakes can each explain a red test without a code defect. Include a failing classification assertion — for example a user-vs-service-principal check — when the test runner account equals the identity the assertion speaks about. Also use it when a rendered-launcher test aborts with a conflict message because the developer shell exports a run-configuration variable that the rendered script validates."
+description: "Attribute environment-sensitive validation failures to the shell before you search for a code regression. Use when an ownership-, mode-, or ancestor-permission-sensitive check is red in a developer shell but green in CI (or the inverse): a divergent umask, a shared or group-writable TMPDIR, an unsynchronized virtual environment, or an ambient environment variable is a first-class suspect. Also use it when a local test run is red for a host reason: a fixed runner uid, a host-only path, an ignored temporary root, a linked-worktree layout, or load flakes can each explain a red test without a code defect. Include a failing classification assertion — for example a user-vs-service-principal check — when the test runner account equals the identity the assertion speaks about. Also use it when a rendered-launcher test aborts with a conflict message because the developer shell exports a run-configuration variable that the rendered script validates, or when a mutation guard rejects the effective uid or a mode check ignores a fixture record and falls back."
 category: debugging
 date: 2026-10-29
-version: "1.3.0"
+version: "1.4.0"
 user-invocable: false
-tags: [ci-parity, umask, tmpdir, permissions, test-environment, attribution, venv, user-namespace, run-configuration, rendered-fixture]
+tags: [ci-parity, umask, tmpdir, permissions, test-environment, attribution, venv, user-namespace, run-configuration, rendered-fixture, mutation-identity, fallback-guard]
 ---
 
 # Local Test Environment Guard Divergence
@@ -35,6 +35,10 @@ Use this skill when a test or a guard fails in a developer shell and:
 - the failure message names a run-configuration variable that conflicts with a
   rendered script (for example a deployment or root variable that the developer
   shell exports), and no product step has run; or
+- a mutation or deployment guard rejects the effective uid because it does not
+  equal the configured service uid; or
+- a captured warning says that a fixture record was ignored for an unsafe mode,
+  and later assertions fail on fallback paths or verdicts; or
 - the failure appears after a runner or sync change, and imports report
   `ModuleNotFoundError` for code that is present in the tree.
 
@@ -161,6 +165,31 @@ source revision.
    operator-environment artifact, not a base failure or a regression. Do not
    report it as evidence that a test fails at the base revision.
 
+### Separate effective identity from a mode-check fallback
+
+A mutation guard can require the effective uid to equal the configured service
+uid. The refusal names both values, for example:
+
+```text
+mutation identity rejected: effective UID <runner uid> does not match service UID <service uid>
+```
+
+An ordinary developer account is not the service identity. Changes to `umask` or
+`TMPDIR` do not change the effective uid and do not clear this refusal. Confirm
+the process identity with `id -u`. Do not weaken the guard. Run the failing tests
+under the configured service identity or a CI-equivalent account. If that
+identity is not available, report the red tests as host-identity failures, not
+as code regressions.
+
+A permission guard can also log a rejected record and continue with fallback
+paths instead of failing at the guard. Later assertions then fail on a wrong
+verdict or destination, and the assertion message does not name the permission.
+Search the captured warnings for an ignored fixture record. If the shell `umask`
+created the record with a group-write bit, pin `umask 022` and rerun the same node
+to confirm the verdict changes. For example, a record with mode `0664` fails a
+`mode & 0o022` check under `umask 002`, and the consumer falls back to a
+different root.
+
 Do not change a guard to make an environment-conformant failure silent, and do
 not commit a code change that an environment artifact produced. Keep the
 environment fix in the run wrapper, not in the product, unless the repository
@@ -179,6 +208,8 @@ itself documents such a wrapper.
 | Attempt 7 | Mapped the local account into a namespace with its same uid and kept privileges, expecting group-sensitive tests to pass. | Supplementary groups were dropped; group-owned tests failed with `EPERM` and new mode/group errors. | Map a different identity, or do not map at all. Run group-sensitive tests under a faithful identity; do not expect a uid-preserving namespace to preserve the group set. |
 | Attempt 8 | Hidden the whole deployment root to remove a host-only facts file, expecting the failing file to pass. | Group-owned checks then failed in a new way and identity checks falsified. | Hide only the host-only file or directory that CI lacks. Verify the failing file passes with the rest of the root intact. |
 | Attempt 9 | Recorded a rendered-launcher behavior test as a base failure from an operator shell. | The shell exported a run-configuration root variable that the rendered script validates; the script aborted with a conflict message before any fixture step. | Remove the named application variables with `env -u` (keep the tool-runner environment), rerun at the same revision, and record the sanitized command. |
+| Attempt 10 | Read only the failing assertion after a storage or routing record was rejected. | The permission guard logged a warning and used fallback paths; the test then failed on an unrelated verdict or stage assertion. | Search captured warnings for ignored records before you attribute downstream mismatches to code; pin `umask 022` and rerun, or record the limit if a rerun is not authorized. |
+| Attempt 11 | Treated a failed mutation authorization as behavior of the changed code. | The guard refused the effective uid before product behavior ran; the refusal named the runner uid and the configured service uid. | Compare `id -u` with the configured service uid. Use the service or CI-equivalent identity, or report a host-identity failure when that identity is not available. |
 
 ## Results & Parameters
 
@@ -193,6 +224,8 @@ itself documents such a wrapper.
 | `unshare --user --map-user=U --map-group=G` | `U`/`G` = the uid/gid that the test asserts | Unprivileged. Makes a test that asserts a fixed runner account pass without a host change. Use per failing file. |
 | `unshare -Urm` plus an empty `tmpfs` | over a path that only this host has | Hides host-only state that CI lacks. Needs a nested `--map-user` to return to the runner uid. |
 | `unshare --user --map-user=<non-service uid>` | for classification tests | Makes a fixture identity that is not the runner identity. Preserve supplementary groups when the tests need them; root or map-only-primary is not faithful. |
+| effective uid vs configured service uid | `id -u` equals the configured service uid for tests that authorize mutation | `umask` and `TMPDIR` pins do not change the process identity. Use the service or CI-equivalent identity, or report a host-identity failure. |
+| captured warnings | search for ignored records before code diagnosis | A trust guard can warn and fall back, so the primary assertion shows only the later mismatch. |
 | parallel shards per small node | 4 (8 caused deadline failures) | Lower parallelism first; rerun a failing shard alone once before you count it. |
 
 ### Verification
@@ -204,6 +237,10 @@ itself documents such a wrapper.
 - The rendered-fixture test is red in the shell that exports the conflicting
   variable and green with the application variables removed at the same source
   revision; the record names each removed variable.
+- For an identity refusal or a logged-and-ignored record, record the effective
+  uid or umask probe with the red result, then record the identity or mode pin
+  that clears it. Without that second run, report the cause as supported by the
+  guard evidence and do not claim a green rerun.
 
 ## Provenance
 
@@ -239,3 +276,13 @@ and the rendered guard refused the conflict before any fixture step; six cases
 failed. Removing the application root and deployment variables for the run passed
 all six at the same revision. The earlier result was an environment artifact, not
 a base failure.
+
+Another amendment came from a focused test-runner task in a developer shell with
+`umask 002`. Seven failures split into two classes. Four deployment authorization
+cases stopped before product behavior because the effective uid did not match
+the configured service uid. Three cases continued after a storage-record guard
+rejected a group-writable fixture record and logged a warning; their assertions
+then failed on fallback paths and verdicts. The guard code and a probe of the
+shell umask supplied the cause. The task did not authorize a rerun under a pin,
+so the report kept the raw counts and did not claim a green result or a code
+change.
