@@ -63,7 +63,7 @@ CONSOLIDATIONS: list[Consolidation] = [
     },
     {
         "canonical": "architecture-ocp-dip-abc-protocol-planning-risks",
-        "version": "2.1.0",
+        "version": "2.2.0",
         "absorbed": [
             "architecture-ocp-dip-verify-before-planning",
             "python-abc-protocol-contract-test-regression",
