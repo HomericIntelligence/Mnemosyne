@@ -109,6 +109,14 @@ CONSOLIDATIONS: list[Consolidation] = [
             "testing-real-server-fault-test-planning-pitfalls",
         ],
     },
+    {
+        "canonical": "pipeline-routing-budget-terminal-vs-retry-paths",
+        "version": "1.1.0",
+        "requires_major_bump": False,
+        "absorbed": [
+            "pipeline-budget-tracking-fail-back-exits",
+        ],
+    },
 ]
 
 
