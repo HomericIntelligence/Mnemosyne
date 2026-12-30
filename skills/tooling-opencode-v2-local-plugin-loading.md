@@ -1,11 +1,11 @@
 ---
 name: tooling-opencode-v2-local-plugin-loading
-description: "Make a locally developed or checkout-based plugin load in OpenCode V2, and diagnose a loaded plugin that contributes no features. Use when: (1) a configured plugin is absent and no error message or error reference is shown, (2) a filesystem path in the plugins configuration does not load, (3) you must select a mounting form for a local plugin, (4) a plugin loads and appears in the loaded set, but its features (for example, registered models) are absent, (5) a provider plugin works in some host locations but reports a model unavailable in one location after a service restart or plugin reload while sibling locations work, or (6) you design or repair provider registration that must survive a slow gateway, an unavailable tunnel, or a stale published status record."
+description: "Make a locally developed or checkout-based plugin load in OpenCode V2, and diagnose a loaded plugin that contributes no features. Use when: (1) a configured plugin is absent and no error message or error reference is shown, (2) a filesystem path in the plugins configuration does not load, (3) you must select a mounting form for a local plugin, (4) a plugin loads and appears in the loaded set, but its features (for example, registered models) are absent, (5) a provider plugin works in some host locations but reports a model unavailable in one location after a service restart or plugin reload while sibling locations work, (6) you design or repair provider registration that must survive a slow gateway, an unavailable tunnel, or a stale published status record, or (7) a drop-in plugin shim fails with an `ENOENT` error reference after a checkout operation removes the build output that it re-exports."
 category: tooling
-date: 2026-12-26
-version: "1.4.0"
+date: 2026-12-30
+version: "1.5.0"
 user-invocable: false
-tags: [opencode, plugin, local-plugin, configuration, silent-failure, provider-registration, provider-reload, model-unavailable, record-based-discovery, stale-record, registration-fallback]
+tags: [opencode, plugin, local-plugin, configuration, silent-failure, provider-registration, provider-reload, model-unavailable, record-based-discovery, stale-record, registration-fallback, build-output, enoent, package-install]
 ---
 
 # OpenCode V2 Local Plugin Loading and Provider Registration Failures
@@ -14,15 +14,16 @@ tags: [opencode, plugin, local-plugin, configuration, silent-failure, provider-r
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-12-26 |
+| **Date** | 2026-12-30 |
 | **Objective** | Make a locally developed or checkout-based plugin load in OpenCode V2, diagnose a loaded plugin that registers no features or loses provider registration at reload, and keep provider registration stable through slow probes and stale records. |
-| **Outcome** | Successful. Three mounting forms and three failure signatures verified on OpenCode v2.0.24 through v2.6.4: a loader skip, a loaded plugin whose runtime input is missing, and a loaded provider plugin whose transient model-list probe failure removes registration for one location. A record-based registration fix removes the live probe from setup and refresh and keeps the last working registration when a record is unusable. |
+| **Outcome** | Successful. Three mounting forms and four failure signatures verified on OpenCode v2.0.24 through v2.6.4: a loader skip, a missing drop-in build-output target (`ENOENT`), a loaded plugin whose runtime input is missing, and a loaded provider plugin whose transient model-list probe failure removes registration for one location. Installing a published package spec and deleting the drop-in shim replaces ignored build output as the plugin entrypoint. A record-based registration fix removes the live probe from setup and refresh and keeps the last working registration when a record is unusable. |
 
 ## When to Use
 
 - A configured plugin has no effect and shows no error message or `err_<id>` reference.
 - `opencode plugin list` does not show a plugin that you added.
 - You develop a plugin in a local checkout and must select a mounting form for it.
+- A drop-in plugin shim fails with a recorded `ENOENT` error reference after a checkout operation or cleanup removes the generated build output that it re-exports.
 - A plugin installation step completed, but the plugin features are not available.
 - A plugin loads, `opencode plugin list` shows it, but the host lists none of its features (for example, none of its models).
 - A provider plugin works in some host locations or sessions, but after a service restart or plugin reload one location reports its model unavailable while sibling locations or models work.
@@ -47,6 +48,7 @@ opencode plugin list
 | npm package spec in the `plugins` array (for example `name@latest`) | A published or cached package with a valid entrypoint | Loud load error with a recorded error reference if the module shape is invalid |
 | Reference to a local directory | A root `index.js` (or `index.ts`) in the directory. A `package.json` `main`/`exports` entry alone does **not** resolve in OpenCode v2.0.29; only a root index file triggers loading | Silent skip: no error, no log reference, absent from the loaded set |
 | Drop-in file `~/.config/opencode/plugins/<name>.js` | A `.js` file directly in the user plugins directory | Loads as a local plugin without a `plugins` configuration entry |
+| Drop-in shim that re-exports generated build output in a source checkout | The target file exists at load time and is not ignored generated output that checkout, reset, or clean removes | Loud load failure with an `ENOENT` error reference when the target is absent. Install the published package spec and delete the shim |
 | Raw filesystem path as a `plugins` entry | Not supported; the array holds npm package specs | The plugin does not load; use a package spec or the drop-in directory instead |
 
 ### Suggested Approach
@@ -54,7 +56,7 @@ opencode plugin list
 First, classify the failure by its signature. This classification selects the applicable rule:
 
 - **Silent skip.** The plugin is in the configuration, but it is absent from the loaded set, there is no error reference, and the log has no INFO `loading plugin` line for it. The loader never attempted the entrypoint. Use this skill.
-- **Loud rejection.** The load attempt produced an error reference (`err_<id>`) or a named module error. The loader attempted the entrypoint and rejected it. Use [tooling-opencode-v2-invalid-server-plugin](tooling-opencode-v2-invalid-server-plugin.md) or [tooling-opencode-v2-invalid-tui-plugin](tooling-opencode-v2-invalid-tui-plugin.md).
+- **Loud rejection.** The load attempt produced an error reference (`err_<id>`) or a named module error. The loader attempted the entrypoint and rejected it. Use [tooling-opencode-v2-invalid-server-plugin](tooling-opencode-v2-invalid-server-plugin.md) or [tooling-opencode-v2-invalid-tui-plugin](tooling-opencode-v2-invalid-tui-plugin.md) for a module-shape rejection. When the recorded cause is `ENOENT reading "<path>"` for a drop-in shim target, use the drop-in build-output branch below.
 - **Loaded but registers nothing.** The plugin is present in the loaded set (`opencode plugin list` shows it and the log has an INFO `loading plugin` line), but it contributes no features — a provider plugin registers no models, a command-or-hook plugin does not install its hooks. The loader attempted the entrypoint and succeeded. The failure is inside the plugin's own registration path, not the mounting. Use this skill for the classification; fix the runtime input or restore a failed live probe (see the next two subsections).
 
 Then recover the silent skip:
@@ -67,6 +69,38 @@ Two adjacent rules stay in their canonical entries. Do not duplicate them here:
 
 - A V2 server plugin module must have a default-export definition with an `id` and an `effect` or `setup` function. See [tooling-opencode-v2-invalid-server-plugin](tooling-opencode-v2-invalid-server-plugin.md) for the diagnosis and the V1-to-V2 module migration.
 - V2 configuration uses the `plugins` key. The V1 `plugin` key is ignored. See [tooling-opencode-v2-plugin-install-compat](tooling-opencode-v2-plugin-install-compat.md) for the configuration and command format.
+
+### Drop-in shim over generated build output
+
+A drop-in file can be a shim that re-exports a built entrypoint with
+`export { default } from "file://<absolute-path>"`. When that target is
+generated build output in a source checkout, a checkout, reset, or clean
+operation can remove it. Ignored build output is not durable installation
+state.
+
+Recover:
+
+1. Find the recorded error reference in the server log and read the cause. The
+   cause names `ENOENT reading "<path>"`. Confirm that the path is generated
+   build output in a source checkout and that `opencode plugin list` shows the
+   drop-in as a local entry.
+2. When the same package version is available in the registry, install the
+   package spec and delete the drop-in shim:
+
+   ```bash
+   opencode plugin add <package-name>@<version>
+   ```
+
+   `opencode plugin add` adds the package to `opencode.json(c)` and caches it
+   outside the checkout. A drop-in shim is not a package entry. Remove it so
+   the loader does not keep a second, failing entry.
+3. Verify with `opencode plugin list`. It must show the package spec with its
+   version and no local row for the deleted shim. In the log, the INFO
+   `loading plugin` line must name the cached package entrypoint, with no new
+   `failed to load plugin` reference.
+4. If no published package exists, put the built entrypoint on a durable path
+   that checkout and reset operations do not remove. Do not rebuild ignored
+   output in the source checkout as the installation.
 
 ### Loaded but registers nothing
 
@@ -179,6 +213,7 @@ published records the discovery source:
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
 | --------- | ---------------- | --------------- | ---------------- |
 | Raw file path as a `plugins` entry | Added an absolute `.js` file path to the V2 `plugins` array. | The array resolves npm package specs, not filesystem paths. The plugin did not load. | Mount a local file with the drop-in directory convention, not with a configuration entry. |
+| Drop-in shim over generated build output in a source checkout | Put `~/.config/opencode/plugins/<name>.js` with `export { default } from "file://<checkout>/dist/.../plugin.js"` and let the checkout build output serve as the plugin entrypoint. | The build output directory is ignored by version control, so a checkout operation removed it. Every later load failed with a recorded `ENOENT reading` reference. | Install the published package spec with `opencode plugin add <package-name>@<version>` and delete the drop-in shim. Do not use ignored build output as the durable plugin entrypoint. |
 | Directory reference without a root entrypoint | Referenced a project checkout directory that had no root `index.js`. | Silent skip: the plugin was absent from `opencode plugin list`, with no error message, no error reference, and no log line. | A directory reference must have a root `index.js` or `index.ts`. A `package.json` `main`/`exports` field alone does not trigger loading in v2.0.29 (see the row below). Verify the root entrypoint before you configure the reference. |
 | Directory with `package.json` `main` but no root `index.js` | A directory contained a valid `package.json` with `"main": "plugin.js"` and a resolvable target file, but no root `index.js`. | Silent skip on OpenCode v2.0.29: no `loading plugin` log line, no error reference, absent from the loaded set. The loader does not consult `package.json` `main`/`exports` during discovery. | Add a root `index.js` (or `index.ts`) that re-exports the definition, e.g. `export { default } from "./plugin.js";`. Then restart and verify. |
 | V1 module shape kept in the entrypoint | Loaded a package whose default export had a V1-style module shape. | Loud rejection with a recorded error reference. | See [tooling-opencode-v2-invalid-server-plugin](tooling-opencode-v2-invalid-server-plugin.md) for the full diagnosis. |
@@ -218,6 +253,14 @@ export default {
 }
 ```
 
+Replace a drop-in shim that re-exports generated build output with the published
+package spec. Delete the shim file after the package install:
+
+```bash
+opencode plugin add <package-name>@<version>
+rm ~/.config/opencode/plugins/<name>.js
+```
+
 Provider probe-failure parameters:
 
 ```yaml
@@ -255,6 +298,7 @@ provider_registration_records:
 
 - `opencode plugin list` shows the plugin.
 - The log has an INFO `loading plugin` entry with the plugin id and entrypoint.
+- After you replace a drop-in shim with a package spec, `opencode plugin list` shows only the package spec row and the log has no new `ENOENT` reference for the plugin.
 - The plugin hooks, tools, or commands operate — or, for a provider plugin, the host listing shows its registered models (`opencode models`).
 - After a transient registration probe failure clears, the provider appears again for the affected location, and a fresh prompt in a failed session completes.
 - With valid records, the installer and the host listing show the record models with no gateway model-list request at setup or refresh.
@@ -269,6 +313,7 @@ provider_registration_records:
 | OpenCode v2.5.x | A locally installed OpenAI-compatible provider plugin loaded and appeared in `opencode plugin list`, but registered zero models; the plugin's own credential input was absent. The feature was confirmed by the host listing, not the install log. Public stable release. | [notes.md](../skills/tooling-opencode-v2-local-plugin-loading.notes.md) |
 | OpenCode v2.6.4 | A provider plugin with one instance per directory location probed the model-list endpoint at service restart and plugin hot reload. Concurrent probes got HTTP 503 capacity rejections; sessions in locations whose setup probe failed reported model unavailable while a sibling location worked. Refresh restored registration, and a fresh prompt succeeded. | [notes.md](../skills/tooling-opencode-v2-local-plugin-loading.notes.md) |
 | OpenCode v2.6.4 | A provider installer and plugin moved from a live model-list probe to published endpoint and status records. Focused behavior tests passed, the generated plugin had no model-list request, and an installer run on a remote host regenerated the plugin from the records. | [notes.md](../skills/tooling-opencode-v2-local-plugin-loading.notes.md) |
+| OpenCode v2.6.4 | A drop-in shim re-exported a built entrypoint in a gitignored build directory. A checkout operation removed the directory; every later load failed with an `ENOENT` reference. Installing the published package spec and deleting the shim restored loading from the package cache. | [notes.md](../skills/tooling-opencode-v2-local-plugin-loading.notes.md) |
 
 ## References
 

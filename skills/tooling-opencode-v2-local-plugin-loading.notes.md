@@ -8,8 +8,9 @@ holds the rules. This file holds the generalized verification records.
 The evidence comes from installing locally developed plugins from project
 checkouts on OpenCode v2 public stable releases (v2.0.24 through v2.0.26), in an
 isolated local environment, from one locally installed provider plugin on
-v2.5.x, from a multi-location provider plugin incident on v2.6.4, and from a
-record-based provider installation on a remote host. All identifiers are
+v2.5.x, from a multi-location provider plugin incident on v2.6.4, from a
+record-based provider installation on a remote host, and from a drop-in shim
+over generated checkout build output on v2.6.4. All identifiers are
 generalized.
 
 ## Experiment records
@@ -44,6 +45,23 @@ generalized.
    The array resolves npm package specs (registry or cached packages), not
    filesystem paths. The drop-in directory is the supported form for a local
    file.
+6. **Drop-in shim over generated build output removed by a checkout operation.**
+   A drop-in shim in `~/.config/opencode/plugins/` used
+   `export { default } from "file://<absolute-path-to-built-entrypoint>"`
+   where the target was a generated plugin file in a version-control-ignored
+   build output directory of a source checkout. Result: the plugin loaded for
+   some time. Then a checkout operation removed the build output directory.
+   The first load after that failed with a `WARN` `failed to load plugin` entry
+   whose `cause` was `ENOENT reading "<path>"`. Every later load repeated the
+   same cause with a new error reference. The checkout directory timestamp
+   changed at the first failure time. The same package version was published in
+   the registry. The recovery ran
+   `opencode plugin add <package-name>@<version>` and deleted the drop-in shim.
+   The next log entry for the plugin was an INFO `loading plugin` with the
+   entrypoint in the package cache. No further `failed to load plugin` entries
+   occurred for the plugin, and its setup restored the bundled payload. One
+   immediate `opencode plugin list` after the shim deletion still showed the
+   local drop-in row; the next query showed only the package spec row.
 
 ## Diagnostic commands
 
@@ -71,6 +89,16 @@ grep -h "loading plugin" <opencode-state-dir>/log/*.log | grep "<plugin-id>"
   and use `tooling-opencode-v2-invalid-server-plugin`.
 - No line at all: the loader never attempted the entrypoint. Check the mounting
   form against the decision table in the main skill.
+
+Find the recorded cause for an error reference:
+
+```bash
+grep "err_<reference>" <opencode-state-dir>/log/*.log
+```
+
+A cause of `ENOENT reading "<path>"` for a drop-in entry names an absent target
+file. If `<path>` is generated build output in a source checkout, use the
+drop-in build-output branch in the main skill.
 
 Check a directory entrypoint before you configure a reference to it:
 
