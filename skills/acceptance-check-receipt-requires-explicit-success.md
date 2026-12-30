@@ -1,9 +1,9 @@
 ---
 name: acceptance-check-receipt-requires-explicit-success
-description: "Require each acceptance or stop-rule check to print an explicit success or failure receipt. Use when: (1) a procedure, gate, or runbook says a check passes when it prints nothing, (2) a check wraps a command whose failure leaves empty stdout, such as an archive extract, a pipe into a hashing or diff tool, or a filtered listing, (3) a clean-worktree check must also prove no tracked, staged, or untracked leftover exists, (4) a documented path binding or citation must still exist at the committed revision, or (5) a receipt summarizes a set of records, such as release steps, jobs, or rows, and an empty or all-skipped set passes."
+description: "Require each acceptance or stop-rule check to print an explicit success or failure receipt. Use when: (1) a procedure, gate, or runbook says a check passes when it prints nothing, (2) a check wraps a command whose failure leaves empty stdout, such as an archive extract, a pipe into a hashing or diff tool, or a filtered listing, (3) a clean-worktree check must also prove no tracked, staged, or untracked leftover exists, (4) a documented path binding or citation must still exist at the committed revision, (5) a receipt summarizes a set of records, such as release steps, jobs, or rows, and an empty or all-skipped set passes, or (6) a read helper suppresses a command exit status and returns an empty collection for a failed read, and a subset, containment, or absence check passes on that empty collection."
 category: testing
 date: 2026-11-01
-version: "1.1.0"
+version: "1.2.0"
 user-invocable: false
 verification: verified-local
 tags:
@@ -24,6 +24,13 @@ tags:
   - step-ledger
   - partial-result
   - reused-evidence
+  - read-failure
+  - failure-sentinel
+  - exit-status
+  - empty-collection
+  - containment-check
+  - vacuous-pass
+  - test-double
 ---
 
 # Acceptance Check Receipt Requires Explicit Success
@@ -41,6 +48,10 @@ tags:
 A receipt that summarizes records follows the same rule. An empty record set,
 or a set in which every record was skipped or reused, is not a success.
 
+A programmatic read helper has a related branch. A failed read must return a
+failure value. It must not return an empty collection that a containment check
+accepts.
+
 ## When to Use
 
 - A procedure says "the check prints nothing when it passes", "silence means success", or "the cut stops when a check prints output".
@@ -49,8 +60,11 @@ or a set in which every record was skipped or reused, is not a success.
 - A documented path binding (a `git:<rev>:<path>` digest, a cited decision record, a `git show` target) must resolve at the committed revision.
 - A receipt summarizes a set of records (release steps, jobs, rows, or check results), and an empty set, an all-skipped set, or an unknown state passes.
 - A driver records an already-done step as skipped or reused, and the receipt treats that step as complete.
+- A helper wraps an external read with the command exit status suppressed (for example `check=False`), then converts missing output to an empty list, tuple, or set.
+- A verification predicate over that collection uses a subset, containment, or absence test, so an empty collection passes without proof that the read succeeded.
+- A test double returns the same empty collection for an unset field and for a failed read, so the tests cannot show the fail-open branch.
 
-Do not use this rule to make a check print noise on every run. The goal is one receipt per failure, and silence on success. For a record-set receipt, the set must contain at least one positive success record; a silent check does not make an empty set a pass.
+Do not use this rule to make a check print noise on every run. The goal is one receipt per failure, and silence on success. For a record-set receipt, the set must contain at least one positive success record; a silent check does not make an empty set a pass. When a read can validly return an empty collection, check the operation success status. Do not treat emptiness itself as failure.
 
 ## Verified Workflow
 
@@ -103,6 +117,35 @@ jq -e '.steps | length > 0 and all(.[]; . == "complete")' run/ledger.json
 
 A partial result is useful evidence: it names the steps that ran, the steps that were reused, and the steps that were skipped. It is not a complete receipt. When the executor can rerun the proof for a reused step, do that instead; see [runbook-step-chain-contract-validation](runbook-step-chain-contract-validation.md).
 
+### Read Failure Is Not an Empty Collection
+
+When a valid empty collection is possible, emptiness cannot be the failure signal.
+Keep a failure value and a valid empty result separate. Gate the failure value on
+the operation's explicit success status: the exit code, the response status, or
+the returned record.
+
+Apply these rules when a read helper returns a collection to a verification
+predicate:
+
+1. Check the operation success status in the read helper. On a non-zero exit or an unreadable response, log a warning and return the failure sentinel (`None` or an exception). Do not convert a failed read to `()`, `[]`, or an empty set.
+2. Reject the failure sentinel in the verifier before the predicate. For example, require `changed is not None` before `set(changed) <= allowed`. The subset and absence predicates are true for an empty collection.
+3. Keep a valid empty result. A read that reports success may return an empty collection when the contract permits it. Do not reject all empty results.
+4. Make the test double able to express failure. Return the sentinel for a failed or absent read, and require an explicit value for a valid empty result. Add one test in which the read fails and the verifier rejects it.
+5. Reject an unverified scope or reservation. A failed or truncated read that supplies the comparison set must stop the check.
+
+```python
+def read_paths_from_external_record(record_id):
+    result = run_read_command(record_id)  # the wrapper must not hide the exit status
+    if result.returncode != 0:
+        return None  # failure sentinel; not an empty tuple
+    return tuple(line for line in result.stdout.splitlines() if line.strip())
+
+def verify_within_scope(paths, allowed):
+    if paths is None:  # reject the failed read before the predicate
+        return False
+    return set(paths) <= set(allowed)  # a valid empty result still passes
+```
+
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
@@ -111,6 +154,7 @@ A partial result is useful evidence: it names the steps that ran, the steps that
 | 2 | Hash `git show rev:path` directly. | A missing blob gives empty input and the digest of the empty string. The record then shows a mismatch instead of an absence, and the absence fallback is unreachable. | Test the object first with `git cat-file -e` and return the absent value. |
 | 3 | Use `git diff --name-only HEAD` as the clean check. | The command lists tracked changes only. An untracked leftover worktree file passes. | Use `git status --porcelain --untracked-files=all --no-renames` and strip the status prefix. |
 | 4 | Count only known failure states. | The receipt treated every step state except `failed` and `running` as a pass. | An empty step map and a new `rolled-back` state both passed, and an already-done step was adoptable. | Require at least one `complete` record and allowlist every state. A reused step gives a partial result. |
+| 5 | Suppress the command error status and convert empty output to an empty collection, then validate with `set(result) <= allowed`. | A failed read yielded `()`. The subset check was vacuously true and accepted the unverified result. | Return `None` on a non-zero exit and reject `None` before the predicate. Make the test double return `None` on failure. |
 
 ## Results & Parameters
 
@@ -125,6 +169,11 @@ Record set      at least one record in the success state; every state complete
 Partial result  at least one complete record, plus a reused or skipped record
 Refused result  no complete record, or an unrecognized state
 Adoptable row   its own record is complete and the run is complete
+Read success    operation exit status is zero, or the response record is present
+Read failure    failure sentinel (None or raise); never an empty collection
+Verifier        reject the failure sentinel first, then apply the subset or absence test
+Valid empty     allowed only when the read reports success and the schema permits it
+Test double     separate values for unset, valid empty, and failed read
 ```
 
 ### Expected Output
@@ -132,6 +181,7 @@ Adoptable row   its own record is complete and the run is complete
 - Bad input: one receipt line on stdout, and the stop rule fires.
 - Good input: no output.
 - A missing git object: the record reports the absence value, not a hash mismatch.
+- A failed read: the helper returns the failure sentinel, and the verifier rejects it.
 
 ## Verified On
 
@@ -139,6 +189,7 @@ Adoptable row   its own record is complete and the run is complete
 | --------- | --------- | --------- |
 | Internal release procedure | A release-cut acceptance procedure with six review findings | Five fixes passed a staged harness of the changed blocks. See [notes](acceptance-check-receipt-requires-explicit-success.notes.md). |
 | Release rehearsal driver (generalized) | Empty, reused, and unknown step states against fake executables, 2026-11 | The empty and reused cases failed closed; no live lane was touched. |
+| Stage-verification review (generalized) | A read helper suppressed the command exit status and returned an empty tuple for a failed read; a containment check accepted it. | A fake command runner with a non-zero exit reproduced the fail-open branch. The corrected branch has not yet run in a merged change. |
 
 ## References
 
