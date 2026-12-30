@@ -1,10 +1,10 @@
 ---
 name: cli-flag-validation-prevent-silent-noop
 license: BSD-3-Clause
-description: "CLI flag validation at parse time to prevent silent no-ops. When a flag value is incompatible with the selected backend (e.g., --approval with --agent=claude), reject it at parse time with a clear error message describing the constraint from the backend's perspective. Use when: (1) designing CLI tools that support multiple backends with different feature sets, (2) discovering that a flag value silently no-ops for one backend but not another, (3) operators pass incompatible flag combinations without realizing they're being ignored."
+description: "Prevent CLI options from becoming silent no-ops for a selected backend. Use when: (1) a flag value is unsupported by one backend, (2) a unified option accepts components that one execution branch drops, (3) tests cover one backend branch while another branch omits the value, or (4) an identifier flag can act on the wrong object type."
 category: tooling
-date: 2026-06-08
-version: "1.1.0"
+date: 2026-12-30
+version: "1.2.0"
 user-invocable: false
 verification: verified-local
 tags:
@@ -12,274 +12,168 @@ tags:
   - cli
   - flag-validation
   - silent-no-op
-  - agent
+  - silent-drop
   - backend-compatibility
-  - issue-vs-pr
+  - multi-backend
+  - option-forwarding
+  - provider-boundary
   - fail-open
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/cli-flag-validation-prevent-silent-noop.history"
 history-cleanup-date: "2026-09-20"
 ---
 
-# CLI Flag Validation - Prevent Silent No-Op
+# CLI Flag Validation and Supported Option Forwarding
 
 ## Overview
 
 | Field | Value |
 |-------|-------|
-| **Date** | 2026-06-08 (v1.1.0; originally 2026-06-05) |
-| **Objective** | Prevent operators from passing flag values that silently no-op for a selected agent/backend. Flag incompatibilities must be caught at parse time with a clear error message describing which backend honors the flag, not which one doesn't. |
-| **Outcome** | Solution implemented in ProjectHephaestus issue #773: `validate_agent_flags()` at parse time in `main()` rejects incompatible flag values for --agent=claude before any operations run. All tests pass (verified-local); CI validation pending. |
-| **Verification** | verified-local - Unit tests verify all rejection cases + regression guard for valid combinations like --sandbox=read-only |
+| **Date** | 2026-12-30 (v1.2.0; originally 2026-06-08) |
+| **Objective** | Prevent a CLI option from becoming a silent no-op. Reject values that the selected backend does not support. Forward supported components through each backend execution branch. Prove each branch at its provider boundary. |
+| **Outcome** | Parse-time rejection behavior was verified in local tests. A later multi-backend CLI review found a second branch: the parser accepted a supported model component, stored it in a request, and one backend branch omitted it before provider execution. |
+| **Verification** | `verified-local` for the parse-time rejection and behavior tests. The supported-but-dropped branch was established by source inspection and a mocked provider-boundary probe. |
 
 ## When to Use
 
-Trigger phrases that should route to this skill:
-
-- "Operator passed --flag with --agent=claude but the flag silently no-ops"
-- "Flag value works with agent X but not agent Y"
-- "Prevent silent failure of incompatible flags"
-- "CLI tool with multiple backends and different feature sets"
-- "Designing an agent/backend selection CLI"
-- "Flag validation at parse time"
-- "Silent no-op flag combinations"
-- "Operators pass PR numbers to a flag that expects issue numbers and the tool fails open and acts on the wrong object, or emits a confusing retry cascade instead of a clear error"
-
-Situations:
-
-- Building or maintaining a CLI that supports multiple agents/backends (e.g., claude vs codex)
-- Discovering via testing or operator complaints that certain flag values work for one backend but silently ignored for another
-- Wanting to fail fast with a clear error instead of silently accepting incompatible combinations
-- Refactoring a CLI to add backend selection and need to handle per-backend constraints
+- A CLI supports multiple backends, and one backend does not support a flag value.
+- One unified flag accepts several components, such as backend, model, and effort.
+- A backend branch stores a parsed component in a request object but does not pass it to the final subprocess command or provider call.
+- CLI tests pass for one backend while a sibling backend branch silently drops a supported component.
+- A backend accepts the base component but rejects or ignores a subordinate component, such as an effort selector.
+- An identifier flag accepts the wrong object type during resolution and can act on that object instead of failing.
 
 ## Verified Workflow
 
-> Apply this pattern when you discover a flag value that is incompatible with one or more agents. Validate at parse time in main() to prevent the silent no-op.
-
 ### Quick Reference
 
-**Data structure** (module-level, per-agent tuple of tuples):
+Classify the value before you select the repair:
 
-```python
-# Flag values that silently no-op when --agent=claude is selected.
-# Structure: (args_attr_name, cli_flag_name, frozenset_of_noop_values)
-_CLAUDE_NOOP_VALUES: tuple[tuple[str, str, frozenset[str]], ...] = (
-    ("approval", "--approval", frozenset({"untrusted", "on-request"})),
-    ("sandbox", "--sandbox", frozenset({"danger-full-access"})),
-)
+```text
+selected backend does not support the value
+    -> reject at the parse boundary with a clear error
+
+selected backend supports the value but its branch omits it
+    -> repair that branch and forward the value to the provider boundary
+
+selected backend supports the base value but not a subordinate part
+    -> remove only the unsupported part; forward the supported base value
 ```
 
-**Validation function** (call in main() after parse_args but before operations):
+Show the forwarding difference in the branch contract:
 
 ```python
-def validate_agent_flags(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    """Reject flag values that the selected agent does not honor.
+# Wrong: the request holds the model, but one provider branch omits it.
+if provider == "provider_a":
+    resume_a(session_id, model=request.model)
+elif provider == "provider_b":
+    resume_b(session_id)  # request.model is silently lost
 
-    Only fires when the operator EXPLICITLY passed --agent=<backend>.
-    When --agent is omitted, resolve_agent() will auto-detect at run time.
-    """
-    if args.agent != "claude":
-        return
-    offending: list[str] = []
-    for attr, flag, noop_values in _CLAUDE_NOOP_VALUES:
-        value = getattr(args, attr)
-        if value in noop_values:
-            offending.append(f"{flag}={value}")
-    if offending:
-        parser.error(
-            "--agent=claude does not honor "
-            + ", ".join(offending)
-            + " (these flag values only apply to --agent=codex)"
-        )
+# Right: map the parsed component into each provider boundary.
+if provider == "provider_a":
+    resume_a(session_id, model=request.model)
+elif provider == "provider_b":
+    resume_b(session_id, model=request.model)
 ```
 
-**Call in main()**:
+### Suggested Approach
 
-```python
-def main(argv: list[str] | None = None) -> int:
-    """Run the agent stage command-line interface."""
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    validate_agent_flags(parser, args)  # <-- Validate BEFORE operations
-    exit_code = run_agent(args)
-    if args.json:
-        emit_json_status(exit_code, ...)
-    return exit_code
-```
+1. **Classify the no-op.** Test the actual provider boundary for the selected backend. Do not decide from the parser or request schema alone. Use one of these two repair paths:
+   - **Unsupported value:** The backend cannot honor the value. Reject it at parse time or at the earliest resolution boundary. Name the selected backend and the unsupported option.
+   - **Supported component that is dropped:** The parser and contract allow the value, but the execution branch omits it. Repair the branch. Do not reject a supported value as incompatible.
 
-### Detailed Steps
+2. **Trace the parsed value through every layer.** Follow the value from argument parsing to request construction, branch dispatch, and final command arguments or provider call options. A value stored in a request object is not proof that the provider receives it. A provider helper that has no parameter for the value cannot forward it.
 
-1. **Identify incompatible flag values by agent.**
-   When testing or reviewing the CLI tool, discover which flag values work for which backends. Document them:
-   - `--approval=untrusted`: only works for agent=codex; silently no-op for agent=claude
-   - `--approval=on-request`: only works for agent=codex; silently no-op for agent=claude
-   - `--sandbox=danger-full-access`: only works for agent=codex; agent=claude has no notion of "danger-full-access"
-   - `--sandbox=read-only`: WORKS for agent=claude (run_claude_text:125 gates --permission-mode on it); NOT a no-op
+3. **Forward the supported base component.** A backend can use the base value and ignore a subordinate value. For example, a backend can accept a base model and ignore an effort selector. Remove only the unsupported subordinate part. Forward the base model with the provider's native option. Do not discard the full selection because of one unsupported part.
 
-2. **Use a data-driven approach with per-flag frozensets.**
-   Do NOT use flat conditionals like:
+4. **Use data-driven unsupported values.** Store unsupported values per backend and per option. Do not write one flat condition for every option or backend.
+
    ```python
-   if args.agent == "claude" and args.approval != "never":
-       parser.error(...)
-   ```
-   Instead, define a tuple of tuples at module level listing (attribute_name, flag_name, frozenset_of_noop_values).
-   This makes it easy to add new agents/backends in the future without rewriting the validation logic:
-   - Extend the tuple for each new agent
-   - Keep the logic generic and reusable
+   UNSUPPORTED = {
+       "backend_a": {
+           "--approval": frozenset({"untrusted", "on-request"}),
+           "--sandbox": frozenset({"full-access"}),
+       },
+   }
 
-3. **Describe the constraint from the AGENT'S perspective, not from other agents.**
-   **BAD**: "--agent=codex honors --approval (claude does not)"
-   **GOOD**: "--agent=claude does not honor --approval (only applies to --agent=codex)"
-   Why? When you add agent=grok or agent=sonnet in the future, you don't want to rewrite the error message. The constraint belongs to the agent you're validating, not to all the other agents. The future maintainer only needs to update the claude block, not update the codex/grok/sonnet messages.
-
-4. **Validate at parse time, BEFORE operations run.**
-   Call `validate_agent_flags(parser, args)` in `main()` immediately after `parse_args()` but before `run_agent()` or any other function. This ensures:
-   - The invalid combination is caught and reported before wasted work
-   - The error message mentions the flag name with `--` prefix (familiar to operators)
-   - Stack trace points to parse time, not buried in agent execution
-
-5. **Reject ONLY the values that actually no-op, not all non-defaults.**
-   **BAD**: Reject `--sandbox=*` because the agent doesn't support sandbox in general.
-   **GOOD**: Reject ONLY `--sandbox=danger-full-access`; allow `--sandbox=read-only` because it IS honored.
-   This is a regression guard: if you over-restrict, you block valid combinations.
-
-6. **Test all three cases: rejected no-op, allowed valid values, unaffected other agents.**
-   ```python
-   def test_main_rejects_danger_full_access_sandbox_with_claude_agent(...):
-       """--sandbox=danger-full-access silently no-ops on claude; must error."""
-       argv = [..., "--agent", "claude", "--sandbox", "danger-full-access"]
-       with pytest.raises(SystemExit) as exc:
-           agent_stage.main(argv)
-       assert "--sandbox=danger-full-access" in capsys.readouterr().err
-
-   def test_main_allows_read_only_sandbox_with_claude_agent(...):
-       """--sandbox=read-only IS honored and must NOT be rejected."""
-       argv = [..., "--agent", "claude", "--sandbox", "read-only"]
-       assert agent_stage.main(argv) == 0  # Success, not error
-
-   def test_main_allows_approval_with_codex_agent(...):
-       """Codex honors --approval; validation must not fire for codex."""
-       argv = [..., "--agent", "codex", "--approval", "on-request"]
-       assert agent_stage.main(argv) == 0  # Success
+   def reject_unsupported(parser, args):
+       unsupported = UNSUPPORTED.get(args.backend, {})
+       for option, values in unsupported.items():
+           if getattr(args, option.removeprefix("--")) in values:
+               parser.error(f"--backend={args.backend} does not honor {option}")
    ```
 
-### Proposed: reject PR numbers passed to an issue-only flag (NOT YET IMPLEMENTED)
+5. **Describe the constraint from the selected backend.** Write “`--backend=backend_a` does not honor `--option=value`.” Do not write the error from a sibling backend's perspective. That wording becomes stale when a new backend is added.
 
-> **Status: PROPOSAL — verified-local FAILURE, unverified FIX.** The failure
-> below was observed live across THREE separate ProjectHephaestus
-> `hephaestus-automation-loop --issues` runs. The validation described here is
-> the *recommended* fix per this skill's own fail-fast principle, but it is **not
-> yet implemented** in the loop. Treat the code shape below as a design sketch.
+6. **Validate before work.** Run unsupported-value rejection immediately after parsing and before any operation, subprocess, network call, or side effect. For identifier flags, validate the object type during resolution and before any mutation. If the identifier resolves to the wrong type, stop with a clear message. Do not retry and then act on that object.
 
-**Observed failure** (`hephaestus-automation-loop --issues 996,997` where 996/997
-are PRs, not issues):
+7. **Reject only values that are truly unsupported.** Keep a regression test for a supported value on the same backend. Over-restricting valid combinations is a different silent failure.
 
-1. **Confusing failure cascade.** The per-issue GraphQL resolver runs
-   `gh api graphql ... repository.issue(number: 996)`, which returns
-   `gh: Could not resolve to an Issue with the number of 996`. The
-   `issue(number:)` GraphQL node resolves issues ONLY, not PRs — unlike
-   `gh issue view N`, which silently falls back to a PR with that number (a
-   misleading CLI-vs-GraphQL inconsistency). Result: a wall of retry/backoff
-   ERROR lines (5 attempts each, exponential backoff) per number per phase.
-2. **WORSE — silent wrong-action (the real hazard).** After the resolve errors,
-   the loop FAILS OPEN and acts on the number as if it were an issue anyway: it
-   `Posted comment to issue #996` (actually PR #996) and invoked
-   `agent=planner issue=996` / `agent=plan-reviewer-r1`. Confirmed: it posted a
-   planner `# Implementation Plan` comment AND a `## Plan Review` comment onto
-   **PR #996**. Passing PR numbers pollutes the wrong GitHub object instead of
-   failing.
+8. **Test each backend branch at its own boundary.** Use distinct values on each branch so a misrouted value cannot pass by coincidence. Patch or fake the final command builder or provider boundary. Assert the received argument or option, not only the request object. Cover these cases:
+   - Each backend branch receives the supported component.
+   - A backend that ignores a subordinate component omits only that component and keeps the base component.
+   - The omitted option preserves its configured default.
+   - An unsupported combination fails before work starts.
+   - A supported value on the same backend still succeeds.
 
-**Adjacent usability gotcha**: `--issues` is COMMA-delimited (`--issues 725,711`),
-NOT space-delimited. `--issues 725 711` fails argparse with
-`unrecognized arguments: 711`.
+9. **Use a boundary probe to confirm a suspected drop.** Call the public entry point with fake provider executors. Record the parsed selection, the request field, the provider call arguments, and the provider helper signature. A request field with no value in the provider call or no provider parameter proves a silent drop.
 
-**Proposed validation** at the loop's issue-resolution step (where
-`prefetch_issue_states` / the batch `issue(number:)` query runs) — detect numbers
-that do not resolve to an issue, check whether each is a PR, and ABORT with a
-clear message instead of retrying 5x and then acting on the PR:
-
-```python
-def validate_issue_numbers(numbers: list[int]) -> None:
-    """Abort if any --issues value is actually a PR, not an issue.
-
-    PROPOSAL — applies the same fail-fast-at-resolution-time principle this
-    skill teaches. Run this where issue states are first resolved, BEFORE any
-    planner/reviewer comment is posted.
-    """
-    for n in numbers:
-        if issue_resolves(n):  # repository.issue(number:n) succeeded
-            continue
-        # Not an issue. Is it a PR? `gh pr view N --json number` resolves PRs.
-        if is_pull_request(n):  # `gh pr view N --json number` returned 0
-            linked = linked_issue_for_pr(n)  # may be None
-            hint = f" Did you mean its linked issue #{linked}?" if linked else ""
-            raise SystemExit(
-                f"#{n} is a pull request, not an issue.{hint} "
-                "Pass ISSUE numbers to --issues (comma-separated)."
-            )
-        raise SystemExit(f"#{n} does not resolve to an issue or PR.")
-```
-
-This is the same fail-fast-at-parse/resolution-time principle the skill already
-teaches: reject incompatible input with a clear message describing the
-constraint, rather than retrying then silently acting on the wrong object.
+The identifier-type rule is a proposed guard unless an implementation and behavior test cover it. Keep the proposal label until evidence shows the guard runs before side effects.
 
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
 |---------|----------------|---------------|----------------|
-| Over-restricting all non-default flag values | When discovering --sandbox didn't work with claude, rejected all --sandbox values (not just danger-full-access) | Blocked valid --sandbox=read-only, which IS honored by run_claude_text (runtime.py:125 gates --permission-mode on it). Caused regression that silently broke legitimate use cases. | Only reject the SPECIFIC values that no-op. Use frozensets per flag to enumerate the exact noop values. Verify each value individually in runtime before deciding it's a no-op. |
-| Asserting "codex honors X but claude doesn't" in error messages | Error message: "--approval only applies to agent=codex (claude does not honor it)" | When the codebase adds agent=sonnet or agent=grok in the future, the error message becomes inaccurate. Maintainer must rewrite it. The constraint logically belongs to claude, not to codex's capabilities. | Describe constraint from the agent being validated: "--agent=claude does not honor --approval (these flag values only apply to --agent=codex)". This remains maintainable as new backends are added — the claude block doesn't change; you just add new blocks for grok/sonnet. |
-| Validating late, inside run_agent() or run_claude_text() | Checked compatibility inside the agent function after significant setup (repo root resolution, file I/O, etc.) | Invalid flag combinations discovered late, after wasted work. Error message buried in stack trace. Operators see a confusing failure deep in the call stack instead of a clear parse-time rejection. | Validate at parse time in main() immediately after parse_args(). Early rejection, clear error, no wasted work. |
-| Flat conditional checks without data structure | Validation logic: `if args.agent == "claude" and args.approval != "never": parser.error(...)` | Hard to extend to new backends or flag values. Logic scattered across multiple if-statements. Adding agent=grok requires finding and updating every compatibility check. | Use a tuple-of-tuples data structure per agent listing (attr, flag, noop_values). Loop over it generically. Adding a new agent is a single data entry, not scattered code changes. |
-| Passed PR numbers to `--issues` / let unresolved numbers fall through | Operators ran `hephaestus-automation-loop --issues 996,997` where 996/997 are PRs, not issues; the loop let the unresolved numbers fall through its issue-resolution step | `repository.issue(number:)` GraphQL resolves issues ONLY (unlike `gh issue view N`, which silently falls back to a PR), so each PR number produced a 5-attempt retry/backoff ERROR cascade per phase — then the loop FAILED OPEN and posted planner `# Implementation Plan` and `## Plan Review` comments onto the PR itself (PR #996). Observed across 3 runs. | Validate at resolution time: if a number isn't an issue, check whether it's a PR (`gh pr view N --json number`) and ABORT with a clear "that's a PR, did you mean its linked issue #N" message instead of retrying then acting on the wrong object. Also note `--issues` is comma-delimited (`725,711`), not space-delimited (`725 711` fails argparse). FIX is a proposal, not yet implemented. |
+| Over-restricting all non-default values | Rejected every value of an option for one backend after finding one unsupported value | Blocked a valid value that the same backend honored | Reject only the specific unsupported values. Test each value and keep a valid-value regression case. |
+| Describing the constraint through another backend | The error said one sibling backend honors the option while the selected backend did not | The message becomes incorrect when a backend is added or removed | State the constraint from the selected backend's perspective. |
+| Validating late inside provider execution | Compatibility checks ran after setup and wasted work | Operators saw a deep failure instead of a clear parse-time error | Reject unsupported values before operations. |
+| Flat per-option conditionals | Every backend added another scattered condition | New backends required edits at several sites and one site was missed | Store unsupported values in one data structure keyed by backend and option. |
+| Assuming a request field reaches the provider | A unified parser stored the model reference in a request, and one branch forwarded it | A sibling branch called its provider resume helper with no model parameter, so the selected base model had no effect while tests stayed green | Trace the value to the final subprocess arguments or provider options. Test every backend branch at its boundary. |
+| Testing only the branch that honors the new component | New tests covered the provider branch that accepted and forwarded the full selection | The test suite had no case for the sibling provider branch, so it did not detect the silent drop | A passing test for one provider branch cannot prove another branch forwards the value. Add a distinct-value test for each branch. |
+| Dropping the full selection when one part is unsupported | A backend ignored the effort part, so the code omitted the whole model reference | The backend also lost the supported base model, and every call used its default model | Remove only the unsupported part. Forward the supported base value. |
+| Letting a wrong identifier type fall through | An identifier resolver failed for one object type and later acted on that identifier anyway | The command retried and then changed the wrong object type | Validate the identifier type at resolution and stop before side effects. This guard remains a proposal until it is implemented and tested. |
 
 ## Results & Parameters
 
-### Implementation Details
+### Configuration
 
-**Location**: `hephaestus/automation/agent_stage.py`
+```yaml
+unsupported_values:
+  backend_a:
+    --approval: [untrusted, on-request]
+    --sandbox: [full-access]
+  backend_b: {}
 
-**Changes made**:
-1. Added module-level `_CLAUDE_NOOP_VALUES` tuple documenting which flag values no-op for claude
-2. Implemented `validate_agent_flags(parser, args)` function
-3. Called `validate_agent_flags(parser, args)` in `main()` after `parse_args()` but before `run_agent()`
-
-**Test coverage**: 5 new test functions in `tests/unit/automation/test_agent_stage.py`
-- `test_main_rejects_approval_flag_with_claude_agent` — rejection of no-op values
-- `test_main_rejects_danger_full_access_sandbox_with_claude_agent` — rejection of sandbox no-op value
-- `test_main_allows_read_only_sandbox_with_claude_agent` — regression guard for valid --sandbox=read-only
-- `test_main_allows_default_flags_with_claude_agent` — defaults must pass
-- `test_main_allows_approval_with_codex_agent` — validation must not fire for other agents
-
-### Error message example
-
-When operator runs:
-```bash
-hephaestus-automation-loop agent_stage --prompt-file p.md --repo-root . --agent claude --approval on-request
+selection_mapping:
+  input: "model:effort"
+  backend_a:
+    forward: [model]
+    ignore: [effort]
+    command_args: ["--model", "<model>"]
+  backend_b:
+    forward: [model, effort]
+    provider_options:
+      model: "<model>"
+      effort: "<effort>"
 ```
 
-Output:
-```
-usage: agent_stage [-h] --prompt-file PROMPT_FILE [--repo-root REPO_ROOT] ...
-agent_stage: error: --agent=claude does not honor --approval=on-request (these flag values only apply to --agent=codex)
-```
+### Expected Output
 
-Exit code: 2 (argparse.ArgumentParser.error calls sys.exit(2))
-
-### Verification command
-
-Run unit tests to verify all three cases:
-
-```bash
-pixi run pytest tests/unit/automation/test_agent_stage.py::test_main_rejects_approval_flag_with_claude_agent -v
-pixi run pytest tests/unit/automation/test_agent_stage.py::test_main_allows_read_only_sandbox_with_claude_agent -v
-pixi run pytest tests/unit/automation/test_agent_stage.py::test_main_allows_approval_with_codex_agent -v
-```
-
-All tests pass locally.
+- An unsupported backend value fails before work and names the selected backend and option.
+- Each supported backend branch receives the selected base component at its provider boundary.
+- A backend omits only the subordinate component that it does not support.
+- A branch that drops a supported component fails its boundary test.
+- An omitted option keeps the backend's configured default.
+- A wrong-type identifier stops during resolution before any side effect, when that guard is implemented.
 
 ## Verified On
 
 | Project | Context | Details |
 |---------|---------|---------|
-| ProjectHephaestus | Issue #773 / Commit 7f24c89 | `hephaestus/automation/agent_stage.py`: `validate_agent_flags()` function added at parse time in `main()`; 5 test functions cover rejection, allowed-values regression guard, and cross-agent compatibility. Verified-local (all unit tests pass; CI validation pending). |
+| An internal Python agent CLI | Parse-time rejection of backend-incompatible values | Local unit tests covered rejected values, an allowed value on the same backend, defaults, and an unaffected backend. |
+| An internal multi-backend session CLI | Review-time provider-boundary probe for a unified selection option | The parser accepted a base model and effort, stored the model reference in the request, and one branch forwarded it. A sibling branch accepted the selection but called its provider resume helper without a model parameter. Tests covered the forwarding branch and a bare selection only. This was read-only review evidence, not an applied implementation change. |
+
+## References
+
+- [Test doubles must assert the requested command contract](testing-fake-output-asserts-requested-format.md) — assert boundary inputs instead of only checking that a caller produced a request.
+- [Discovery-backed CLI contract sweeps](testing-parametrized-console-script-test-incomplete-implementation.md) — exercise shared CLI contracts across every discovered entry point or branch.
+- [Honor the CLI JSON flag](cli-json-flag-emitter-selection-status-vs-data.md) — another registered option that becomes a silent no-op when its handler never reads it.
