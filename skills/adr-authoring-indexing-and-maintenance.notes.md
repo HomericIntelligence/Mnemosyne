@@ -14,6 +14,7 @@ archived only in history.
 | Cross-repository citation correction | [Immutable source at batch base](https://github.com/HomericIntelligence/Mnemosyne/blob/d377a8924aff84e5cc193b720130b4c57e38c5c3/skills/adr-authoring-indexing-and-maintenance.md) | verified-local |
 | Four-digit Nygard records and bidirectional guard | [Immutable source at batch base](https://github.com/HomericIntelligence/Mnemosyne/blob/d377a8924aff84e5cc193b720130b4c57e38c5c3/skills/adr-authoring-indexing-and-maintenance.md) | verified-local |
 | Pre-implementation automation architecture skeleton | [Immutable source at batch base](https://github.com/HomericIntelligence/Mnemosyne/blob/d377a8924aff84e5cc193b720130b4c57e38c5c3/skills/adr-authoring-indexing-and-maintenance.md) | verified-ci |
+| Cited-baseline supersession check | Bound-revision read-only review | verified-local |
 
 ## Core Maintenance Cases
 
@@ -39,6 +40,19 @@ An Odysseus ADR draft asserted ADR-015 and ADR-016 based on plans and external d
 contained only ADRs 001–009. The corrected record cited implementation commits and exact internal-doc
 lines, and qualified the unverified numbers as labels used by external documentation. Because the
 record would become append-only, the claim inventory was checked before acceptance.
+
+## Cited-Baseline Supersession Case
+
+A review task bound to one revision checked a recovery proposal that cited three accepted records as
+the baseline for a plan. Each cited record file kept `Status: Accepted`, because accepted records
+are immutable. The index rows recorded that two records were superseded by a later record and that
+the third was superseded in part by two later records: one boundary and one clause. Each later
+record named the superseded boundary or clause in its `Supersedes` or `Supersedes in part` field.
+
+A check that reads only the cited record’s own status line accepts a stale baseline. The check that
+finds the supersession reads the index row status text and the later records that name the cited
+record. The same plan also hardcoded a new record number that the index already assigned; repository
+policy assigns the next available number when the record is created, not in the plan.
 
 ## Tracked-Symbol and Guard Case
 

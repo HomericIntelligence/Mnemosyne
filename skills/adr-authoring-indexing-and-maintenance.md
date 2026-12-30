@@ -1,9 +1,9 @@
 ---
 name: adr-authoring-indexing-and-maintenance
-description: "Create or maintain architecture decision records when index entries, status, implementation claims, or cross-repository references drift; use the freeze rule when a migration retires process policy from a frozen ADR store."
+description: "Create or maintain architecture decision records when index entries, status, implementation claims, or cross-repository references drift; verify whole and clause-level supersession in the index and later records before you accept a cited baseline or supersession target; use the freeze rule when a migration retires process policy from a frozen ADR store."
 category: documentation
 date: 2026-07-04
-version: "2.2.0"
+version: "2.3.0"
 verification: mixed
 license: BSD-3-Clause
 user-invocable: false
@@ -17,6 +17,8 @@ tags:
   - membership-guard
   - frozen-store
   - process-policy-migration
+  - supersession-status
+  - cited-baseline
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/adr-authoring-indexing-and-maintenance.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -50,6 +52,8 @@ changelog are in [history](https://github.com/HomericIntelligence/Mnemosyne/blob
   boundaries without pretending the runtime already exists.
 - A program moves process policy toward contributor and agent guides and must freeze the ADR store
   while an independently gated closeout still cites the records.
+- A plan, review, or recovery proposal cites an accepted record as its baseline, or names it as the
+  record that a new record supersedes.
 
 ## Decision Rules
 
@@ -84,6 +88,15 @@ changelog are in [history](https://github.com/HomericIntelligence/Mnemosyne/blob
     A deleted or renamed page breaks the index set equality and the documentation build. A freeze
     note belongs in an existing page when the navigation config is a control path that the task may
     not edit, because a new page that is absent from the navigation fails a strict build.
+13. **Read supersession from the index and the later records.** Accepted records can be immutable,
+    so the cited record keeps `Status: Accepted` after a later record supersedes it in whole or by
+    clause. The index row status text and the later record’s `Supersedes` or `Supersedes in part`
+    field give the supersession. Before you accept a plan, proposal, or new record that cites a
+    record as its baseline or supersession target, read the index row and find the later records
+    that name it. A superseded record is not the live baseline, and a new record names only the
+    clause that is still in force. Check a hardcoded new record number against the index. A
+    repository that allocates the next available number at implementation time does not reserve a
+    number in a plan.
 
 ## Verified Workflow
 
@@ -118,11 +131,17 @@ git log --oneline -- <claimed-path>
 git -C <dependency> log --oneline --all -- <path>
 rg -n 'ADR-[0-9]+|<claim-keyword>' docs/adr <dependency>/AGENTS.md <dependency>/CLAUDE.md
 gh pr view <child-pr> --json state,mergedAt,headRefOid
+rg -n '<record-id>' docs/adr/README.md            # index row status text
+rg -n 'Supersedes.*<record-id>' docs/adr/*.md     # later records that supersede it
 ```
 
 Verify the audit’s characterization too. A cited line can be current while its prose summary is
 wrong (for example, describing a three-provider union as dual-provider). Record the immutable SHA
 or file:line used for cross-repository evidence.
+
+Read supersession for each cited record from the index row status text and from the later records
+that name it. Do not use only the cited record’s own `Status` line: an immutable accepted record
+keeps `Status: Accepted` after a later record supersedes it in whole or by clause.
 
 ### 3. Author or update the ADR
 
@@ -177,8 +196,10 @@ do not add unrelated redesign prose.
 
 ### 4. Maintain the index and directory descriptions
 
-Read title, status, and date from the ADR itself; never infer them from the filename. Insert one row
-in numeric order using the exact local table shape:
+Read title, date, and the record’s own status from the ADR itself; never infer them from the
+filename. The own status can stay `Accepted` when accepted records are immutable, so read
+supersession from the index row status text and the later records (Decision Rule 13). Insert one
+row in numeric order using the exact local table shape:
 
 ```markdown
 | [ADR-NNN](ADR-NNN-<slug>.md) | Title | Status | YYYY-MM-DD |
@@ -295,12 +316,15 @@ verified implementation commit.
 | Failure 10 | Abbreviate ROUTES inconsistently | Breaks search and cross-reference | Use full stable identifiers everywhere |
 | Failure 11 | Cite a partial line range | Omits part of the claimed artifact | Read and cite the complete range |
 | Failure 12 | Reformat unrelated ADR prose | Expands review surface and risks frozen drift | Make the smallest policy-compliant edit |
+| Failure 13 | Trust the cited record’s own `Status` line | The cited record said `Accepted`, so it looked like the live baseline | The index row and later records held the supersession, in whole or by clause | Read the index row status text and the later `Supersedes` fields before you accept a baseline or supersession target |
+
 ## Results & Parameters
 
 | Parameter | Contract |
 | --- | --- |
 | Format | Match repository-local filename, title, metadata, and section case |
 | Accepted record | Append-only or superseded according to local policy |
+| Supersession state | Read the index row status text and the later records’ `Supersedes` fields, not only the cited record’s own `Status` line |
 | Cross-repo claim | Verified file/commit/line, otherwise explicitly qualified |
 | Epic state | Completion language only for work present on documented base |
 | Index guard | Exact README-link set equals on-disk ADR set |
