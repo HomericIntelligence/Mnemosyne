@@ -74,3 +74,25 @@ capacity checks, profile export, model-load document generation,
 the environment-surface allowlist, and formatter and linter checks. The hosted
 CI run passed all required checks. Exact commands, counts, names, and
 identifiers are omitted because they identify the source repository.
+
+## Prepare-time default-engine outage and recovery
+
+A later prepare-time configuration sync changed the default engine of three
+live cookbooks before cutover while the previous gateway continued to serve.
+The pool pins, running replicas, gateway generation, and active release stayed
+unchanged. Default-route inference for the affected models returned
+`model_starting` or `model_start_unavailable`, while sibling models continued
+to serve. The gateway selected the new default engine and excluded the healthy
+previous-engine workers from its routable set. Holder-managed replicas still
+served, so zero classic `live`, `ready`, and `jobs` counters were not outage
+evidence.
+
+Recovery restored only the previous engine values. It did not adopt the pool
+config, restart a pool or gateway, alter model JSON owned by an administrator,
+change a pin, or cancel a job. Default-route probes then returned HTTP 200 for
+all affected models, and the no-replica refusal counter stopped increasing.
+The restored files did not match the full predecessor hashes because unrelated
+candidate edits remained; the effective default engine was the recovery
+condition, not full-file rollback. A subsequent prepare with the same
+candidate would reapply the bad default and must wait for the corrected
+candidate and validation.
