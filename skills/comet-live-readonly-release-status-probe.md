@@ -1,13 +1,13 @@
 ---
 name: comet-live-readonly-release-status-probe
 license: BSD-3-Clause
-description: "Probe a live Comet deployment read-only and produce a green/orange/red status matrix for components and release stages. Use when: (1) validating a deployed Comet release without mutating cluster state, (2) building per-component health evidence for `comet` / `comet-admin` / `comet-service`, (3) deciding whether a live failure needs a new issue or a comment on an existing owner, (4) the environment mixes a public client with operator tooling and selector state can be poisoned, (5) the installed public client fails or writes an old file name, but the default branch already holds a fix: compare the deployed client build revision with the branch before you change code, (6) a deployed tree contains the fix, but live behavior still uses an old generated configuration artifact (bundle, port map, rendered script, or record): compare the live artifact generation with the producer, reissue through its owner, and restart the consumer."
+description: "Probe a live Comet deployment read-only and produce a green/orange/red status matrix for components and release stages. Use when: (1) validating a deployed Comet release without mutating cluster state, (2) building per-component health evidence for `comet` / `comet-admin` / `comet-service`, (3) deciding whether a live failure needs a new issue or a comment on an existing owner, (4) the environment mixes a public client with operator tooling and selector state can be poisoned, (5) the installed public client fails or writes an old file name, but the default branch already holds a fix: compare the deployed client build revision with the branch before you change code, (6) a deployed tree contains the fix, but live behavior still uses an old generated configuration artifact (bundle, port map, rendered script, or record): compare the live artifact generation with the producer, reissue through its owner, and restart the consumer, (7) a production admin sweep has mutation-gated leaves, deferred reads, or evidence writes and needs separate command-contract and release-health verdicts."
 category: testing
 date: 2026-10-22
-version: "1.3.0"
+version: "1.4.0"
 user-invocable: false
 verification: verified-local
-tags: [comet, live-probe, read-only, status-matrix, deployment-context, sysexits, "401", "408", manifest-perms, issue-triage, stale-generated-artifact, live-configuration, reissue, consumer-restart]
+tags: [comet, live-probe, read-only, status-matrix, deployment-context, sysexits, "401", "408", manifest-perms, issue-triage, stale-generated-artifact, live-configuration, reissue, consumer-restart, admin-sweep, mutation-boundary, coverage-accounting, evidence-writing]
 ---
 
 # Comet Live Read-Only Release Status Probe
@@ -26,6 +26,11 @@ resolve from a deployment-context path. Mixing the two environments — or a
 stale context path — produces failures that look like product defects but are
 probe defects.
 
+A later production-admin preparation added a second discipline: classify the
+effect of each exact invocation, and report command coverage separately from
+release health. Only its two administrator access probes ran; the full sweep
+stayed deferred.
+
 ## When to Use
 
 Use this skill when one of these conditions applies:
@@ -38,6 +43,7 @@ Use this skill when one of these conditions applies:
   stale (for example a `COMET_DEPLOYMENT_CONTEXT` that points at a retired
   release).
 - A read-only sweep or validation tool in the same family refuses to start at all, rather than misrouting, when any reserved-prefix variable is set in the shell, even one unrelated to its own target.
+- A production admin sweep includes mutation-gated leaves, reads that need exact inputs, or commands that create evidence records. You must define what the read-only boundary and full coverage mean before the run.
 - A live gateway is available and you must classify 401/404/408 responses and
   designed nonzero exits as either defects or intended behavior.
 - Findings may already have owning issues, and filing strategy (new issue vs
@@ -128,6 +134,63 @@ install -m 0600 /path/to/manifest "$HOME/.comet-status-probe/"
    unowned defect. Cross-link every matrix row to its issue or to the current
    release verification.
 
+### Production Admin Sweep Boundary
+
+Use this branch when a production administrator checklist covers a whole
+command ledger rather than a small status matrix.
+
+1. **Bind the plan to the live release and the authorized start signal.** Record
+   the deployed client, canonical context, candidate, and release identity. Run
+   only the authorized access probes before that signal. A successful status or
+   key-list read proves administrator access; it does not prove the candidate or
+   the whole lane is healthy.
+2. **Classify the exact invocation, not only the command family.** Inspect its
+   options, inputs, output paths, and documented effects before assigning it to
+   the run:
+
+   | Invocation class | Effect | Required disposition |
+   | --- | --- | --- |
+   | State read | Writes no serving state or evidence record | Run within the read-only boundary |
+   | Evidence write | Creates a report, receipt, or plan but does not change desired serving state | Name the artifact and authorize it separately from a byte-for-byte read-only run |
+   | Deferred read | Has no live effect but needs an exact manifest, operation, instance, report path, or other input | Supply the reviewed input or record a reasoned deferral |
+   | Mutation-gated | Can change configuration, jobs, credentials, roles, releases, or another live record | Do not run in the production read-only phase; record `NOT RUN` |
+
+   A leaf-level mutation flag can be present because only one option form has
+   an effect. Check the actual argument vector and the source contract before
+   using a no-flag read from that leaf. Do not infer that every invocation is
+   safe from the leaf name. Conversely, a sweep labeled read-only can include
+   an evidence write. Do not hide that write under the label.
+3. **Keep production mutation authorization closed.** Do not create a mutation
+   record, add mutation flags, or use an external-resource claim to make the
+   coverage look complete. Do not use a strict completeness gate as a pass
+   condition when production forbids the missing cases. Report `PASS`, `FAIL`,
+   `SKIP` with its reason, and `NOT RUN` separately. A deferral is not a pass,
+   and a suite with deferred or mutation-gated cases is not full-ledger proof.
+4. **Give command behavior and release health different verdicts.** A command
+   contract passes when its exit code and output shape match the documented
+   behavior, including a bounded designed refusal. Release health requires the
+   actual health, identity, configuration, runtime, and serving evidence. For
+   example, a release-status command can return its documented unhealthy exit
+   and pass the CLI contract while the release gate remains blocked. A `SKIP`
+   supplies no behavior evidence. A warn-only check leaves its named finding
+   unconfirmed until that finding is resolved.
+5. **Keep role-management smoke read-only.** Prove the operating-system group,
+   the active identity, the server-granted level, and one authenticated admin
+   read. Use key metadata only as supporting evidence and print no secret. Do
+   not add or sync users, change a level, or rotate a key to test role
+   management. Use a negative class-selection probe only when its documented
+   precondition proves that it refuses before writing the local class record;
+   read the granted level first and verify that the record did not change.
+6. **Verify recovered configuration against live behavior.** For a component
+   with previous engine or configuration drift, compare the final release
+   identity, effective configuration, runtime registration, and real serving
+   evidence. A healthy administrator status does not prove that a recovered
+   engine mismatch is fixed. Do not run a repair, config sync, adoption, or
+   restart to make the probe pass.
+7. **Stop on an uncertain effect.** An unknown operation outcome or a
+   service-recorded failure requires status reconciliation before any later
+   mutation. Do not retry an uncertain effect to obtain a better verdict.
+
 ### Stale Published Client Check
 
 Run this check before you edit code or file a defect for any symptom that comes
@@ -213,6 +276,9 @@ still uses the old contract.
 | Reading 408 as a gateway outage | Classified pool request timeouts as a gateway defect in an early matrix draft | `comet status` showed the gateway up with zero live replicas in that pool; the 408 was designed tempfail semantics | Check gateway liveness and per-pool live counts before classifying any timeout |
 | Assumed the release install applied a generated-config fix | Checked only that the deployed tree contained the merged producer fix and reported the route fixed | The live configuration artifact was issued before the fix and had no per-slot port mapping; both slots fell back to the same port and the standby had no route | Compare the live artifact generation and schema with the producer before you claim the fix is live; reissue the artifact through the account that owns it, restart consumers, and verify each slot |
 | Tried to repair a stale artifact from the admin account | Requested the change without checking artifact ownership; the artifact tree was owned by the service account and not writable by the administrator account | A code patch does not rewrite an existing artifact, and a permission-denied write cannot repair it | Use the documented producer command as the owning account; if the artifact predates the fix, issue a new generation and restart consumers |
+| Classified a production sweep by command-family labels | Treated every leaf in the reviewed read-only mode as byte-for-byte read-only | One allowed case created a private inventory receipt, while some mutation-classified leaves had safe no-option reads | Classify the exact argument vector and its artifacts; disclose evidence writes separately from serving-state reads |
+| Used one verdict for CLI behavior and release health | A documented unhealthy status exit was compatible with the sweep contract but could not pass the release health gate | The two checks answered different questions and required different verdicts | Record command-contract success and release health independently; never translate a designed unhealthy response into a healthy lane |
+| Called a planned sweep full coverage before execution | Input-dependent reads and production mutations were deferred, so those cases supplied no behavior evidence | The planned full checklist was not a full-ledger pass, and a strict completeness flag would fail the expected deferrals | Publish the pass, failure, deferral, and not-run accounting with the exact unexecuted scope |
 
 ## Results & Parameters
 
@@ -236,6 +302,13 @@ scoring:
   orange: "degraded with a usable workaround"
   red: "a designed path fails (traceback, refusal, wrong terminal state)"
 drift_control: "timestamp every observation; re-probe values a final claim needs"
+production_admin_sweep:
+  invocation_classes: [state_read, evidence_write, deferred_read, mutation_gated]
+  command_contract: "exact argv, exit code, bounded output, and documented refusal shape"
+  release_health: "release identity, effective config, runtime registration, and serving evidence"
+  coverage: "PASS, FAIL, reasoned SKIP, and NOT RUN stay separate; skips are not passes"
+  role_smoke: "group + active identity + granted level + authenticated admin read; no role mutation"
+  uncertain_effect: "stop and reconcile status; never retry blindly"
 ```
 
 ### Expected Output
@@ -246,12 +319,16 @@ drift_control: "timestamp every observation; re-probe values a final claim needs
   from the captured command log.
 - Every non-green row terminates in a new issue or an evidence comment on an
   existing owner, with the link recorded in the matrix.
+- A production admin sweep also has an invocation-effect ledger and separate
+  command-contract and release-health verdicts. It names each evidence write,
+  deferred input, and mutation-gated case without claiming unexecuted coverage.
 
 ## Verified On
 
 | Project | Context | Details |
 |---------|---------|---------|
 | LLM360/comet | m2 production, release v0.2.3 / `69db2296`, 2026-10-22, operator account; client / admin / service matrix plus release-stage review | [notes.md](comet-live-readonly-release-status-probe.notes.md) |
+| Managed production deployment | Pre-gate administrator checklist preparation, 2026-12 | Two read-only administrator access probes succeeded. The larger sweep was classified but deliberately did not run. See [notes.md](comet-live-readonly-release-status-probe.notes.md). |
 
 ## References
 
@@ -262,3 +339,5 @@ drift_control: "timestamp every observation; re-probe values a final claim needs
 - [LLM360/comet#2783 — viewer ingest service cannot authenticate after lane credential rotation; ingest routes 500](https://github.com/LLM360/comet/issues/2783)
 - [comet-cli-offline-review-evidence-reporting](comet-cli-offline-review-evidence-reporting.md) — offline counterpart; dedupe and evidence-comment discipline
 - [debugging-openai-chat-null-content-reasoning-shape](debugging-openai-chat-null-content-reasoning-shape.md) — the empty-content finding's existing diagnosis
+- [gate-pass-with-warning-is-not-confirmation](gate-pass-with-warning-is-not-confirmation.md) — a warn-only gate does not confirm the feature named by its warning
+- [verify-access-level-via-operator-audit](verify-access-level-via-operator-audit.md) — read-only proof of an account's authenticated access level
