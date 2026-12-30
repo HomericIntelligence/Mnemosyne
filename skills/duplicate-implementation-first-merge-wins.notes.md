@@ -25,3 +25,18 @@ Bi-lane context, privacy-safe:
 - Evidence recorded after supersession: close with a pointer, capture timing and merge
   identifiers, post the final disposition on the work item's coordination thread, and only
   then remove the worktree and branch of your own lane.
+- Worktree-only lanes hold their entire duplicate as uncommitted changes and never push.
+  A late forge read shows the worktree strictly behind the merge. Do not commit on that
+  branch (the commit duplicates the landed pull request and the worktree cannot be pushed
+  anyway). Do not discard the dirty tree. The honest disposition is: capture the test
+  counts and the plan-deviation list outside the worktree, report the supersession with
+  the merge identifier and timestamps, and leave the worktree and branch untouched for
+  the owner to discard or keep.
+- A landed pull request can satisfy the issue's decision record and still deviate from
+  the reviewed plan — for example a different audit-path choice or a different status
+  surfacing, or an omitted behavior test. Auditing only the decision record would let
+  such a merge pass silently. The audit must also bind to the approved plan's acceptance
+  criteria, then surface each deviation to the owner instead of accepting it.
+- Poll at phase checkpoints of long continuous work. A lane can run the full
+  implementation, the suites, and the docs draft between two forge reads, and the merge
+  can land anywhere in that window with the worktree strictly behind it.
