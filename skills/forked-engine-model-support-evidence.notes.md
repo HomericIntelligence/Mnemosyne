@@ -82,3 +82,23 @@ truncated every class with a digit: `KimiK25ForConditionalGeneration`
 became `KimiK`, which removed rows from the intersection set and distorted
 the support comparison. The corrected pattern used `([^]]+)` and kept
 digits. Diff results were recomputed and quoted above.
+
+## Image source revision from config labels (November 2026)
+
+When the serving artifact is an OCI image, the tag and the documentation
+branch name are not the revision. A documentation page named a build branch
+that no longer existed in the upstream repository, and the image tag pointed
+at an image built from an older commit than the current default branch.
+
+The image config blob carried the source provenance in labels: an
+`org.opencontainers.image.revision` (the engine build commit), a build commit
+label, and a fork source label naming the fork repository, ref, and commit.
+The fork repository was private (registry search unavailable), but the same
+commit hash resolved in the public upstream repository and held the model
+class. The current default branch no longer had the relevant code path at
+the old location, so checking it alone would have produced a false negative.
+
+Reading the labels is a two-step registry read: the manifest for the pinned
+digest or tag gives `config.digest`; the config blob gives
+`.config.Labels`. Record the label that supplied the revision and fetch the
+source at that exact commit.
