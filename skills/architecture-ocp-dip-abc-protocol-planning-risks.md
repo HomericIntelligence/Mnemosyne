@@ -1,10 +1,10 @@
 ---
 name: architecture-ocp-dip-abc-protocol-planning-risks
 license: BSD-3-Clause
-description: "Plan Python ABC or Protocol refactors when subclass construction, structural conformance, test doubles, or lazy imports may change."
+description: "Plan or revise Python ABC or Protocol contracts when subclass construction, structural conformance, test doubles, or lazy imports may change."
 category: architecture
-date: 2026-07-17
-version: "2.1.0"
+date: 2026-12-30
+version: "2.2.0"
 user-invocable: false
 verification: verified-ci
 tags: ["ocp", "dip", "protocol", "abc", "abstractmethod", "runtime-checkable", "contract-test", "planning", "refactoring"]
@@ -18,10 +18,10 @@ history-cleanup-date: "2026-09-20"
 
 | Field | Value |
 |-------|-------|
-| **Date** | 2026-07-17 |
-| **Objective** | Introduce ABC and Protocol contracts without inventing APIs, breaking subclasses, or weakening package boundaries |
-| **Outcome** | One verified lifecycle covering planning risks, structural interface design, and contract-test regression prevention |
-| **Verification** | verified-ci — ProjectHephaestus issue #1193 |
+| **Date** | 2026-12-30 |
+| **Objective** | Introduce or extend ABC and Protocol contracts without inventing APIs, breaking subclasses, or weakening package boundaries |
+| **Outcome** | One lifecycle covering planning risks, structural interface design, test-double conformance, and contract-test regression prevention |
+| **Verification** | verified-ci for the original ABC/Protocol refactor; verified-local for the protocol-member extension and test-double conformance branch |
 | **History** | [absorbed planning and implementation sources](https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/architecture-ocp-dip-abc-protocol-planning-risks.history) |
 
 ## When to Use
@@ -30,6 +30,8 @@ history-cleanup-date: "2026-09-20"
 - A proposed abstract method was inferred from a grep summary rather than direct source inspection
 - Some classes need a common interface but do not share an inheritance base
 - Existing contract tests contain stub, fake, dummy, or bogus subclasses
+- Adding or extending a `typing.Protocol` (especially `@runtime_checkable`) that shared test doubles implement
+- A type check reports a test double is missing Protocol members at fixture assignment or context construction sites
 - A new interface may tempt an eager export from a lazily loaded package `__init__.py`
 
 ## Verified Workflow
@@ -40,12 +42,14 @@ history-cleanup-date: "2026-09-20"
 # Establish facts before designing the interface.
 grep -n "^class\|def run\|def execute\|def __call__" path/to/concrete_subclasses.py
 grep -rn "class .*\(TargetBase\)\|TargetBase(" tests/
+grep -rn "TargetProtocol\|ProtocolName" path/to/package tests/
 sed -n '1,180p' package/__init__.py
 
 # Verify implementation and contract coverage synchronously.
 pytest tests/path/to/contract_tests.py -q
 pytest tests/path/to/interface_tests.py -q
 mypy path/to/interfaces.py path/to/base.py
+mypy path/to/package tests/
 ruff check tests/path/to/interface_tests.py --select D103
 ```
 
@@ -69,11 +73,13 @@ Keep a protocol in a private interface module when package exports are lazy or i
 
 ### Phase 3 — Implement and verify safely
 
-1. Add the abstract method only after every intended concrete inheritor has a compatible implementation.
-2. Give every test-only subclass a minimal implementation of the new abstract method so its test reaches the behavior it was meant to exercise.
-3. Add Protocol conformance tests for each required class, including standalone classes that cannot be covered by the ABC.
-4. Add required test-function docstrings and run linting before commit when the project enforces them.
-5. Prefer affected contract and interface tests first, then expand verification for the change risk
+1. Add or extend the abstract or Protocol member only after every intended concrete implementer and test double has a compatible implementation.
+2. If the branch is behind the default branch, rebase it before you update shared fakes so you resolve the member set against the current contract.
+3. Give every test-only subclass and structural test double a minimal implementation of each new abstract or Protocol member that preserves the fake's behavior. Derive values from existing stored state; do not return unexplained placeholders or weaken the Protocol or tests.
+4. Add Protocol conformance tests for each required class, including standalone classes that cannot be covered by the ABC.
+5. Add required test-function docstrings and run linting before commit when the project enforces them.
+6. Run the repository type check across all source and test paths that the commit hook or CI checks. A shared fake can fail at each fixture assignment and context construction site; fix the fake, not each call site with suppressions.
+7. Prefer affected contract and interface tests first, then expand verification for the change risk
    and repository requirements. Read background results before claiming they passed.
 
 ### Worked Example — Mixed reviewer hierarchy
@@ -99,6 +105,31 @@ When an existing contract test defines `class BogusSubclass(BaseReviewer): pass`
 `run()` stub. Otherwise ABC construction fails before the test can reach the error path it is
 supposed to validate.
 
+### Worked Example — Extending an existing runtime-checkable Protocol
+
+A shared test fake that satisfied `SourceProtocol` stops satisfying it when the
+Protocol gains `head()` and `changed_paths()`. A type check reports the fake at
+the fixture assignment and at each test context that receives it.
+
+```python
+class SourceProtocol(Protocol):
+    def head(self, ref: str) -> str | None: ...
+    def changed_paths(self, number: int) -> tuple[str, ...] | None: ...
+
+
+class FakeSource:
+    def head(self, ref: str) -> str | None:
+        return self._heads.get(ref)
+
+    def changed_paths(self, number: int) -> tuple[str, ...] | None:
+        record = self._records.get(number)
+        return None if record is None else tuple(record.get("paths", ()))
+```
+
+Implement both members on the shared fake from its stored state. Keep the
+Protocol and the existing test assertions. A placeholder that always returns
+`None` or an empty tuple hides the verification those tests need.
+
 ### Worked Example — Do not generalize a missing downloader method
 
 If concrete downloader classes expose `download_<name>()` methods rather than a shared
@@ -114,16 +145,19 @@ concrete class or leave the hierarchy unchanged; an ABC declaration alone is not
 | Rely on ABC for a mixed hierarchy | Expected a common base to enforce behavior on standalone classes | Non-inheriting classes are outside ABC enforcement | Pair an ABC with a structural Protocol when the family is mixed |
 | Export an interface eagerly | Added imports to a lazy package initializer | It defeated lazy loading or crossed the automation boundary | Keep private interfaces private unless an audited public export is required |
 | Verify asynchronously then commit | Started tests in the background and did not inspect their result | A contract regression was committed despite a failing test | Run the final affected suite synchronously and inspect its exit status |
+| Suppress or skip failing type-check sites | Added ignores or test exclusions where a shared fake no longer matched the Protocol | Each call site failed for the same missing fake behavior; the suppression hid a contract gap | Implement the missing members once on the shared fake and keep the type check strict |
+| Check only changed source files | Ran the type check on the new Protocol and implementation only | Shared fakes in test fixtures failed at multiple assignments and context sites | Run the repository type check over the same source and test paths as the commit hook or CI |
+| Return placeholders from new fake members | Implemented new Protocol members with constant or empty values | The fake no longer proved the verification behavior that tests expected | Derive fake return values from the fake's stored state and keep tests strong |
 
 ## Results & Parameters
 
 ### Completion checklist
 
 - Every method name and concrete signature was read directly.
-- Every ABC subclass, including test doubles, implements the new abstract method.
+- Every ABC subclass and structural test double, including shared fixtures, implements every current abstract or Protocol member.
 - Protocol tests cover classes outside the ABC hierarchy.
 - Lazy exports and import-layer boundaries remain intact.
-- Contract tests, interface tests, type checks, and required lint checks pass.
+- Contract tests, interface tests, repository-wide type check, and required lint checks pass.
 
 ### Expected verification
 
@@ -131,7 +165,7 @@ concrete class or leave the hierarchy unchanged; an ABC declaration alone is not
 |-------|-----------------|
 | Contract tests | Test doubles instantiate and reach their intended assertion paths |
 | Protocol tests | Every selected concrete and standalone class conforms structurally |
-| Type check | Missing abstract implementations are reported before CI |
+| Type check | Missing abstract or Protocol implementations are reported at each fake assignment and test call site before CI |
 | Lint | Newly added tests meet repository documentation/style rules |
 
 ## Verified On
@@ -139,3 +173,4 @@ concrete class or leave the hierarchy unchanged; an ABC declaration alone is not
 | Project | Context | Details |
 |---------|---------|---------|
 | ProjectHephaestus | Issue #1193 | ABC/Protocol refactor completed with contract tests, mypy, pre-commit, and CI green. |
+| Python automation service | Protocol member extension and shared test-double update | Focused tests and repository-wide mypy passed locally; exact-head CI checks passed. |
