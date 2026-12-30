@@ -100,3 +100,44 @@ removed; magnitudes are rounded.
   server-side outage log. A boundary casualty (the step interrupt) was
   adjudicated against the issue that described the cutover, not against a
   gateway log.
+
+## Amendment evidence: invocation prompt forms and restored-counter ordering (2026-12-30)
+
+Source task: "find the `Done:` sessions that still need the skill invocation
+after a fleet backfill; audit what remains." Session identifiers, host names,
+repository names, paths, and model names are removed; magnitudes are rounded.
+
+### Invocation detection
+
+- An audit that classified root `Done:` sessions by the bare invocation token
+  (`text LIKE '@learn%'`) produced 672 candidates for a missing invocation.
+- 146 of the candidates had already run the skill. 145 had a full-sentence
+  execution prompt as the last user message; that prompt named the skill and
+  its identifier but held no bare token. One candidate held the token after
+  other text (a complaint sentence that ended with the invocation).
+- Separately, 26 root `Done:` sessions had an invocation message in the
+  transcript, but the first `idle` row after it reported outcome `failed`.
+  These were mostly restarts and provider errors from earlier outages. The
+  text match alone reported them as served; they remain re-send candidates.
+- Rule recorded in the main file: search every dispatch form (bare token and
+  full-sentence prompt), adjudicate mid-message tokens by the following turn,
+  and read the `idle` outcome after the invocation to separate completed from
+  failed.
+
+### Restored sequence counters and `MAX(seq)`
+
+- In the same fleet, a restored store held per-session sequence counters below
+  the stored history maximum: the merge restored the counter table with
+  `INSERT OR IGNORE`, so a fresh install's low row could win a primary-key
+  conflict while merged history carried high `seq` values. New rows appended
+  at low `seq` values underneath older history.
+- A `MAX(seq)` selector returned old messages as the newest message and marked
+  completed turns as undelivered. A `time_created`-ordered selector on the
+  same rows classified them correctly.
+- After the counters were raised to `MAX(session_message.seq)` in one
+  transaction, new rows landed above the old maximum and both selectors
+  agreed.
+- The counter invariant, audit SQL, and repair SQL live in
+  `tooling-opencode-v2-corrupt-db-recovery` (step 9 and Results & Parameters).
+  This entry now selects by `time_created` with `seq` as a tie-breaker and
+  links to that repair.
