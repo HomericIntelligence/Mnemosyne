@@ -1,4 +1,4 @@
-# Notes: Verification Evidence Audit — Cited Hosted Run Freshness
+# Notes: Verification Evidence Audit — Cited Run Freshness and Claim Scope
 
 Privacy-safe supporting evidence for [verification-evidence-audit.md](verification-evidence-audit.md).
 This file is not part of normal retrieval. Details are generalized.
@@ -64,3 +64,48 @@ and parsed with the standard library `zipfile` and `xml.etree.ElementTree` modul
   [ci-required-checks-gate-superseded-run-false-failure.md](ci-required-checks-gate-superseded-run-false-failure.md):
   it applies to a historical run cited as proof of a branch property, not to a duplicate
   check name in one head's rollup.
+
+## Suite-scope and execution-face case (v1.3.0, 2026-12-30)
+
+### Source session
+
+A read-only review examined a pull request at an exact signed head. The pull request
+reported local passing totals for several test selections and reported that lint and
+type checks passed. The exact-head required-check run was green. Its fast smoke lane
+selected only part of the test tree, excluded a changed suite, and hid the pytest count
+in the successful hook output. No run artifact exposed the quoted totals. One quoted
+documentation test file was unchanged and did not test the new behavior.
+
+The change also required a real-environment acceptance check. The implementation ran
+version probes on host executables before engine creation. Its measurement tests mocked
+the probes, and its engine tests used a fixture executable that recorded arguments. No
+command output from the target environment existed in the pull request, issue, check
+log, or artifacts. The review therefore reported the local totals as author-reported or
+unverified and the real-environment criterion as unmet.
+
+### Decision value added over v1.2.0
+
+Version 1.2.0 checks whether a cited hosted run is current and recomputes its claimed
+values from primary records. This case adds two conditions:
+
+- A green CI lane is evidence only for the selection that it executed. A quoted suite
+  total needs a matching selection rule and a log, report, or artifact that exposes the
+  result. A fast or smoke lane cannot corroborate an excluded suite or a hidden count.
+- An acceptance criterion that names a real environment needs output from that
+  environment. A host probe, mock, fixture, or argument-recording double cannot prove
+  container, service, device, or network behavior.
+
+### Disposition
+
+Amend the canonical `verification-evidence-audit` entry. The new rules share its intent
+to match claims to applicable evidence, but they add distinct decision branches for test
+selection and the execution face. No separate skill is necessary.
+
+### Limits
+
+- The review used read-only source, diff, thread, check, and artifact inspection. It did
+  not execute the test suites or the required environment.
+- The quoted local totals remained unverified because no command output or artifact was
+  available.
+- This case does not claim that the target environment fails. It records that the
+  required evidence of success was absent.
