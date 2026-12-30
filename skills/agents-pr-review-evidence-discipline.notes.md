@@ -92,7 +92,6 @@ golden mechanism.
 The local run was not repeated in a fresh virtual environment. The blob-identity
 comparison and the green run made that step unnecessary for the verdict.
 
-
 ## Required-gate scope evidence face (v1.6.0 case, 2026-12-30)
 
 ### Observed sequence
@@ -134,3 +133,50 @@ The required lint job was red, so the head could not receive approval.
 
 The local reproduction used the type-checker command on the single test file. The
 container job output supplied the full gate result.
+
+## Read-only exact-head fix verification (v1.7.0 case, 2026-12-30)
+
+### Observed sequence
+
+A read-only review verified an open pull request at a stated head commit after the
+author said that prior review findings were fixed. The pull request showed two
+commits, and the commit message named each fix. A local working copy was not at the
+reviewed head and was not modified.
+
+### Verification
+
+- Each claimed fix was checked against the blob at the exact head: a file ended with
+  a newline, and a corrected document reference resolved to an existing file at that
+  head.
+- The commit-specific check records were read directly. All were completed and
+  successful, including the required gate and the lint job. The lint job step list
+  showed that the named hooks ran, including type check, markdown lint, and the
+  end-of-file hook.
+- The head tree was extracted to an isolated temporary directory. Focused tests ran
+  there with the borrowed environment bound to the extracted tree, and the imported
+  package path was printed and confirmed inside the tree.
+- The head, open review threads, and required checks were read again before the
+  verdict review was posted. Every finding thread was resolved. The pass label was
+  added and the sibling label removed in one operation. No merge or auto-merge
+  request was made.
+
+### Decision value added over v1.6.0
+
+The earlier rules cover branch-vs-tip evidence, environment faces, required-gate
+scope, and reproduction of a finding before a code change. This case adds the
+read-only variant: verify each claimed fix from remote head content, read
+commit-scoped check records and required job steps instead of a pull-request rollup
+row, execute focused tests in an extracted head tree with an import-path proof, and
+read head, threads, and checks again before changing the label.
+
+### Disposition
+
+Amend this entry with rule 9, its quick-reference commands, the failed-attempts row,
+the apply-pattern row, and this note.
+
+### Limit
+
+The refresh helper could not verify or update the local knowledge checkout in this
+environment. Duplicate and open-pull-request discovery used the local delivery
+revision and the GitHub pull-request list. One open pull request already changed
+this entry, so this amendment extends that pull request.
