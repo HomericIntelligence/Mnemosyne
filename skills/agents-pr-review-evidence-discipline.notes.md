@@ -221,3 +221,36 @@ NO-GO. The earlier review head was rejected as base evidence.
 The test ran in isolated worktrees at the two heads and at the merge base. Each
 run selected its own worktree source tree. The interpreter environment was
 shared across the three runs.
+
+## New-file end-of-files hook branch (v1.9.0 case, 2026-12-30)
+
+### Observed sequence
+
+A review at the exact PR head saw one red required `lint` job. That job also
+reported a type-check failure in a new test. Its Markdown hook log showed zero
+lint errors, then reported that the pre-commit end-of-files hook modified one
+new Markdown file.
+
+### Cause
+
+The new Markdown file had no final newline. The end-of-files hook rewrote it and
+the hook run failed with `files were modified by this hook` and
+`pre-commit hook(s) made changes`. A Markdown linter reports zero issues for
+that condition.
+
+### Decision value added over v1.8.0
+
+Rule 8 named the new-test type-check branch. The second new-file branch is a
+hook that modifies a file rather than a linter that reports an error. The
+verdict action is the same (blocking, NO-GO), and the repair is one final
+newline plus a rerun of the gate hook.
+
+### Disposition
+
+The review posted a blocking thread for the hook failure and kept NO-GO. The
+source branch was not modified by the review.
+
+### Limit
+
+The full pre-commit container hook run was not repeated locally. The review
+used the failed job log and the files at the exact head.
