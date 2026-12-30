@@ -1,13 +1,13 @@
 ---
 name: plan-review-strict-rubric-iteration
 license: BSD-3-Clause
-description: "Improve implementation plans with relevant engineering principles and actionable review findings. Use for design tradeoffs, incomplete handoffs, revisions that need another review, plan revisions whose amendment block or binding block carries a stale or superseded requirements identity, plan revisions after an owner directive changes an acceptance criterion mechanism or claims a carve-out from another plan (including a closure condition that scopes diagnostic audit greps to the retained survivors), plans whose file, symbol, or line locators must be proved against the tree before a verdict, plans whose cited single-line literals must be proved to bind the named entity rather than a sibling call, plans whose hosted-run failure claims or file exclusions must be proved from the run's per-node job log, and plans whose immutability or no-writer claims must be proved by enumerating the field write surface, and plans whose frozen or unchanged file list cites paths that are absent from the tree, plans that reuse a strict required-set gate for a variant whose contracted failure path is a fallback that must never fail closed, and plans whose lone, only, zero, or all call-site claim must be proved with a bare-identifier search over argument and assignment forms."
+description: "Improve implementation plans with relevant engineering principles and actionable review findings. Use for design tradeoffs, incomplete handoffs, revisions that need another review, plan revisions whose amendment block or binding block carries a stale or superseded requirements identity, plan revisions after an owner directive changes an acceptance criterion mechanism or claims a carve-out from another plan (including a closure condition that scopes diagnostic audit greps to the retained survivors), plans whose file, symbol, or line locators must be proved against the tree before a verdict, plans whose cited single-line literals must be proved to bind the named entity rather than a sibling call, plans whose hosted-run failure claims or file exclusions must be proved from the run's per-node job log, and plans whose immutability or no-writer claims must be proved by enumerating the field write surface, and plans whose frozen or unchanged file list cites paths that are absent from the tree, plans that reuse a strict required-set gate for a variant whose contracted failure path is a fallback that must never fail closed, and plans whose lone, only, zero, or all call-site claim must be proved with a bare-identifier search over argument and assignment forms, and plans whose closed status, reason, or error set is derived from an existing reader or loader and must be distinguishable per state."
 category: architecture
 date: 2026-06-11
-version: "1.12.0"
+version: "1.13.0"
 user-invocable: false
 verification: verified-local
-tags: [plan-review, architecture, github-issues, design-docs, rubric, requirements-identity, amendment-rebinding, stale-binding, dependency-set-drift, issue-deduplication, locator-verification, citation-verification, claim-verification, false-completion, owner-directive, mechanism-rebind, cross-plan-carveout, capability-gate, fail-closed, hosted-evidence, run-log-verification, failure-attribution, carve-out-closure, audit-grep-scope, survivor-allowlist, residual-erasure-sweep, advisory-vs-blocking, sibling-binding, literal-line-binding, enclosing-call, immutability-claim, negative-write-path, write-surface-proof, command-union, persistence-write-path, freeze-list, absent-citation, vacuous-constraint, stale-issue-inventory, strict-gate-reuse, required-item-lifetime, fallback-waiver, never-fail-closed, checkpoint-boundary, usage-count-claim, exhaustiveness-claim, bare-identifier-search, keyword-literal-grep, dict-item-assignment, call-site-inventory]
+tags: [plan-review, architecture, github-issues, design-docs, rubric, requirements-identity, amendment-rebinding, stale-binding, dependency-set-drift, issue-deduplication, locator-verification, citation-verification, claim-verification, false-completion, owner-directive, mechanism-rebind, cross-plan-carveout, capability-gate, fail-closed, hosted-evidence, run-log-verification, failure-attribution, carve-out-closure, audit-grep-scope, survivor-allowlist, residual-erasure-sweep, advisory-vs-blocking, sibling-binding, literal-line-binding, enclosing-call, immutability-claim, negative-write-path, write-surface-proof, command-union, persistence-write-path, freeze-list, absent-citation, vacuous-constraint, stale-issue-inventory, strict-gate-reuse, required-item-lifetime, fallback-waiver, never-fail-closed, checkpoint-boundary, usage-count-claim, exhaustiveness-claim, bare-identifier-search, keyword-literal-grep, dict-item-assignment, call-site-inventory, closed-classification-surface-proof, reader-error-surface, distinguishable-states]
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/plan-review-strict-rubric-iteration.history"
 history-cleanup-date: "2026-09-20"
 ---
@@ -63,6 +63,11 @@ history-cleanup-date: "2026-09-20"
 | **Version** | 1.12.0, minor bump: a cited call site can be real while the quantifier is false, because a search for the quoted keyword literal misses a dict-item assignment, so phase 2 proves usage-count claims with the bare identifier (carries the 1.11.0 strict-gate fallback check). |
 | **Verification** | verified-local: one round-0 plan review found a plan's "lone keyword-argument call site" claim for a parameter false; the bare-identifier search found a second site that assigned the parameter as a dict item. |
 
+| **Date** | 2026-12-30 |
+| **Objective** | Add the classification-surface check: prove that an existing reader, helper, or loader can produce every claimed state of a closed status or reason contract, and that the plan names the detection mechanism for any state the reader collapses. |
+| **Version** | 1.13.0, minor bump: a plan can derive a closed status, reason, or error set from a reader whose error surface collapses the states, so phase 2 proves the reader's actual error and return surface, not its signature, and refuses message-text classification (carries the 1.12.0 count-claim check). |
+| **Verification** | verified-local: one round-0 independent plan review of a plan whose closed status contract depended on an existing loader that raised one exception type for both a missing file and a failed descriptor check; the review required the plan to name a detection mechanism per state before any grade. |
+
 ## When to Use
 
 - Reviewing implementation plans for GitHub issues before coding begins
@@ -84,6 +89,7 @@ history-cleanup-date: "2026-09-20"
 - A plan reuses an existing strict required-set gate (a check that refuses registration or acceptance when required events, phases, or fields are missing) for a new variant whose contract says a failure falls back to normal operation and must never fail closed
 - A required-item set includes items emitted on both sides of a checkpoint, snapshot, or restart boundary, or a fallback acceptance branch waives a category of required items without naming them
 - The plan claims a lone, only, zero, or all call site for a symbol, parameter, or flag, or bases that count on a search for one quoted keyword-argument literal
+- A plan derives a closed status, reason, or error set from an existing reader, helper, or loader, and the issue requires one state to be distinguishable from another
 
 ## Verified Workflow
 
@@ -268,6 +274,13 @@ only after you prove each locator.
     that covers it. When every hit is a definition or a mention, the claim holds; cite the
     search and the classification in the review.
 
+14. **Prove the closed-classification reader's error and return surface.** When a plan derives a closed status, reason, or error set (a closed enum, an explicit status contract, or a bounded probe outcome) from an existing reader, helper, or loader, prove that the reader can produce every claimed state before grading:
+    - **Read the reader's full surface, not its signature.** Every exception type it raises, every return value it emits, and every descriptor check or validation path sit between the filesystem state and the exception text. A signature, docstring, or error-type field is not proof.
+    - **Prove each claimed state is independently distinguishable.** A state that the reader collapses into one exception or return value, for example "missing" and "unreadable" both raised as one `PermissionError` that differs only in message text, is not producible by that reader. The plan must name a separate detection mechanism that distinguishes the states: a direct stat or descriptor-anchored read before the reader runs, a pre-check, or a reader rewrite. The mechanism must be testable: a test drives the real reader into the state and asserts the closed reason.
+    - **Name the mechanism that produces each closed reason.** The plan must say whether the closed reasons come from the reader, a pre-check, or a new probe, and must name the per-state mechanism. A plan that leaves classification to the implementer is a handoff and concreteness finding.
+    - **Do not classify by message text.** A reason that depends on splitting one reader's message string is not a closed contract: the reader can change its message and silently reclassify every caller.
+    A reader that cannot produce a required state, or a plan that names no mechanism, is a blocking concreteness finding: the plan cannot get GO until the mechanism is named.
+
 #### Phase 2a: First Review Round
 
 1. Fetch all issue bodies and titles via `gh issue view`
@@ -289,7 +302,7 @@ only after you prove each locator.
    - Update the canonical plan when publication is authorized
 2. Re-review ONLY the revised plans (not the GO plans)
 3. Re-review when revisions or unresolved material findings justify it. Continue authorized implementation once its decisions are sufficiently clear; avoid rounds that add no useful evidence.
-4. Run the Phase 2 locator, sibling-binding, hosted-run, negative write-path, absent-citation, strict-gate fallback, and count-claim checks again on a revised plan. A revision can add new locators, move existing ones, change a failure claim, change an immutability claim, repeat a stale freeze list, change a fallback waiver, or change a usage-count claim.
+4. Run the Phase 2 locator, sibling-binding, hosted-run, negative write-path, absent-citation, strict-gate fallback, count-claim, and classification-surface checks again on a revised plan. A revision can add new locators, move existing ones, change a failure claim, change an immutability claim, repeat a stale freeze list, change a fallback waiver, or change a usage-count claim.
 
 #### Phase 4: Final Compilation
 
@@ -353,6 +366,7 @@ Round 4: Fix minor findings → post final task descriptions
 | Absent path in a frozen list graded as a missing locator | A plan cited five frozen paths as "verified unchanged"; three paths were absent, and the review had only the rule that an absent key locator blocks GO | A freeze-list entry cannot be a key locator because absence satisfies the leave-unchanged constraint; the plan's verified claim was still false | Classify an absent citation by its role: an action target blocks GO; a freeze-list entry keeps the verdict with a minor wording finding that restates the path as absent |
 | Fallback waiver trusted from a "never fail closed" claim | Accepted a plan that reused a strict required-phase gate and waived a category of phases on the fallback path | The required set included phases a fallen-back start never emits, and the category waiver did not name them, so the gate could refuse the fallback path | Name the exact required items the fallback waives and check that the reporting process can emit every required item that spans a boundary |
 | Count claim accepted from the quoted call form | A plan claimed a lone keyword-argument call site for a parameter and cited its real line; the review confirmed the cited line and accepted the count | The search matched the quoted keyword form only; a second site assigned the parameter as a dict item (`kwargs["flag"] = True`) before it reached the call, and the plan had no decision for that site | Search the bare identifier, not the literal form quoted in the claim; a real cited site does not prove a lone, only, zero, or all claim |
+| Classification accepted from the reader's signature | A plan mapped absent and unreadable file states onto one reader exception and relied on the message text to tell them apart; the review proved the cited reader line and accepted the classification | The cited signature proves the argument shape only; the reader raised one exception type for both states, and the message text that distinguished them is not a contract | Read the reader's full error surface before grading; a state the reader collapses requires a named detection mechanism, not a message split |
 
 ## Results & Parameters
 
@@ -445,6 +459,18 @@ Hits:       classify each as real usage, definition, doc mention, or test mentio
 Verdict:    a real usage outside the cited set refutes the claim; cite the missed site and its line
 ```
 
+### Classification-Surface Check
+
+```text
+Closed set:    the bounded status, reason, or error set the plan derives for a caller
+Reader:        the named reader, helper, or loader, and its actual error/return surface
+States:        one line per claimed state: which surface event produces it, or the
+               separate mechanism the plan requires for that state
+Mechanism:     per state: reuse the reader, pre-check before it, or new reader; name it
+Test:          the test that drives the real reader into each state and asserts the closed reason
+Result:        every claimed state is producible and testable, or the plan names the mechanism per state
+```
+
 ### Optional Verdict Format
 
 When a consuming workflow expects GO/NOGO, use its required format. Otherwise,
@@ -480,3 +506,4 @@ Verdict: NOGO — Plan needs changes before implementation (explain what in the 
 | private repository, issue-plan review round | Round-0 review of a plan that repeated a five-path frozen file list as "verified unchanged" | Proved the frozen list against the tree: two paths were present and three were absent. The other cited file, symbol, and line anchors verified exactly. Result: GO with one minor wording finding to restate the list as two unchanged paths and three absent paths. |
 | isolated planning review | Round-0 review of a plan that reused a strict timing gate for a restore path with a never-fail-closed fallback | The required set contained five phases emitted on both sides of a capture and restore boundary, and the fallback branch waived a category of phases without an exact list. The review recorded a minor finding to name the exact waived items; result: GO with three minor findings. |
 | private repository, issue-plan review round | Round-0 review of a plan that claimed one keyword-argument call site for a parameter and cited its real line | The bare-identifier search found a second usage that assigned the parameter as a dict item on a recovery-commit path. The plan had no decision for that path. Result: GO with one minor concreteness finding to name the second site or state its disposition. |
+| private repository, issue-plan review round | Round-0 review of a plan whose closed status contract depended on an existing loader that raised one exception type for both an absent file and a failed descriptor check | The review refused to grade the plan until it named the detection mechanism per state, and it required a test that drives the real reader into each state and asserts the closed reason. Result: NO-GO with one required concreteness finding. |
