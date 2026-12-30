@@ -67,6 +67,30 @@ Limits: the branch is proved against fakes, not a live lane. The driver still
 records a done-before step only as `step-skipped`; the receipt now fails
 closed, but the driver gap remains.
 
+## Read-failure branch (2026-12)
+
+A stage-verification review found a read helper that wrapped an external
+command with the error status suppressed, then normalized missing output to an
+empty tuple. The verifier required the value to be a tuple and checked that its
+set was a subset of the accepted reservation. A non-zero exit with empty
+stdout gave `()`, and the subset check was vacuously true, so the verification
+accepted an unread result.
+
+The review reproduced the behavior against the real helper with a fake command
+runner that returned exit code 1 and empty stdout. The sibling branch-head read
+returned its failure sentinel (`None`) because it validated the output against
+a revision pattern. The changed-path read returned `()` because it ended with
+`return paths or ()`.
+
+The same review found the test double returned `()` when its changed-path field
+was unset, so a test could not distinguish a valid empty result from a failed
+read. The suggested correction was to return `None` on a non-zero exit (or
+raise), reject `None` before the predicate, and make the double express the
+failure value.
+
+Limits: this branch is evidence from a review and a local reproduction of the
+defect. The corrected behavior was not run in a merged change.
+
 ## Provenance
 
 - Date: 2026-11-01
@@ -77,3 +101,5 @@ closed, but the driver gap remains.
 - Added 2026-11-30: the record-set branch. A fake-executable harness proved the empty,
   reused, and unknown states. No live lane ran.
 - Limits for the added branch: local fake-executable evidence only.
+- Added 2026-12-30: the read-failure branch. A local fake command runner reproduced the
+  fail-open read. The corrected branch is not verified in a merged change.
