@@ -1,237 +1,211 @@
 ---
 name: pipeline-routing-budget-terminal-vs-retry-paths
 license: BSD-3-Clause
-description: "Use when: (1) modeling budget attribution in queue-based automation pipelines where some failure reasons loop back for retry while others are terminal paths; (2) the routing table incorrectly maps a terminal reason (routes to FINISHED) to a budget key as if it consumes per-item budget; (3) distinguishing which failure modes consume retry-loop budgets (looping back to same/earlier stage) vs which are one-shot terminal outcomes (no retry, routes directly to FINISHED); (4) writing property-based tests to verify budget exhaustion invariants across all failure modes; (5) validating that terminal paths (terminal work-item states, no-op reasons) consume NO budget while retry paths (requeue, recirculate) consume budgets per item."
+description: "Classify routing-table failure reasons as budget-consuming retries or unbudgeted exits (terminal, cross-stage fail-back, or self-loop fail-back that returns before stage bookkeeping), verify the production mechanism that bounds repeated re-entry, and enforce the classification with property tests. Use when: (1) a routing table maps fail-route reasons to budget keys or None, (2) a completeness assertion fails because a new fail-route reason has no budget-map entry, (3) a reason routes to its own stage but the handler returns before the stage increments its retry or round counter, (4) writing or reviewing hypothesis property tests for budget exhaustion, or (5) a comment names a stage hard cap as the bound on repeated re-entry."
 category: testing
 date: 2026-07-04
-version: "1.0.0"
+version: "1.1.0"
 user-invocable: false
+verification: verified-ci
 tags:
   - pipeline
   - routing
   - budget
   - terminal-paths
   - retry-loops
+  - fail-back-exit
+  - self-loop
+  - safety-cap
   - property-based-testing
   - hypothesis
   - queue-automation
   - budget-attribution
+  - work-items
 history-source: "https://github.com/HomericIntelligence/Mnemosyne/blob/1956c91d76867bc2e484eaf573a57051855186f8/skills/pipeline-routing-budget-terminal-vs-retry-paths.history"
 history-cleanup-date: "2026-09-20"
 ---
-# pipeline-routing-budget-terminal-vs-retry-paths
 
-Distinguish terminal paths (one-shot, no retry, no budget consumption) from retry paths (loop back, consume budgets) in queue-based automation pipelines; write property-based tests to verify budget exhaustion invariants across all failure modes.
+# Pipeline Routing Budget: Terminal, Retry, and Fail-Back Exit Paths
+
+Classify each failure reason in a queue-automation routing table as a budget-consuming retry or an
+unbudgeted exit. Verify which production mechanism bounds repeated re-entry. Enforce the
+classification with property-based tests.
 
 ## Overview
 
 | Item | Details |
 | ------ | --------- |
 | Date | 2026-07-04 |
-| Objective | Establish canonical routing table pattern: terminal paths route to FINISHED state (no budget), retry paths loop/recirculate and consume per-item budgets |
-| Outcome | Success — all 58 property-based tests pass including budget exhaustion invariants; pipeline foundation PR #1833 verified-ci |
-| Verification | verified-ci |
+| Objective | Give each routing-table failure reason one correct budget classification: a retry budget key, or `None` for terminal exits, cross-stage fail-back exits, and self-loop fail-back exits that return before stage bookkeeping. |
+| Outcome | One classification rule, its property-test invariants, and the enforcement site that bounds unbudgeted re-entry. This entry absorbs a duplicate entry with the same intent. |
+| Verification | verified-ci for the routing-table classification and property tests; verified-local for the self-loop fail-back branch. |
 
 ## When to Use
 
-- A routing table maps failure reasons to budget keys, but some reasons are terminal (no retry loop) and incorrectly consume budget
-- Terminal paths (routes to FINISHED, no recirculation) should consume NO budget; retry paths should consume per-item budgets
-- Property-based tests need to exercise budget exhaustion invariants across all failure reasons and routing targets
-- Distinguishing terminal work-item states (FINISHED, no_work_found, ci_fix_terminal) from retry-looping states (ci_fix, user_fix)
-- A test fixture maps `no_pr` reason to `"ci_fix"` budget key but `no_pr` routes directly to FINISHED (terminal) — should be `None`
-- Budget accounting must differentiate: retry-path reasons consume budgets; terminal-path reasons consume nothing
+- A routing table maps failure reasons to budget keys or to `None` for unbudgeted reasons.
+- A routing property test asserts that every declared fail-route reason has an explicit entry in the
+  reason-to-budget map, and collection fails until you add the missing entry.
+- A failure reason routes back to the same stage, and you must decide whether it consumes a
+  per-stage retry budget.
+- The stage handler for a failure returns before the stage increments the round or retry counter
+  that its own hard cap checks.
+- You write or review hypothesis property tests for budget exhaustion, termination, or routing
+  invariants.
+- A test comment or review comment names a stage hard cap as the bound on repeated re-entry.
+- A terminal, fail-back, or self-loop reason is mapped to a budget key, or a budget-consuming retry
+  is mapped to `None`.
 
 ## Verified Workflow
 
 ### Quick Reference
 
 ```python
-# Terminal vs Retry Distinction
-_REASON_BUDGET = {
-    # Terminal paths (routes to FINISHED) → NO budget
-    "no_pr": None,                      # routes to FINISHED, one-shot
-    "ci_fix_terminal": None,            # FINISHED state, terminal
-    "no_work_found": None,              # terminal outcome
-
-    # Retry paths (loop/recirculate) → budget per item
-    "requeue": "retry_budget",          # loops back to same stage
-    "recirculate": "retry_budget",      # loops to earlier stage
-    "ci_fix": "ci_fix_budget",          # retry loop
-    "user_fix": "user_fix_budget",      # retry loop
-}
-```
-
-```python
-# Property-based test: budget exhaustion across all reasons
-@hypothesis.given(
-    work_item=WorkItemFactory(),
-    reason=st.sampled_from(list(_REASON_BUDGET.keys())),
-    budget_units=st.integers(min_value=1, max_value=1000),
-)
-def test_budget_exhaustion_across_reasons(work_item, reason, budget_units):
-    # Terminal paths consume 0 budget
-    if _REASON_BUDGET[reason] is None:
-        assert work_item.route(reason).budget_consumed == 0
-    # Retry paths consume 1 budget per item
-    else:
-        assert work_item.route(reason).budget_consumed == 1
-```
-
-### Detailed Steps
-
-#### 1. Identify Terminal vs Retry Paths
-
-Terminal paths are **one-shot outcomes** that route directly to a FINISHED state with no recirculation:
-
-- `no_pr`: Work item had no PR trigger → route to FINISHED (terminal)
-- `ci_fix_terminal`: CI fix loop reached terminal state (e.g., max attempts) → route to FINISHED
-- `no_work_found`: Discovery phase found no work → route to FINISHED
-
-Retry paths **loop back** to the same or earlier stage, consuming budget per iteration:
-
-- `requeue`: Work item failed checks, requeue to retry stage with 1 budget consumed
-- `recirculate`: Work item needs earlier-stage re-processing → loop back, 1 budget consumed
-- `ci_fix`: CI fix reason, loops for retry → 1 `ci_fix_budget` consumed per item
-- `user_fix`: User fix reason, loops for retry → 1 `user_fix_budget` consumed per item
-
-Verification: **terminal paths route to FINISHED; retry paths have incoming edges to earlier stages**.
-
-#### 2. Map Reasons to Budget Keys Correctly
-
-Create a mapping that reflects the distinction:
-
-```python
-_REASON_BUDGET = {
-    # Terminal → None (no budget consumed, no recirculation)
+# Reason -> budget key consumed when that reason repeats.
+# None = unbudgeted: the stage counter is not incremented on that path.
+_REASON_BUDGET: dict[str, str | None] = {
+    # Terminal exit: routes to FINISHED.
     "no_pr": None,
-    "ci_fix_terminal": None,
-    "no_work_found": None,
-
-    # Retry → budget key (1 consumed per item per iteration)
-    "requeue": "retry_budget",
-    "recirculate": "retry_budget",
-    "ci_fix": "ci_fix_budget",
-    "user_fix": "user_fix_budget",
+    # Cross-stage fail-back: leaves the current stage.
+    "agent_error": None,
+    # Self-loop fail-back: routes to the same stage, but the handler returns
+    # before the stage increments its round or retry counter.
+    "content_uncovered": None,
+    # Budgeted retry: the handler increments this counter on the same path.
+    "retry_iteration": "stage_iter",
 }
+
+# Completeness check at collection time: every declared fail-route reason must
+# state whether it consumes a budget.
+assert set(DECLARED_FAIL_REASONS) <= set(_REASON_BUDGET)
 ```
 
-**Common bug:** mapping a terminal reason to a budget key, e.g., `"no_pr": "ci_fix"`. This causes:
-- Budget is incorrectly deducted for a one-shot outcome
-- Retry logic incorrectly requeues a terminal item
-- Budget exhaustion tests fail
+### Suggested Approach
 
-#### 3. Route to Correct Target State
+#### 1. Classify each reason by the handler path, not by the route target alone
 
-Pair the reason mapping with the routing table that specifies target states:
+| Handler behavior on the reason path | Route target | Budget map value |
+| --- | --- | --- |
+| Increments the stage retry counter, then re-enters the stage | Same stage | Budget key |
+| Returns before the stage increments its retry or round counter | FINISHED or another stage | `None` |
+| Returns before the stage increments its retry or round counter (self-loop fail-back) | Same stage | `None` |
 
-```python
-ROUTES = {
-    "no_pr": "FINISHED",              # terminal
-    "ci_fix_terminal": "FINISHED",    # terminal
-    "no_work_found": "FINISHED",      # terminal
+A self-loop route does not make a reason budget-consuming. If the failure path returns before the
+stage increments its bookkeeping counter, the reason consumes no per-stage budget. Map it to
+`None`. Read the handler code to confirm the classification. The routing table alone does not show
+which counter increments on each path.
 
-    "requeue": "DISCOVERY",           # loop back to discovery
-    "recirculate": "INTAKE",          # loop back to intake
-    "ci_fix": "CI_FIX_LOOP",          # retry loop
-    "user_fix": "USER_FIX_LOOP",      # retry loop
-}
-```
+#### 2. Verify the bound that limits repeated re-entry
 
-Invariant: if `ROUTES[reason] == "FINISHED"`, then `_REASON_BUDGET[reason]` must be `None`.
+A stage hard cap usually compares the stage's own round counter in one handler, such as the non-go
+handler. It bounds only the paths that reach that handler and increment that counter.
 
-#### 4. Write Property-Based Tests for Budget Exhaustion
+Every fail-back result passes through the coordinator's fail-back router. The router increments one
+per-item fail-back counter for each fail-back result. It finishes the item when the count exceeds
+the global fail-back safety cap. The cap is commonly the sum of all declared route budgets. This
+bound covers every unbudgeted fail-back, including self-loop fail-back exits.
 
-Use hypothesis to generate work items and failure reasons, then assert budget invariants:
+Before you write a comment or review finding that names a bound:
 
-```python
-import hypothesis.strategies as st
-from hypothesis import given
+1. Find the line that increments the counter the bound checks.
+2. Confirm that the reviewed failure path reaches that line before it returns.
+3. Find the enforcement site of each fallback bound, including the coordinator's global fail-back
+   cap.
+4. Name the mechanism that runs on that path. Do not attribute the bound to a stage cap whose
+   counter does not increment on that path.
 
-@given(
-    work_item=WorkItemFactory(),
-    reason=st.sampled_from(list(ROUTES.keys())),
-)
-def test_budget_exhaustion_invariant(work_item, reason):
-    # Terminal → 0 budget consumed
-    if ROUTES[reason] == "FINISHED":
-        assert _REASON_BUDGET[reason] is None
-        assert work_item.process(reason).budget_consumed == 0
-    # Retry → 1 budget consumed per item
-    else:
-        assert _REASON_BUDGET[reason] is not None
-        assert work_item.process(reason).budget_consumed == 1
-```
+#### 3. Write property tests for the budget invariants
 
-Add this test to your suite and run with `pixi run pytest tests/unit/pipeline/ -v`. It will generate 100+ random combinations of work items and reasons, catching misconfigurations.
+- Completeness: assert that every fail-route reason declared in the routing table appears in the
+  reason-to-budget map. This collection-time assertion stops a new route reason from existing
+  without a declared budget classification.
+- Budget exhaustion: generate sequences of budgeted reasons longer than the total budget sum.
+  Track the budget counters. Assert that the item reaches FINISHED and that the number of
+  budget-consuming steps stays within the global bound.
+- Mixed sequences: generate sequences from all declared reasons plus an unknown reason. Assert that
+  the walk stays in the stage set, consumes no more budgeted steps than the global bound, and that
+  FINISHED is absorbing after a budget is exhausted. Unbudgeted reasons resolve through the routing
+  table. The coordinator's step semantics and global fail-back cap bound them in production.
+- Track whether a budget was actually consumed. Assert FINISHED for the exhaustion case only. Avoid
+  vacuous assertions such as "the stage is a valid stage name".
+- Ceiling: for each budgeted reason, assert that its declared budget is at least 1.
 
-#### 5. Audit Existing Test Fixtures
+#### 4. Audit existing fixtures
 
-Scan all test files for `_REASON_BUDGET` assignments:
+Search the test tree for the reason-to-budget map and check each entry:
 
 ```bash
-grep -rn "_REASON_BUDGET\|ROUTES" tests/unit/pipeline/ --include="*.py" \
-  | grep -E "(no_pr|ci_fix_terminal|no_work_found)" \
-  | head -20
+grep -rn "_REASON_BUDGET\|ROUTES" tests/ --include="*.py" | head -20
 ```
 
-For each match, verify:
-1. **Terminal reasons** (no_pr, ci_fix_terminal, no_work_found) are mapped to `None`
-2. **Retry reasons** (ci_fix, user_fix, requeue) are mapped to a budget key string
-3. All fixture values match the routing table targets
-
-#### 6. Distinguish Budget Consumption Tiers
-
-Budget types serve different purposes:
-
-```python
-# Budget types
-"retry_budget":       # General-purpose retry across stages
-"ci_fix_budget":      # Reserved for CI fix loops (may have different ceiling)
-"user_fix_budget":    # Reserved for user-requested fixes
-"discovery_budget":   # Reserved for discovery phase retries
-```
-
-Each budget type has its own **per-item consumption rate** (default 1) and **per-stage ceiling** (e.g., 3 retries max per CI fix stage).
-
-Budget accounting: terminal paths consume 0 across all budgets; only retry-path work items deduct from their mapped budget.
+Check that each map value matches the handler behavior. Use a budget key when the path increments a
+stage counter. Use `None` when the path returns before bookkeeping.
 
 ## Failed Attempts
 
 | Attempt | What Was Tried | Why It Failed | Lesson Learned |
-| --------- | ---------------- | --------------- | ---------------- |
-| Assume all reasons have a budget key | `"no_pr": "ci_fix"` in the fixture | `no_pr` is a terminal path (routes to FINISHED), not a retry loop; incorrectly consumed budget and requeued a terminal item | Terminal and retry paths have fundamentally different budget semantics; map them separately (None vs budget-key string) |
-| Map terminal reason correctly but forget to check ROUTES | Fixed `"no_pr": None` in budget but left `ROUTES["no_pr"] = "CI_FIX_LOOP"` | Invariant violated: terminal budget (None) but retry route → contradiction, caused orchestration to hang | Verify the invariant: `if ROUTES[r]=="FINISHED" then _REASON_BUDGET[r] is None` in every test |
-| Write a unit test for each reason separately | Hardcoded 20 test functions, one per reason | Maintenance burden grew; adding a new reason meant a new test function | Use property-based tests with hypothesis to generate all reason combinations automatically |
-| Use `st.just(reason)` for hypothesis reasons | `st.just("no_pr")` hardcoded the reason | Only exercised one path; hypothesis didn't generate combinations | Use `st.sampled_from(list(ROUTES.keys()))` to parametrize across all known reasons |
-| Check only budget consumption, skip target state validation | Asserted `budget_consumed == 0` but didn't check `target_state == FINISHED` | Terminal reason routing to a retry stage went undetected | Pair budget checks with routing checks: assert both `_REASON_BUDGET[r] is None` AND `ROUTES[r] == "FINISHED"` for terminal reasons |
-| Forget to test budget ceiling exhaustion | Property tests only checked per-item consumption | Didn't catch when a budget's ceiling was set to 0 (should be ≥1 for retry paths) | Add a separate ceiling test: `@given(reason=st.sampled_from(retry_reasons))` asserting `budget_ceil >= 1` |
+| --------- | ---------------- | --------------- | --------------- |
+| Assume all reasons have a budget key | Mapped a terminal reason to a budget key in the fixture | The reason is a one-shot terminal path that routes to FINISHED. It consumed budget and requeued a terminal item | Map terminal paths to `None`. Map a retry path to a budget key only when the handler increments the counter |
+| Map the budget correctly but leave the route target wrong | Fixed the budget value but left the route target on a retry loop | The budget and the route contradicted each other, and orchestration could hang | Check the pair: `ROUTES[reason] == FINISHED` requires a `None` budget value |
+| Assume a same-stage route consumes budget | Mapped a self-loop fail-back to the stage retry budget because its route target equals the current stage | The handler returned before the stage incremented its round or retry counter. The budget was never consumed, and that counter did not bound the loop | Classify by handler behavior. A self-loop that returns before bookkeeping is unbudgeted (`None`) |
+| Name a stage hard cap as the re-entry bound | Wrote a test comment that said the stage hard cap bounds repeated re-entry for an unbudgeted self-loop | The hard cap is checked only in a different handler against a counter that the self-loop path never increments. The coordinator's global fail-back cap is the real bound | Find the enforcement site and the counter increment before you name a bound |
+| Write one unit test for each reason | Hardcoded one test function for each reason | Maintenance burden grew, and a new reason needed a new test | Use property-based tests that sample all declared reasons |
+| Use a constant strategy for the reason list | Passed one hardcoded reason to hypothesis | Hypothesis exercised only one path | Sample all declared reasons with a sampling strategy |
+| Check only budget consumption | Asserted the budget value but skipped the route target check | A terminal reason that routed to a retry stage went undetected | Assert both the budget value and the route target |
+| Skip the budget ceiling test | Property tests checked only per-item consumption | A budget ceiling set to 0 was not detected | Assert that each budgeted reason has a ceiling of at least 1 |
+| Assume all error reasons are terminal | Treated a fail-back error reason as a terminal exit | A fail-back exits one stage but continues in another stage | Read the routing table to distinguish terminal exits from fail-back exits |
+| Fix only one reason in a stage | Fixed one misclassified reason and missed sibling reasons in the same stage | Similar errors stayed in the stage map | Audit all exit reasons in the stage when you fix one |
+| Mix routing and budget in one table | Combined the route target and the budget value in one tuple | The two concerns became ambiguous | Keep the routing table and the reason-to-budget map separate |
+| Use a vacuous assertion | Asserted only that the stage is a valid stage name | The assertion was always true and proved nothing | Track budget consumption. Assert FINISHED only when a budget is exhausted |
 
 ## Results & Parameters
 
-- Terminal path invariant: `if ROUTES[reason] == "FINISHED" then _REASON_BUDGET[reason] is None`
-- Retry path invariant: `if ROUTES[reason] != "FINISHED" then _REASON_BUDGET[reason] in [budget-key strings]`
-- Per-item consumption: terminal = 0, retry = 1 (default)
-- Property-based test coverage: 100+ random combinations per full test run (hypothesis defaults)
-- Budget types: `retry_budget`, `ci_fix_budget`, `user_fix_budget`, `discovery_budget` (extensible)
+### Classification checklist
 
-Measured outcomes from ProjectHephaestus pipeline PR #1833:
-
-| Check | Result |
-| -------- | ------- |
-| Routing table coverage | 8 reasons, all mapped (terminal and retry) |
-| Budget invariants | All 58 property-based tests pass |
-| Terminal path budget | 0 consumed (no_pr, ci_fix_terminal, no_work_found) |
-| Retry path budget | 1 consumed per item (ci_fix, user_fix, requeue) |
-| Manual audit | 0 misconfigurations found post-fix |
-
-Run command:
-
-```bash
-pixi run pytest tests/unit/automation/pipeline/test_routing_properties.py -v
+```text
+For each fail-route reason in ROUTES:
+  if the handler increments a stage counter on this path:
+      _REASON_BUDGET[reason] = budget_key
+  else:
+      _REASON_BUDGET[reason] = None
 ```
+
+### Invariants
+
+- Terminal reason (route target FINISHED): `_REASON_BUDGET[reason]` is `None`.
+- Cross-stage fail-back exit: `_REASON_BUDGET[reason]` is `None`.
+- Self-loop fail-back that returns before stage counter bookkeeping:
+  `_REASON_BUDGET[reason]` is `None`. The coordinator's global fail-back safety cap bounds repeated
+  re-entry.
+- Retry path that increments a stage counter and re-enters the stage: `_REASON_BUDGET[reason]` is
+  the matching budget key.
+- Every declared fail-route reason has an explicit `_REASON_BUDGET` entry: a key or `None`.
+
+### Budget tiers and ceilings
+
+Retry paths can use different budget keys, such as a general retry budget, a test-fix budget, or a
+discovery budget. Each key has its own declared ceiling. Terminal and fail-back paths consume no
+budget from any key. A budget key with a ceiling below 1 is invalid for a retry path.
+
+### Property test structure
+
+```python
+# 1. Generate sequences of failure reasons.
+# 2. Simulate item routing with per-item budget counters.
+# 3. Track whether any counter exceeds its declared budget.
+# 4. Assert FINISHED only for exhausted budget sequences.
+# 5. Bound the budget-consuming steps by the total budget sum.
+```
+
+### Expected output
+
+- The completeness assertion passes after every declared fail-route reason has a budget-map entry.
+- Budget-exhaustion property tests reach FINISHED within the global budget bound.
+- Each unbudgeted self-loop fail-back cites the coordinator's global fail-back cap as its bound,
+  not a stage hard cap that does not run on that path.
 
 ## Verified On
 
 | Project | Context | Details |
 | --------- | --------- | --------- |
-| ProjectHephaestus | Pipeline foundation epic #1809, sub-issue #1811, PR #1833 | Terminal path budget fix, all 58 tests pass, verified-ci |
+| A queue-based automation pipeline | Routing-table reason-to-budget map and property tests | Terminal and retry budget classification and property tests verified in CI |
+| An automation pipeline review stage | Self-loop fail-back returns before stage round bookkeeping | Reason maps to `None`; the coordinator's global fail-back safety cap bounds repeated re-entry (verified locally by source inspection) |
