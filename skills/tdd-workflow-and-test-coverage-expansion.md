@@ -65,8 +65,10 @@ changelog are in [history](https://github.com/HomericIntelligence/Mnemosyne/blob
    reason helps show that the test detects the defect. A test that began green does not prove this.
    Before you treat a red run as evidence, classify each failure. An assertion failure on the
    missing behavior supports the red phase. A setup, fixture, or lifecycle guard exception before
-   the assertion identifies a setup defect: repair the fixture, then rerun the red phase. A failure
-   count alone does not show that every test detects the missing behavior.
+   the assertion identifies a setup defect: repair the fixture, then rerun the red phase with the
+   behavior assertion unchanged. A failure count alone does not show that every test detects the
+   missing behavior. Report each failed assertion with its actual-versus-expected values, not only
+   a nonzero exit status or a failure count.
 4. **Patch the lookup binding.** Inspect how the target imports the dependency. Patch the consumer
    namespace when `from x import y` binds `y` there; patch a definition module only when the code
    performs the lookup there. Never guess from the dependency’s origin.
@@ -275,7 +277,7 @@ the affected files passed.
 
 | Parameter | Contract |
 | --- | --- |
-| Red phase | Each failure must reach the intended assertion for the missing behavior; separate setup failures before the assertion |
+| Red phase | Each failure must reach the intended assertion for the missing behavior; separate setup failures before the assertion and report the assertion mismatch |
 | Patch target | Namespace looked up by the code under test |
 | Parser matrix | Include materially distinct line/input shapes |
 | Import guard | Fresh interpreter, both orders, recursive AST walk |

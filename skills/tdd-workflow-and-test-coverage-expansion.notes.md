@@ -91,6 +91,12 @@ requires. The valid red evidence was 17 tests. The remaining test needed fixture
 the implementation started. The run had no collection or dependency setup error. The setup
 defect was in one test's precondition only.
 
+Another case reran one focused Python test after its fixture setup defect was repaired. The setup
+calls completed, then the unchanged equality assertion between the predecessor digest and the new
+value failed. The runner exited with status 1 and reported one failed test and one warning. The
+actual-versus-expected assertion mismatch classified the failure as behavioral RED before
+implementation, not another setup error. No source files changed in that rerun.
+
 ## Compaction Disposition
 
 - Kept in main: decision rules, audit-first workflow, exact mocking contracts, parser and import
