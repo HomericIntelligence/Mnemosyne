@@ -1,9 +1,9 @@
 ---
 name: slurm-scheduled-serving-benchmark-sweeps
-description: "Submit and run resumable LLM serving benchmark sweeps on shared preemptible Slurm queues. Use when: (1) a benchmark job fails before its payload because the submission environment never arrived, (2) the container payload does not inherit the batch shell's variables, (3) an engine refuses to start when a reasoning parser is configured and engine warmup stays enabled, (4) a low-priority preemptible queue can interrupt a multi-concurrency sweep, (5) automation must describe the state of a scheduled job, or (6) a benchmark report must state queue and preemption conditions from scheduler evidence, or (7) a generated batch of per-variant scripts invokes a helper path that was never checked in a real job, or a watcher must report active state."
+description: "Submit and run resumable LLM serving benchmark sweeps on shared preemptible Slurm queues. Use when: (1) a benchmark job fails before its payload because the submission environment never arrived, (2) the container payload does not inherit the batch shell's variables, (3) an engine refuses to start when a reasoning parser is configured and engine warmup stays enabled, (4) a low-priority preemptible queue can interrupt a multi-concurrency sweep, (5) automation must describe the state of a scheduled job, or (6) a benchmark report must state queue and preemption conditions from scheduler evidence, or (7) a generated batch of per-variant scripts invokes a helper path that was never checked in a real job, or a watcher must report active state, (8) a sweep driver invokes a pinned benchmark client and must pass the correct flags, or (9) a sweep run record claims a pin that cannot be verified inside the checkout."
 category: tooling
 date: 2026-12-25
-version: "1.3.0"
+version: "1.4.0"
 user-invocable: false
 tags:
   - slurm
@@ -17,6 +17,7 @@ tags:
   - result-artifacts
   - scheduler-evidence
   - report-publication
+  - pinned-client
 ---
 
 # Slurm-Scheduled Serving Benchmark Sweeps
@@ -30,7 +31,7 @@ columns below so that the entry stays compatible with corpus retrieval. -->
 | ------- | ------- |
 | **Date** | 2026-10-27 |
 | **Objective** | Make every job in a serving-benchmark sweep start with its full environment, keep results resumable per concurrency level, and let state claims come only from scheduler and artifact evidence. |
-| **Outcome** | Operational. Two complete job batches were lost to the export syntax failure below; each remaining constraint was recorded at the failure it prevents. Sweeps that used these constraints completed across queue preemptions with every completed level retained. Re-verified on a second cluster: inline `--export` propagated nothing there, `--export-file` set only the first file line, and only inlined assignments plus positional arguments across the container boundary gave the payload its full contract. A later benchmark report review found that partition and Quality-of-Service (QoS) settings do not state preemption conditions; the report also needs scheduler terminal-state evidence. |
+| **Outcome** | Operational. Two complete job batches were lost to the export syntax failure below; each remaining constraint was recorded at the failure it prevents. Sweeps that used these constraints completed across queue preemptions with every completed level retained. Re-verified on a second cluster: inline `--export` propagated nothing there, `--export-file` set only the first file line, and only inlined assignments plus positional arguments across the container boundary gave the payload its full contract. A later benchmark report review found that partition and Quality-of-Service (QoS) settings do not state preemption conditions; the report also needs scheduler terminal-state evidence. A pinned benchmark client was then invoked through a harness whose CLI was read from the pinned source, so the harness passes only the flags the pinned client accepts, and the run record claims only the pins that the checkout can verify. |
 
 ## When to Use
 
@@ -45,6 +46,9 @@ columns below so that the entry stays compatible with corpus retrieval. -->
 - You are about to say that a job is queued, running, or complete without reading scheduler state or a result file.
 - A benchmark report contract requires queue and preemption conditions, and the draft lists partition or QoS settings without the requeue policy or scheduler outcome.
 - A generated batch of per-variant scripts invokes a helper from a path that was never checked in a real job, or a watcher must report active state.
+- A sweep driver invokes a pinned benchmark client and must pass the flags that the client
+  actually accepts.
+- A sweep run record names a pin that cannot be verified inside the checkout.
 
 ## The Submission Contract
 
@@ -101,6 +105,34 @@ test -x "$ROOT/scripts/payload.py" || { echo "missing payload" >&2; exit 2; }
 A single checked job is an early warning, not a guarantee; it proves the
 script resolves, not that the engine starts. Submit early and keep the batch
 small until the first job passes its startup stage.
+
+## Pinned-Client Contract
+
+A harness that invokes a pinned benchmark client must read the client's contract
+from the pinned source, never from a wrapper's invocation shape or from an
+earlier plan. The pinned client's argument parser is the source of truth for the
+flags the harness passes.
+
+1. **Read the pinned CLI before writing the invocation.** Open the pinned client's
+   module in the pinned checkout and read its argument parser. Pass only the flags
+   the parser accepts. A flag that never appears in the parser — an invented
+   parameter, or a flag cited by an older plan or by the invocation tool rather
+   than by the client itself — makes the first level exit at the parser, before the
+   engine runs. If the pinned shape differs from the plan, stop and correct the
+   harness or the plan. Do not guess.
+2. **Verify only what the checkout can verify.** Check the pinned revisions with
+   `git rev-parse HEAD`, a `git submodule status` read, and `git status --porcelain`.
+   A pin the checkout cannot corroborate — an upstream anchor constant that appears
+   nowhere in the checkout or in the invocation tool — is not a verified value.
+   Record it as operator-supplied or unverified (for example
+   `not-provided(unverified)`) in the run record, and never write it into a config
+   or job script as a verified fact. A verification that did not run must not be claimed.
+3. **Check each artifact layer with its own structure predicate.** A sweep driver
+   writes more than one artifact layer: per-replica evidence files and one aggregated
+   summary per level. The per-replica check and the summary check are different
+   structures. A per-replica file that a summary predicate rejects is not a failure
+   of the run; a summary predicate that accepts a per-replica file is a false pass.
+   Build the predicate for each layer from its own schema and use it only for that layer.
 
 ## The Container Boundary
 
@@ -230,6 +262,9 @@ squeue -u "$USER" -h -o "%i %j" | grep -wE "<id>"            # active-state chec
    does not satisfy the preemption condition.
 9. Before publication, pass the retained artifacts through the triage rules in
    [benchmark-artifact-triage-pr-splitting](benchmark-artifact-triage-pr-splitting.md).
+10. Read the pinned client's argument parser from the pinned checkout before writing the
+    invocation. Pass only the flags the parser accepts. Verify the verifiable pins and record the
+    unverifiable ones as operator-supplied. Check each artifact layer with its own predicate.
 
 ## Failed Attempts
 
@@ -247,6 +282,9 @@ squeue -u "$USER" -h -o "%i %j" | grep -wE "<id>"            # active-state chec
 | Queue settings only in a published report | Listed partition and QoS and stated that pending jobs are not results, but omitted the requeue policy and scheduler preemption outcome | A repository benchmark report rule required queue and preemption conditions as separate items, so review rejected the report | Record requeue policy, scheduler terminal-state counts, absence of `PREEMPTED` or `REQUEUED` state, completed retained runs, and no pending jobs |
 | Generated scripts invoking a bare helper path | A batch of per-variant scripts passed `/scripts/payload.py` and an empty `--root`; every job failed identically about one second after leaving the queue | Every job produced the same `python3: can't open file` error and the batch looked live until the step died | Resolve the helper and config from the campaign root; echo the resolved path; refuse to continue on absence; submit and verify one job passes startup before trusting the batch |
 | Active-state watcher parsing per-step `sacct` | A background watcher parsed `sacct -j <id>` output into one state string and concluded a batch was done while every job was still running | The watcher printed an all-done marker for a batch that had just started; a confident completion claim replaced the real active state | Filter `squeue` output by job ID; treat per-step `sacct` lines as per-step evidence only, never as one job state |
+| Harness built from a wrapper's invocation shape | A sweep harness passed a random-seed flag and a cache-flush flag that the pinned client never accepts | The first level exited at the client's argument parser, before the engine started, and the plan was never run | Read the pinned client's argument parser from the pinned checkout; pass only the flags it accepts |
+| Harness claiming an unverifiable pin as verified | The harness required an upstream anchor that appears nowhere in the checkout or in the invocation tool, and wrote it into the run record as a verified fact | The run record claimed a verification that could not be performed | Verify the pins the checkout can verify; record the rest as operator-supplied (for example `not-provided(unverified)`) and never claim them |
+| Per-replica check reused as the summary check | The driver's summary-structure predicate (marker, per-replica count, per-node throughput) was applied to the raw per-replica result file | Every replica failed the check and the run exited before a level completed | Check each artifact layer with its own structure predicate built from its own schema |
 
 ## Results & Parameters
 
@@ -277,6 +315,11 @@ report_preemption_evidence:
   retained_runs_completed: true
   pending_jobs: none
   queue_fields_alone_sufficient: false
+pinned_client:
+  cli_source: pinned_module_parser      # read at authoring time; never a wrapper's shape or an older plan
+  verifiable_pins: [head, submodule, clean_tree]
+  unverifiable_pins: operator_supplied  # recorded explicitly, e.g. not-provided(unverified)
+  per_layer_predicates: true            # per-replica and summary layers checked separately
 ```
 
 ### Expected Output

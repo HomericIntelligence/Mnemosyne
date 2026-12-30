@@ -139,6 +139,33 @@ submission record, never from file position.
   page. The general rule is in
   [generated-artifacts-stale-after-input-change-pinned-regeneration](generated-artifacts-stale-after-input-change-pinned-regeneration.md).
 
+
+## Pinned-client contract (2026-12-11)
+
+A sweep driver was written for a measured serving campaign. Its pinned client is an
+inference benchmark module whose CLI is defined by an argument parser inside the
+pinned checkout. The campaign plan cited two flags that the pinned parser never
+accepts (a random-seed flag and a cache-flush flag). A harness built from that
+list would exit at the parser, before the engine runs.
+
+The pinned module was read first. Its parser exposes the flags it promises
+(for example `--seed`) and has no cache-flush flag. The driver was written to pass
+only those flags.
+
+The plan also named an upstream engine-source anchor that appears nowhere in the
+pinned checkout or in the invocation tool. That anchor could not be verified with
+any read within the checkout. The driver records it as operator-supplied
+(`not-provided(unverified)` when absent) and keeps it in the run record as an
+unverified annotation, never as a verified fact.
+
+A second finding: the driver writes per-replica evidence files and one aggregated
+summary per level. The first draft applied the summary-structure predicate to the
+per-replica file, which made every replica fail and the run exit before a level
+completed. The fix checked each layer with a predicate built from its own schema:
+the per-replica check parses the evidence file and requires a positive
+output-throughput value; the summary check requires the marker, the per-replica
+count, the per-node total, and a positive per-replica value inside each block.
+
 ## Boundary against existing entries
 
 - Measurement hygiene (cache state, warmup samples, variance, baseline
