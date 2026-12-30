@@ -75,6 +75,21 @@ work.
 Rule: for each step, name the step that writes each consumed record. Guard
 before the first write.
 
+## Failure 4 — unguarded descriptor close on an unreadable entry
+
+A read-only tree scan retains one directory descriptor per entry and closes each
+descriptor in a `finally` block. During a review of one such scan, an entry that
+could not be opened (permission denied) returned a record that carried no
+descriptor. The walker's finally then closed the absent descriptor and raised a
+runtime error. The error aborted the whole scan, so no receipt was produced and
+none of the findings the scan had already collected survived.
+
+Rule: degrade an unreadable entry to a finding. Record the unreadable entry with
+its path, keep the entry in the receipt, close only the descriptor the entry
+retained, and keep walking. A close of an absent descriptor discards the findings
+every other entry contributed and reports a generic failure instead of the real
+cause.
+
 ## Start model used when the node had no user service manager
 
 The node had no user service manager (`systemctl --user` failed to connect to a
@@ -118,6 +133,9 @@ and the launcher to the release that owns the daemon.
 
 - The three failures are verified live from operation records and the process
   table.
+- Failure 4 is review-found evidence from a read-only tree scan, not a live
+  incident; the close-guard rule is the required correction, not an observed
+  result.
 - The corrected scans are not yet deployed; the tolerance rule is the required
   correction, not an observed result.
 - The start model was verified live twice (initial transition and a restart),
