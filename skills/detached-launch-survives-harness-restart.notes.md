@@ -61,3 +61,22 @@ re-run from the start.
 - An unrelated provider-side model stall observed in the same session (a model absent
   from the provider model list that hung with zero bytes instead of failing fast) is a
   separate lesson candidate and is not part of this entry.
+
+## Foreground/background timeout trap (privacy-safe)
+
+Verified during a ~58-minute issue-automation wave launched through the harness shell tool.
+Times are UTC. Paths and identifiers are generalized.
+
+| Time | Event |
+| --- | --- |
+| T+0 | First launch: background mode with a short (120 s) timeout. |
+| T+2 min | The command was killed at the timeout (the harness aborted it). The wave did not start. |
+| T+9 min | Second launch: foreground with a short (120 s) timeout. The command started, the harness moved it to the background at the timeout, and the log file then held two runtime-identity lines. |
+| T+10 min | The job received SIGTERM at the timeout ("signal 15 received: timed graceful shutdown started"). In-flight items were marked RESUMABLE, the loop printed an interrupted summary, and the harness relaunched the command. |
+| T+57 min | The relaunch completed with its own summary (the relaunch process ran the full window). |
+
+Diagnosis and decision:
+
+- A short **foreground** timeout causes the harness to SIGTERM the job at that boundary. In-flight work is drained and the harness relaunches the command — a silent, partial first pass that wastes the initial minutes and re-runs intake.
+- A short **background** timeout is killed outright. Either way, the safe idiom is a longer, bounded foreground run (the harness relocates the foreground command to the background) or a detached `setsid nohup` launch with an owned log for work that must outlive the harness.
+- The trap was not visible in the harness's startup output — the job looked alive until the timeout. Treat the first ~2 minutes of output as non-proof.

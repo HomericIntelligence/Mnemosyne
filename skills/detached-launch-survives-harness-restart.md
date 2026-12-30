@@ -1,11 +1,11 @@
 ---
 name: detached-launch-survives-harness-restart
-description: "Launch work that must outlive the agent session detached from the harness serving process. Use when a supervised background job dies with a server-restart message, or before automation that runs for tens of minutes or more."
+description: "Launch work that must outlive the agent session detached from the harness serving process. Use when a supervised background job dies with a server-restart message, when a long job is killed or drained at a short foreground timeout, or before automation that runs for tens of minutes or more."
 category: tooling
-date: 2026-10-07
-version: "1.0.0"
+date: 2026-12-30
+version: "1.1.0"
 user-invocable: false
-tags: [background-task, detached-process, server-restart, setsid, nohup, process-group, long-running-automation]
+tags: [background-task, detached-process, server-restart, setsid, nohup, process-group, long-running-automation, harness-timeout]
 ---
 
 # Launch long-running work detached from the harness server
@@ -14,13 +14,14 @@ tags: [background-task, detached-process, server-restart, setsid, nohup, process
 
 | Field | Value |
 | --- | --- |
-| **Date** | 2026-10-07 |
-| **Objective** | Keep work alive when its runtime can exceed the lifetime of the agent harness serving process. |
-| **Outcome** | Successful — root cause identified (server-supervised process tree); a detached relaunch completed in 13 minutes the pipeline that a supervised run had lost after 42 minutes. |
+| **Date** | 2026-12-30 |
+| **Objective** | Keep work alive when its runtime can exceed the lifetime of the agent harness serving process, and when a foreground launch with a short timeout drains and relaunches the job. |
+| **Outcome** | Successful — root cause identified (server-supervised process tree); a detached relaunch completed in 13 minutes the pipeline that a supervised run had lost after 42 minutes. The timeout branch was verified against a 58-minute issue wave that was SIGTERM'd at its foreground timeout, drained in-flight items, and was relaunched by the harness. |
 
 ## When to Use
 
 - Before you launch a pipeline, automation loop, agent job, build, or training run that can take tens of minutes or more.
+- A long-running launch was killed by a short timeout, or was SIGTERM'd at the timeout — the harness sent the signal, the job drained in-flight work, and the command was relaunched in place.
 - After a background job fails with a message such as "Command cancelled because the server restarted" while the job itself was healthy and progressing.
 - When the harness runs as a serving process (for example `opencode serve`) and spawns background jobs as its child processes.
 - When harness-managed handles (task identifiers, per-shell output files) would be the only progress record for the work.
@@ -43,6 +44,12 @@ ps -o pid,ppid,pgid,sess,cmd -p <pid>
 # Track progress from the owned log file, not from session-bound handles.
 tail -f "$HOME/<owned-dir>/<job>.log"
 ```
+
+The timeout trap, distinct from the server-restart kill:
+
+- A **foreground** command with a short timeout is SIGTERM'd at the timeout — the job drains its in-flight items, prints an interrupted summary, and is relaunched by the harness (the log then holds two runtime identity lines).
+- A **background** command with a short timeout is killed outright.
+- For a long-running job, either launch detached (`setsid nohup` with an owned log) or start in foreground with the harness's own timeout (it relocates the command to the background); never start in background with a short timeout.
 
 ### Suggested Approach
 
@@ -91,6 +98,8 @@ tail -f "$HOME/<owned-dir>/<job>.log"
 | Harness-supervised background shell for a 42-minute pipeline | A two-stage planning and review pipeline ran as a background shell job of the harness server | An intentional server restart terminated the server process tree; the healthy job died in the review stage; the new server instance also removed the shell output file | Supervised background shells share the lifetime of the server. Long work that cannot accept loss requires detachment at launch |
 | Tracking progress through the harness output file | Read the harness-generated shell output file after the restart | The new server instance had cleaned the per-session shell directory of the old instance; the file was absent | Keep progress and output in an operator-owned path; harness artifact paths are ephemeral across restarts |
 | Treating repeated background-job deaths as job defects | Two earlier background jobs on the same host (a test suite and a delegated task) died on the same day and were each handled as job-local flakes | The shared cause was harness server restarts; per-job debugging could not find it | When unrelated background jobs die on one host, compare their death times with server restart times before you debug the jobs |
+| Foreground launch with a short timeout for a long job | A 58-minute issue wave launched foreground with a 120-second timeout | The harness SIGTERM'd the job at the timeout, drained the in-flight items (RESUMABLE), and relaunched the command; in-flight work was discarded and final state was replaced | Launch long-running work detached (`setsid nohup` with an owned log), or foreground with the harness's own default timeout, or background with a long timeout |
+| `background=true` with a short timeout | The same launch in background mode with a 120-second timeout | The command was killed at the timeout with no survival path | Never combine `background=true` with a short timeout; use the foreground idiom or no short timeout |
 
 ## Results & Parameters
 
@@ -119,6 +128,7 @@ Move work out of the supervised tree when the work must outlive the supervisor.
 | Project | Context | Details |
 | --- | --- | --- |
 | ProjectHephaestus | Planning and review automation driven through a public agent CLI on a V2 serving host; supervised run lost after 42 minutes; detached relaunch finished with a passing disposition | Session 2026-10-07; see [detached-launch-survives-harness-restart.notes.md](detached-launch-survives-harness-restart.notes.md) |
+| A 58-minute issue wave launched through the harness shell tool | A two-launch investigation of the harness timeout trap; the first launch (background with short timeout) was killed at the timeout; the second launch (foreground with short timeout) drained and was relaunched | Session 2026-12-10; see [detached-launch-survives-harness-restart.notes.md](detached-launch-survives-harness-restart.notes.md) |
 
 ## References
 
