@@ -1,10 +1,10 @@
 ---
 name: plan-review-strict-rubric-iteration
 license: BSD-3-Clause
-description: "Improve implementation plans with relevant engineering principles and actionable review findings. Use for design tradeoffs, incomplete handoffs, revisions that need another review, plan revisions whose amendment block or binding block carries a stale or superseded requirements identity, and plans whose file, symbol, or line locators must be proved against the tree before a verdict."
+description: "Improve implementation plans with relevant engineering principles and actionable review findings. Use for design tradeoffs, incomplete handoffs, revisions that need another review, plan revisions whose amendment block or binding block carries a stale or superseded requirements identity, and plans whose file, symbol, or line locators must be proved against the tree before a verdict, and re-reviews (R1+) where the prior review asserted tree claims or the plan claims a fix that depends on the current code."
 category: architecture
 date: 2026-06-11
-version: "1.4.0"
+version: "1.5.0"
 user-invocable: false
 verification: verified-local
 tags: [plan-review, architecture, github-issues, design-docs, rubric, requirements-identity, amendment-rebinding, stale-binding, dependency-set-drift, issue-deduplication, locator-verification, citation-verification, claim-verification, false-completion]
@@ -30,6 +30,10 @@ history-cleanup-date: "2026-09-20"
 | **Objective** | Add the locator check: prove each cited file, symbol, and line range against the tree before any grade. |
 | **Version** | 1.4.0, minor bump: a specific plan can cite locations that are absent or moved, so phase 2 proves each locator before grading (carries the 1.3.0 rebinding check). |
 | **Verification** | verified-local: one round-0 review read every cited path and line range before grading, and it corrected an initial statement of an unproven count. |
+| **Date** | 2026-12-30 |
+| **Objective** | Add the R1+ prior-claims check: prove the prior review's tree claims and the plan's fix premises against the tree in a re-review, instead of crediting either artifact on its text. |
+| **Version** | 1.5.0, minor bump: a re-review grades two iterations of an artifact chain (prior review and revised plan), and both carry unverified tree claims. |
+| **Verification** | verified-local: one iteration-1 plan re-review re-read the prior review's source claims, each line anchor, and the premise the plan's fix relied on; the prior review had one false fixture-missing claim, and the plan's fixes matched the code. |
 
 ## When to Use
 
@@ -41,6 +45,7 @@ history-cleanup-date: "2026-09-20"
 - You review a plan revision, and the plan carries an amendment block, a binding block with a requirements identity, or a changed validation policy
 - A plan names a dependency set, a scope list, or a requirement map, and the issue body changed since the previous revision
 - The plan cites files, symbols, or line ranges, or it claims that the current code already satisfies a requirement
+- You review a plan revision in R1 or later, and the prior review asserted tree facts (a file present or absent, a helper behavior) or the plan claims to fix a blocking finding by a mechanism the current code supports or could contradict
 
 ## Verified Workflow
 
@@ -129,6 +134,17 @@ only after you prove each locator.
 7. **Keep the review bounded.** Read the cited ranges, a small glob or search result, and
    the consumer when the claim needs it. Do not audit the repository.
 
+#### Phase 2b: Verify Prior Iteration's Claims and Fix Premises (R1+)
+
+A re-review grades two artifacts from earlier rounds: the prior review and the revised
+plan. Both carry unverified tree claims, and the "Changes from Review" section in the plan
+is a summary, not evidence.
+
+1. **Prove each prior review tree claim against the tree.** For every claim the prior review makes about the current tree (a file, fixture, or symbol present or absent, a line range, a helper's behavior), run the deterministic check: `ls`, `rg`, `sed`, `gh`, or the named command. Accept the finding, refute it, or reject it as unverifiable — record the check and the result. A prior review can assert a false tree claim, and the revised plan's fix can be built on the false version of it; drop neither on the review's word.
+2. **Re-confirm the premise each fix relies on.** For every blocking finding the prior review raised that the revised plan claims to address, re-read the mechanism the fix depends on in the current code (the named loader, helper, call site, or extractor). Confirm that the current behavior matches the premise (e.g., that the loader really collapses the states the fix depends on). A fix credited on text alone is a declined proof of both artifacts.
+3. **Grade unproven claims as findings.** A prior review claim or a fix premise that cannot be checked, or that contradicts the tree, is a concreteness finding for the re-review, not a pass. If a key premise is absent or contradicted, the revision cannot get GO, regardless of its other grades.
+4. **Record each disposition and keep the check bounded.** Say which prior review claims were verified, refuted, or could not be checked, and bind each result to the revision you read. Read the cited ranges and run one short check per claim. Do not re-audit the repository.
+
 #### Phase 2a: First Review Round
 
 1. Fetch all issue bodies and titles via `gh issue view`
@@ -204,6 +220,7 @@ Round 4: Fix minor findings → post final task descriptions
 | Repeated code and review diffs | Reposted large snippets in the plan and then repeated them in review/amendment comments | The canonical handoff became hard to navigate and reviewers spent rounds comparing duplicate artifacts rather than the decision | Keep one canonical plan; use prose-first planning and reference corrections from reviews instead of reposting diffs |
 | Amendment that changes validation policy only | A revised plan added a policy amendment, a new requirements identity, and an inside-out design for a different subject | The revision did not reach the previous scope findings, kept a stale binding beside the new identity, and dropped most of the issue dependency set | Run the rebinding check in Phase 1a on each amendment: the policy change is not the scope fix, and the issue body stays the requirement authority |
 | Grading specificity by the number of citations | A plan cited many files, symbols, and line ranges, so the reviewer gave a high completeness and handoff grade and started the proof step for some citations only | Specific text reads as verified evidence, but a citation can be absent, moved, or say the opposite | Run the Phase 2 locator check on every cited range before any grade, and bind each result to the revision that you read |
+| Crediting a revision on its summary text | A re-review accepted the prior review's tree claims and the plan's fix list from their text | The prior review asserted a false fixture-missing claim, and the plan's fix premises were unverified, so the fixes were credited without evidence | Run the Phase 2b check: prove each prior review claim and each fix premise against the tree before the re-review verdict |
 
 ## Results & Parameters
 
@@ -257,3 +274,4 @@ Verdict: NOGO — Plan needs changes before implementation (explain what in the 
 | example-org/release-system | A revised plan for a release-integration issue, reviewed at round 0 of 3 | The plan bound two different requirements identities, and its own binding text said the following section described a previous epoch. The Requirement map added three rows that the issue body never stated, and the plan named 4 of the 15 issue dependencies. Result: one no-go with the conflict as the primary finding, no graded verdict for the artifact, and the remedy named as replanning from the current issue body. |
 | isolated automation planning run | Oversized canonical plans and repeated review artifacts were compacted to one body-level plan before a clean NOGO re-review | Verified operational cleanup and plan-state reset |
 | private repository, snapshot-restore investigation | Round 0 of 3 on a plan that cited about thirty paths and ranges across scripts, a build tool, a cluster profile, and a cookbook | About ten batched reads proved every cited path, symbol, and line range before the grade. The reviewer first wrote an unproven count of verified citations and corrected it to a factual list. Result: GO with zero critical and zero major findings, and three minor findings. |
+| private repository, readiness-dependency plan re-review | Iteration 1 of 3 on a plan with two blocking findings | The reviewer re-checked the prior review's blocking findings, one false fixture-missing claim, and each fix premise plus line anchor against the tree before crediting the revision. Result: the re-review credited the revised plan without trusting either artifact. |
