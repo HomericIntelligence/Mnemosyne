@@ -296,3 +296,30 @@ host, cluster, deployment, path, or key identifier is recorded.
   from the new accepted set was not inspected.
 - Privacy screening applied: no account names, host names, endpoints, cluster
   or deployment names, paths, or key identifiers are recorded.
+
+## Addendum (2026-12-31): transient metadata denial and retained-request resume
+
+Evidence for the v1.7.0 boundary and pending-resume rules. No account, host,
+cluster, deployment, path, endpoint, or key identifier is recorded.
+
+- A saved key existed. A rotation command with a bounded wait exited 1 at the
+  publication boundary with `credential rendezvous object has unsafe metadata`
+  and the generic action to run `comet-admin paths repair`. A status call with
+  the old saved key then returned HTTP 401.
+- Immediate read-only metadata checks of all four rendezvous directories
+  matched the installed client's expected owner, group and mode. The client was
+  not changed, and a retry did not repeat the metadata denial. The first
+  failure could not be reproduced; no service-side log was captured to prove
+  whether a concurrent object replacement, a deleted entry, or another
+  transient metadata observation caused it.
+- The retry submitted register and acknowledge stages and exited 0 with
+  `Credential request state: pending.`. Repeating bare `request-key` with a
+  shorter wait reconciled the same retained request, reported the new key
+  active, and a status check returned 200 for the expected user. No second
+  request and no second rotation were started, and no path metadata was
+  changed.
+- Verification limits: one live deployment and one request lifecycle. The
+  observations do not prove that every `unsafe metadata` denial is transient,
+  and they do not replace the requirement to check the parent metadata before
+  an operator changes paths. Privacy screening applied: no account names,
+  host names, deployment names, paths, or key identifiers are recorded.
