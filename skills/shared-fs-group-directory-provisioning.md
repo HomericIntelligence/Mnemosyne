@@ -1,11 +1,11 @@
 ---
 name: shared-fs-group-directory-provisioning
-description: "Provision the right shared-filesystem directory mode, and place user-owned entries below it correctly. Use when: (1) a team needs a shared drop area on a cluster or shared filesystem, (2) ownership or write failures occur for group members, (3) the service account must read files that another user wrote, (4) per-user entries share one parent with service-private records, (5) a declared path manifest or an inventory check must accept the new entries, (6) you must size available capacity before team use, (7) a name-adding workaround (symlink or hard link) for a missing shared artifact fails because the directory is read-only, or (8) an admission check requires read-only file modes (for example 444 or 555) and the files arrived with writable modes."
+description: "Provision the right shared-filesystem directory mode, and place user-owned entries below it correctly. Use when: (1) a team needs a shared drop area on a cluster or shared filesystem, (2) ownership or write failures occur for group members, (3) the service account must read files that another user wrote, (4) per-user entries share one parent with service-private records, (5) a declared path manifest or an inventory check must accept the new entries, (6) you must size available capacity before team use, (7) a name-adding workaround (symlink or hard link) for a missing shared artifact fails because the directory is read-only, (8) an admission check requires read-only file modes (for example 444 or 555) and the files arrived with writable modes, or (9) you restore a sealed shared directory from an active setgid mode (for example 2755 to 555) and an exact-mode check sees a leftover setgid bit."
 category: tooling
 date: 2026-10-21
-version: "1.3.0"
+version: "1.4.1"
 user-invocable: false
-tags: [posix, permissions, setgid, sticky, group, shared-storage, provisioning, umask, quota, per-user, path-manifest, identity-encapsulation]
+tags: [posix, permissions, setgid, sticky, group, shared-storage, provisioning, umask, quota, per-user, path-manifest, identity-encapsulation, mode-restore]
 ---
 
 # Shared-Filesystem Directory Provisioning
@@ -28,6 +28,7 @@ tags: [posix, permissions, setgid, sticky, group, shared-storage, provisioning, 
 - A group member who is not the entry owner must repair modes or ownership of existing entries, and the change fails.
 - Answer a capacity question for a directory before large artifacts move in.
 - A workaround must add a name to a shared artifact directory, or an admission check rejects file modes.
+- A script opens a sealed shared directory at a setgid active mode (for example `2755`) and restores the sealed mode (for example `0555`), but the exact-mode check reads a leftover setgid bit (`2555`).
 
 ## Verified Workflow
 
@@ -68,6 +69,9 @@ ls -ld PATH PARENT/USER        # expect drwxrwsr-x, or drwxrws-wt, or drwxr-s---
 11. Treat a read-only shared directory as a decision, not a fault. Before you propose a link or copy that adds a name, run `stat -c '%a %U %G' DIR` and test write permission for the acting account. If the directory is read-only, someone probably made it so on purpose. Do not `chmod` it. Ask the owner for the name, or use a path that you may write.
 12. Verify a "done" claim before you relay it. A peer or a tool can report a link or mode change as complete while the command failed. Read the result directly (`readlink`, `stat`) and relay only what you read.
 13. Fix a file-mode admission failure on the files, not on the directory. When admission requires read-only modes and older tooling published writable files, use one of two paths: an owner-approved mode change on those files, or a re-pull through the supported path that publishes the required mode. Hard-linked names share one inode, so one mode change covers every name. A file that several pools share needs owner approval before the mode change, because it affects every pool that reads it.
+14. Clear special bits before an exact mode restore. When you open a sealed shared directory at an active mode that sets a special bit (for example `2755` with setgid), do not rely on a numeric `chmod 0555` alone to remove it. Run `chmod g-s DIR` first, then `chmod 0555 DIR`. On some filesystems or platforms the numeric mode keeps the setgid bit, so the restored directory reads back as `2555` and an exact-mode check refuses it. Read the exact octal mode back (`stat -c '%a' DIR`) and do not treat the directory as sealed until it matches the recorded mode.
+
+The restore path differs by interpreter. A shell-driven restore that opened the directory with a four-digit `chmod 2755` (setgid) keeps the special bit on a numeric `chmod 0555` restore; it needs `chmod g-s DIR` first. A Python-driven restore does not: `os.chmod(path, 0o0555)` replaces the full mode and clears the setgid bit without a separate `g-s` step. Verify `stat -c '%a' DIR` on the target system before you rely on either path.
 
 Keep these failure modes in view:
 
@@ -77,6 +81,7 @@ Keep these failure modes in view:
 - A mode check that demands `0700` and owner equality on the shared parent rejects every user-written parent. Update that check with the mode change.
 - A path manifest that lists only service-owned names refuses the new user entries, and an ambiguous match stops the attestation. Change the manifest in the same change.
 - Expecting a group member to repair foreign-owned entries. Group write lets members create and remove their own entries. It does not allow `chmod` or `chown` on an entry that another account owns; that fails with `Operation not permitted`. Only the entry owner or an administrator can change modes.
+- A numeric `chmod` after an active setgid mode can keep the setgid bit. Restore with `chmod g-s` before the exact numeric mode, then read back the exact octal mode. In a Python restore, `os.chmod(path, 0o0555)` clears the special bit without the `g-s` step.
 
 ## Failed Attempts
 
@@ -88,6 +93,7 @@ Keep these failure modes in view:
 | Group member ran the bulk mode repair | A group member tried to make thousands of foreign-owned entries world-readable. | Every `chmod` on an entry owned by the service account returned `Operation not permitted`; nothing changed. | Run the repair as the owning service account, or an administrator, and verify a sample entry afterward. |
 | Link workaround in a read-only directory | Tried to add a name for a missing shared artifact, and a peer reported it done. | The directory was read-only, so the command failed. The report did not match the state. | Check mode and write permission first. Verify with `readlink` or `stat` before you relay. Never `chmod` a directory that was made read-only on purpose. |
 | Directory mode change for an admission failure | Considered loosening or tightening the directory to pass admission. | The check reads file modes, not the directory mode. | Change the files (owner-approved) or re-pull through the supported path. |
+| Restore a sealed mode with numeric chmod alone | Opened a sealed directory at mode `2755` with setgid, then restored `0555` and required exact `555`. | The setgid bit remained, so the directory read back as `2555` and the exact-mode check refused every publication. | Clear the special bit with `chmod g-s` before `chmod 0555`, then read back `stat -c '%a' DIR`. |
 
 ## Results & Parameters
 
@@ -104,6 +110,12 @@ service_private_child:
   mode: 0o700
 repair_executor:
   who: entry-owner-or-administrator  # a group member cannot chmod foreign-owned entries
+sealed_mode_restore:
+  active_mode: 0o2755                # setgid active mode
+  sealed_mode: 0o0555                # exact target, no special bit
+  clear_special_bit: "chmod g-s DIR" # shell restore: before the numeric mode
+  python_restore: "os.chmod(path, 0o0555)"  # replaces the full mode; no g-s step
+  verify: "stat -c '%a' DIR"         # expect 555, not 2555
 ```
 
 ### Expected Output
@@ -113,6 +125,7 @@ repair_executor:
 - A user cannot delete or rename another user's entry.
 - The service account reads every user entry that uses the group-execute mode.
 - The attestation or inventory tool accepts the new entries without an ambiguity error.
+- A restored sealed directory reads back the exact recorded octal mode (for example `555`), with no leftover setgid bit.
 
 ## Verified On
 
@@ -121,6 +134,7 @@ repair_executor:
 | Anonymized shared-storage deployments | Team artifact directory provisioned with mode `2775`. Capacity question answered from the mount, which had no visible per-user quota tooling. | See [notes.md](shared-fs-group-directory-provisioning.notes.md). |
 | Anonymized service deployment | Many-user staging parent changed to mode `3733`, with private record directories kept at mode `0700` and the path manifest updated in the same change. | See [notes.md](shared-fs-group-directory-provisioning.notes.md). |
 | Anonymized multi-terabyte artifact store | A group member could not `chmod` service-owned entries (`Operation not permitted`); the owning service account ran `find`-scoped mode repairs over the store and made every service-owned entry world-readable. | See [notes.md](shared-fs-group-directory-provisioning.notes.md). |
+| Anonymized shared artifact publication store | A sealed store opened at mode `2755` with setgid, then restored with numeric `chmod 0555`, read back as `2555`; clearing the special bit with `chmod g-s` before the restore produced the verified exact mode `555`. | See [notes.md](shared-fs-group-directory-provisioning.notes.md). |
 
 ## References
 
