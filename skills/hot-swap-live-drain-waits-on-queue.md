@@ -1,10 +1,10 @@
 ---
 name: hot-swap-live-drain-waits-on-queue
 license: BSD-3-Clause
-description: "Wait through a live old-generation drain during a release hot swap and tell a long drain from a stuck cutover. Use when: (1) a hot-swap release run stays at the cutover step while the previous gateway generation keeps serving accepted requests, (2) the old generation's admission active count stays above zero for tens of minutes, (3) the status command reports a complete swap before the run reaches pre-gate, or (4) pre-gate warns of CLOSE_WAIT sockets or a lingering old-release supervisor process after the swap."
+description: "Wait through a live old-generation drain during a release hot swap and tell a long drain from a stuck cutover. Use when: (1) a hot-swap release run stays at the cutover step while the previous gateway generation keeps serving accepted requests, (2) the old generation's admission active count stays above zero for tens of minutes, (3) the status command reports a complete swap before the run reaches pre-gate, (4) pre-gate warns of CLOSE_WAIT sockets or a lingering old-release supervisor process after the swap, or (5) someone asks you to finish the cutover now and you consider stopping the old generation at a configured drain limit."
 category: debugging
-date: 2026-12-27
-version: "1.0.0"
+date: 2026-12-31
+version: "1.1.0"
 user-invocable: false
 verification: verified-live
 tags: [hot-swap, cutover, drain, blue-green, gateway, pre-gate, close-wait, supervisor, release]
@@ -18,7 +18,7 @@ tags: [hot-swap, cutover, drain, blue-green, gateway, pre-gate, close-wait, supe
 
 | Field | Value |
 | ------- | ------- |
-| **Date** | 2026-12-27 |
+| **Date** | 2026-12-31 |
 | **Objective** | Tell a live old-generation drain from a stuck hot-swap cutover, and reach pre-gate without dropping accepted requests. |
 | **Outcome** | Operational. A busy serving gateway hot-swapped to a new release. The candidate served at once; the old generation kept serving accepted requests for about 105 minutes and then stopped with an empty queue. The status command showed a complete swap at activation, but the run reached pre-gate only after the old generation stopped. Pre-gate applied with warn-only CLOSE_WAIT socket and old-supervisor warnings. |
 
@@ -33,6 +33,7 @@ the new release as complete while this wait continues.
 - The old generation reports active admitted requests or its workers use CPU for a long time.
 - The status command shows the new release active, but the run ledger still shows the cutover step running.
 - Pre-gate warns of a CLOSE_WAIT socket count or a lingering process from an old release tree after a hot swap.
+- Someone asks you to finish the cutover now, and a drain limit in the configuration seems to permit a stop.
 
 ## Verified Workflow
 
@@ -48,6 +49,7 @@ the new release as complete while this wait continues.
 4. Read the run ledger, not only the status command, before you report pre-gate.
 5. Treat post-swap CLOSE_WAIT and old-release supervisor warnings as warnings
    unless a real request fails. Find the socket owner before any signal.
+6. Before any signal at a time limit, read which component owns that limit.
 ```
 
 ### Suggested Approach
@@ -71,13 +73,23 @@ the new release as complete while this wait continues.
 4. **Use the dead-drain path only for a dead drain.** When no byte moves and no
    old worker is live, use the dead-drain procedure. Do not send that stop signal
    to a live draining generation.
-5. **Check the post-swap warnings.** A lingering old-release supervisor process
+5. **Name the owner of a limit before you use it.** One configuration file can
+   hold the same drain-timeout key under more than one component, for example a
+   batch runner with a limit of minutes and a serving front with a limit of hours.
+   Read the parent section and the code that reads the key. A limit that only logs
+   an overdue warning gives no permission to stop.
+6. **Answer a request to finish now.** A wish for a fast cutover does not need a
+   stop of the old generation. Send no new restart. Report the in-flight count,
+   the limit that applies, and which later steps wait for the stop event, such as
+   a tree restore or a writer handover. If the owner of the lane still orders a
+   stop, say first that the stop cuts those requests.
+7. **Check the post-swap warnings.** A lingering old-release supervisor process
    is the supervisor of the long-lived gateway allocation. It starts the active
    front worker from the current release and stays after an in-place hot swap.
    The retired-generation check is warn-only. Do not kill it. A cold restart of
    the gateway job replaces it. A large CLOSE_WAIT count is a warning when
    requests succeed.
-6. **Group the CLOSE_WAIT sockets.** Group them by peer address and port, and by
+8. **Group the CLOSE_WAIT sockets.** Group them by peer address and port, and by
    process. If the process column is empty, the owner can be in another user or
    process namespace. Do not guess or signal. Compare the count with the
    ephemeral port range. Use the outbound-port-exhaustion procedure only when
@@ -89,6 +101,7 @@ the new release as complete while this wait continues.
 | --------- | ---------------- | --------------- | ---------------- |
 | Read only the status command | Took the complete swap status as proof that the run was at pre-gate. | The run still waited at the cutover step for the old generation stop event. | Read the status command and the run ledger together. |
 | Map CLOSE_WAIT sockets to local process file descriptors | Scanned local process file descriptors for the socket inodes. | The scan found no owner, so the owner is not visible in the local namespace or user. | Group sockets by peer and port; do not infer a leak cause or signal a process without an owner. |
+| Use the drain limit of another component | Stopped an old serving generation after a few minutes, with the limit of the batch component. | The limit of the serving front was about two hours, so the stop cut requests that were still allowed to finish. | Read the parent section of a limit before you act on it. |
 
 ## Results & Parameters
 
@@ -96,6 +109,7 @@ the new release as complete while this wait continues.
 
 ```yaml
 observer_bound_s: drain_timeout_s + term_timeout_s + reap_timeout_s + 60
+limit_owner: read the parent section of drain_timeout_s before any signal
 live_drain_signs:
   admission_active: decreases toward 0
   old_worker_cpu: above idle
@@ -118,6 +132,7 @@ post_swap_warnings:
 | Project | Context | Details |
 | --------- | --------- | --------- |
 | Generalized | Busy multi-generation gateway hot swap, 2026-12 | The candidate served at once; the old generation drained for 6323 s and stopped with an empty queue; pre-gate applied with warn-only CLOSE_WAIT and old-supervisor warnings. See [notes](hot-swap-live-drain-waits-on-queue.notes.md). |
+| Generalized | Second hot swap, 2026-12 | An old generation was stopped at the limit of another component and lost in-flight requests. |
 
 ## References
 
