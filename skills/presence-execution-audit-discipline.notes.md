@@ -20,12 +20,22 @@ the pattern, not the app or the paths.
 - A redacted session-trace export showed the tool's own usage version and a
   version string, but no component identifier, no `.bin`, no `.asar`, and no
   `.next` timestamp. The source paths of the traces were redacted.
+- Historical diagnostics showed that the application and an embedded helper
+  ran and had generic outbound network activity. No record named an audited
+  component or its channel, so this activity was reported as application-level
+  evidence, not component execution.
+- The available installer images contained none of the component identifiers.
+  The historical runtime executable hash did not match the hash of either
+  installer, and the version series did not align, so the build that actually
+  ran could not be inspected.
 
 ## Limits recorded at audit time
 
 - No full-disk scan was run. Standard application, config, log, cache, and
-  trace locations were covered; no network traffic was generated; encrypted
-  files were not opened.
+  trace locations were covered. No new network traffic was generated, no
+  payload was executed or instantiated, no grant or key material was captured,
+  reused, or tested, and encrypted bodies and unified system logs were not
+  opened or queried.
 - The live bundle/cache tier was unavailable because the app was absent; the
   scheduling/cache tier for a real install was therefore not exercised.
 - Whether components ran while the app was historically installed is
