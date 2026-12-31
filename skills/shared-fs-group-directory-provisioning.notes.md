@@ -91,3 +91,17 @@ stat -c '%a %U %G %n' PATH  # exact octal mode for a mode check
 - Limit: the exact mode behavior can vary by platform, kernel, or filesystem.
   Do not assume a numeric `chmod` clears a special bit that an active mode set.
   Verify `stat -c '%a'` on the target system before you rely on the restore.
+
+## Shell-vs-Python exact-mode restore evidence (v1.4.1)
+
+- Source operation: the same sealed-store publication path, with the restore
+  implemented in both shell and Python. The shell restore opened the directory
+  with `chmod 2755` and restored with `chmod 0555`; the Python restore used
+  `os.chmod(path, 0o0555)`.
+- Recorded observation: on the target platform, the shell numeric mode kept the
+  setgid bit, so `stat -c '%a'` read `2555` even after `chmod 0555`. The Python
+  call read back exactly `555` and needed no separate `g-s` step. Both restores
+  needed the `stat -c '%a'` read-back to confirm the exact mode.
+- Limit: `stat -c '%a'` semantics should be re-confirmed on every new target
+  filesystem or platform. Do not assume a numeric `chmod` clears a special bit
+  on any platform; verify on the target system.

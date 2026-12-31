@@ -3,7 +3,7 @@ name: shared-fs-group-directory-provisioning
 description: "Provision the right shared-filesystem directory mode, and place user-owned entries below it correctly. Use when: (1) a team needs a shared drop area on a cluster or shared filesystem, (2) ownership or write failures occur for group members, (3) the service account must read files that another user wrote, (4) per-user entries share one parent with service-private records, (5) a declared path manifest or an inventory check must accept the new entries, (6) you must size available capacity before team use, (7) a name-adding workaround (symlink or hard link) for a missing shared artifact fails because the directory is read-only, (8) an admission check requires read-only file modes (for example 444 or 555) and the files arrived with writable modes, or (9) you restore a sealed shared directory from an active setgid mode (for example 2755 to 555) and an exact-mode check sees a leftover setgid bit."
 category: tooling
 date: 2026-10-21
-version: "1.4.0"
+version: "1.4.1"
 user-invocable: false
 tags: [posix, permissions, setgid, sticky, group, shared-storage, provisioning, umask, quota, per-user, path-manifest, identity-encapsulation, mode-restore]
 ---
@@ -71,6 +71,8 @@ ls -ld PATH PARENT/USER        # expect drwxrwsr-x, or drwxrws-wt, or drwxr-s---
 13. Fix a file-mode admission failure on the files, not on the directory. When admission requires read-only modes and older tooling published writable files, use one of two paths: an owner-approved mode change on those files, or a re-pull through the supported path that publishes the required mode. Hard-linked names share one inode, so one mode change covers every name. A file that several pools share needs owner approval before the mode change, because it affects every pool that reads it.
 14. Clear special bits before an exact mode restore. When you open a sealed shared directory at an active mode that sets a special bit (for example `2755` with setgid), do not rely on a numeric `chmod 0555` alone to remove it. Run `chmod g-s DIR` first, then `chmod 0555 DIR`. On some filesystems or platforms the numeric mode keeps the setgid bit, so the restored directory reads back as `2555` and an exact-mode check refuses it. Read the exact octal mode back (`stat -c '%a' DIR`) and do not treat the directory as sealed until it matches the recorded mode.
 
+The restore path differs by interpreter. A shell-driven restore that opened the directory with a four-digit `chmod 2755` (setgid) keeps the special bit on a numeric `chmod 0555` restore; it needs `chmod g-s DIR` first. A Python-driven restore does not: `os.chmod(path, 0o0555)` replaces the full mode and clears the setgid bit without a separate `g-s` step. Verify `stat -c '%a' DIR` on the target system before you rely on either path.
+
 Keep these failure modes in view:
 
 - A default umask of `022` removes group write from new files and group execute from new directories. Members use umask `002` for shared work, or repair with `chmod g+w`. The setgid bit sets the group, not the mode.
@@ -79,7 +81,7 @@ Keep these failure modes in view:
 - A mode check that demands `0700` and owner equality on the shared parent rejects every user-written parent. Update that check with the mode change.
 - A path manifest that lists only service-owned names refuses the new user entries, and an ambiguous match stops the attestation. Change the manifest in the same change.
 - Expecting a group member to repair foreign-owned entries. Group write lets members create and remove their own entries. It does not allow `chmod` or `chown` on an entry that another account owns; that fails with `Operation not permitted`. Only the entry owner or an administrator can change modes.
-- A numeric `chmod` after an active setgid mode can keep the setgid bit. Restore with `chmod g-s` before the exact numeric mode, then read back the exact octal mode.
+- A numeric `chmod` after an active setgid mode can keep the setgid bit. Restore with `chmod g-s` before the exact numeric mode, then read back the exact octal mode. In a Python restore, `os.chmod(path, 0o0555)` clears the special bit without the `g-s` step.
 
 ## Failed Attempts
 
@@ -111,7 +113,8 @@ repair_executor:
 sealed_mode_restore:
   active_mode: 0o2755                # setgid active mode
   sealed_mode: 0o0555                # exact target, no special bit
-  clear_special_bit: "chmod g-s DIR" # before the numeric mode
+  clear_special_bit: "chmod g-s DIR" # shell restore: before the numeric mode
+  python_restore: "os.chmod(path, 0o0555)"  # replaces the full mode; no g-s step
   verify: "stat -c '%a' DIR"         # expect 555, not 2555
 ```
 
