@@ -137,3 +137,28 @@ the resume modified.
 - The quiet floor paces attempt starts, not in-attempt request bursts; a burst
   inside an attempt can still trip the throttle. Request-rate guards inside
   the tool are the prevention layer.
+
+## Case: boundary record fossilization (v1.2.0)
+
+Source date 2026-12-31. A multi-attempt, per-issue automation loop ran with
+per-issue lanes whose durable records bound a per-attempt lane identity. One
+attempt died mid-flight while items held real work. The next attempt re-ran
+the same cohort immediately and failed every downstream admission uniformly —
+36 of 36 writer admissions failed with a record-mismatch error — even though
+the cohort was correctly configured and the items' work was still live. The
+root cause was not the workflow; it was the dead attempt's records left on
+disk. The records were bound to that attempt's lane identities; the fresh
+attempt minted different identities and every downstream check rejected the
+stale bindings.
+
+Recovery: salvage the dirty lanes onto their branches (tracked-only plus named
+source files), move the dead attempt's full record family (JSON state plus
+lock, pending, and reservation companions) into a quarantine directory with a
+count logged, verify zero of the dead attempt's records remain, then relaunch.
+The fresh attempt's writers minted fresh records bound to their own identities
+and downstream admissions succeeded; only real defects remained visible.
+
+Generalization limits: the exact family names and counts are deployment-specific.
+The rule does not depend on them — it depends on the premise that any durable
+record bound to a per-attempt identity must be quarantined at the boundary
+rather than carried into the fresh attempt.
