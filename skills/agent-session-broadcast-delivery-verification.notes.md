@@ -57,3 +57,12 @@ A resume of a session that the host still considered running started a copy with
 - The completion check treated blocked as a terminal state. It wrote a done record and sent an all-done notification while 142 targets were still resumable. The server did not restart; only the API transport changed to run a scheduler step inside the owning allocation.
 - After the transport fix, 141 targets were reset to pending (one was skipped because the user already continued it), the false done record was removed, and four targets were sent. The remaining targets continued on later passes.
 - A pass that fails before the target receives the prompt (connection refused, model-switch failure) must not consume the target retry budget or make the target terminal.
+
+## Evidence from the certificate-expiry batch (2026-12-31)
+
+- Eleven targeted sessions were interrupted mid-work when a cluster certificate expired and the gateway became unhealthy. The certificate was renewed before the batch; all sends ran inside the renewed validity window.
+- Per-lane forge checks before send excluded five families whose work was already terminal or superseded: a merged pull-request family, a superseded implement lane with a dedicated recovery lane, and review lanes whose worktrees were deleted.
+- Launch-time busy re-check: one target was resumed externally between candidate inventory and fan-out. The launcher's launch-time re-check found it busy and skipped it; without the re-check, a duplicate worker would have started.
+- Guard fail-closed: a launcher guard query contained an operator-precedence bug. SQLite binds `||` tighter than `>`, so the guard expression compared a timestamp against a concatenated string and resolved the directory field to a comparison result. The fail-closed directory guard skipped the send instead of delivering into a bad path. The fix was parentheses; the probe was re-run before fan-out.
+- Verify-then-stop: four head-bound review subagents whose recorded review heads had moved, or whose pull requests had merged, stopped without changing any PR state and reported the current heads and merge states. Each became a cheap state reporter instead of a wrong-head reviewer.
+- Delivery proof: each target showed a busy transition at its launch time plus new message rows; the count of live resume processes matched the busy set at sweep.
