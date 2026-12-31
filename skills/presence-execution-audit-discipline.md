@@ -1,15 +1,16 @@
 ---
 name: presence-execution-audit-discipline
-description: "Run a read-only presence and execution audit of a documented component. Use when you must decide whether a documented component is present on a machine or ran, a bare-identifier sweep would produce false positives (animal/adjective names inside other words, heap siftUp/siftDown, the word 'number'), app-wide execution or network logs do not name the component, or an available installer does not match the runtime artifact, or a zero-hit sweep must be validated before it is reported as absence."
+description: "Run a read-only presence and execution audit of a documented component. Use when you must decide whether a documented component is present on a machine or ran, a bare-identifier sweep would produce false positives (animal/adjective names inside other words, heap siftUp/siftDown, the word 'number'), app-wide execution or network logs do not name the component, an available installer does not match the runtime artifact, a session-store hit has uncertain investigator provenance, or a zero-hit sweep must be validated before it is reported as absence."
 category: testing
 date: 2026-12-30
-version: "1.2.0"
+version: "1.3.0"
 user-invocable: false
 tags:
   - presence-audit
   - static-detection
   - execution-evidence
   - false-positive-hygiene
+  - session-store-provenance
   - read-only
 ---
 
@@ -27,6 +28,7 @@ tags:
 
 - A documented list of identifiers exists for a known component (telemetry, fingerprinting, or integration code described in public research), and you must decide whether that component is present on a machine.
 - A quick grep for the component names returns many hits, and some of them are ordinary words inside component names (animal/adjective pairs such as "umber" inside "number", "glistening" inside an instrument name, "sift" inside a heap procedure like siftUp or siftDown).
+- An audit tool's session store or command log contains a documented identifier, and you must classify its evidence domain and investigator provenance.
 - You must separate three evidence tiers that are often conflated: the code is present, a local scheduling or cache artifact exists, and a log shows outbound network activity for that component.
 - OS logs show that the application ran and made network requests, and you must decide whether those records show that the specific component ran.
 - An available installer or archive does not match the executable identity recorded for the historical runtime.
@@ -43,6 +45,9 @@ tags:
    identity does not match an available installer or package, the running
    bundle is unavailable; do not use the available artifact as its evidence.
 3. Sweep for each full identifier with context. Count only context-confirmed hits.
+   Do not count session-store hits as target-native evidence. Call them
+   investigator-generated only when record-level evidence ties them to this audit;
+   otherwise report their provenance as unverified.
 4. Validate a zero-hit sweep before reporting absence: run a control query for
    content the target must contain, and capture the scanner's true exit status
    with errors visible. Otherwise report the scan as inconclusive, not the
@@ -61,7 +66,7 @@ tags:
 
 2. **Bind available artifacts to the runtime that ran.** Read executable identity records from OS diagnostics (path, version, and hash where present). Compare them with each available installer, archive, or package. If the identity does not match, the historical runtime bundle is unavailable. Report code presence only for the artifacts you inspected and mark the historical runtime unconfirmed. Do not use a newer or older installer as evidence for the build that ran. Compare version numbers only within the same version scheme.
 
-3. **Sweep with full-context verification.** For each documented identifier, search the bundles, archive listings, config files, logs, caches, and session traces. For each hit, print the surrounding context. Count only hits that confirm the full identifier or the real artifact (a `.bin`/`.asar` with a meaningful name, a genuine timestamp key). Any bare-substring hit is a candidate to disconfirm, not a component. Documentation-only mentions and quoted prompt text are not code hits.
+3. **Sweep with full-context verification.** For each documented identifier, search the bundles, archive listings, config files, logs, caches, and session traces. For each hit, print the surrounding context. Count only hits that confirm the full identifier or the real artifact (a `.bin`/`.asar` with a meaningful name, a genuine timestamp key). Any bare-substring hit is a candidate to disconfirm, not a component. Documentation-only mentions and quoted prompt text are not code hits. A hit in the audit tool's session store, shell-capture log, prompt transcript, or command record belongs to the investigator's evidence domain, not the target's code, cache, or network evidence tiers. Do not count the store itself as target-native evidence in those tiers. Do not call the hit self-generated merely because the store belongs to the audit tool or contains the audit's search terms. Require record-level evidence that ties the hit to the current audit, such as a unique prompt or command marker in the same record or a verified session identifier. A marker elsewhere in the database is not sufficient. If the hit lacks that link, or the store's record boundaries are not established, report "session-store hit; investigator provenance unverified." This classification supports neither target presence nor target absence.
 
 4. **Validate a zero-hit sweep before you report absence.** A zero-hit result is a true negative only when the search method demonstrably works on the target. Run a control query for content the target must contain — a string any build of the same artifact class includes — against the same target and scope, and confirm it is found. Capture the scanner's true exit status with errors visible: a pipe to `head`, `tail`, or a pager masks the scanner's status, and suppressed stderr hides scan errors. If the control query misses, the target's content is not in the searched form, or the scan errored, the zeros are inconclusive. Report the scanner limitation and keep the component's status unconfirmed. Do not report "not present" from an unvalidated scan.
 
@@ -82,6 +87,7 @@ tags:
 - A generic application process launch or outbound connection is counted as proof that a specific component ran.
 - An installer or archive with a different executable identity than the historical runtime is treated as the code that ran.
 - A zero-hit sweep is reported as proof of absence, but the scanner could not have matched the target's encoded form, or it errored while its exit status was masked by a pipe.
+- An audit-tool session-store hit is called self-generated from its path alone, but no record-linked evidence verifies that provenance.
 
 ## Failed Attempts
 
@@ -92,6 +98,7 @@ tags:
 | Report zero hits as a negative verdict without a scope | Let the "not present" claim imply a full scan | The sweep covered standard application and user-data locations, excluded network traffic, and excluded encrypted files; the claim was broader than the evidence | Bound the verdict; report exactly what was searched and what was not |
 | Treat app-level logs and an available installer as component evidence | Used historical process and network records plus available installer archives as proof that the component's build ran | The logs named only the application and generic outbound activity; the recorded runtime executable identity did not match any available installer, so the artifact that ran was not in scope | Require component-named records for execution and network tiers, and match executable identity before you analyze an available installer as the runtime artifact |
 | Report absence from zero identifier hits without validating the search | Trusted identifier-only zeros over a large compiled binary and multi-gigabyte state trees | The exit status read after a pipe to `head` was the pager's, suppressed stderr hid scan errors, and a target whose content is not in searchable form would have produced the same zeros | Validate negatives: a control query for content the target must contain, plus the scanner's true exit status with errors visible, before any absence verdict |
+| Call a session-store hit self-generated from its path | Classified exact identifier hits in the audit tool's session store as current-audit contamination without an independent provenance check | A unique current-prompt marker was absent, and the store could contain earlier sessions; the path did not prove who wrote the matching records | Do not count the store as target-native evidence. Claim investigator provenance only with record-linked current-audit evidence; otherwise report it as unverified |
 
 ## Results & Parameters
 
@@ -102,6 +109,7 @@ static_detection_audit:
   install_state_first: bundle-path | binary-on-PATH | package-manager
   runtime_identity: recorded-hash-or-version matches available-artifact  # else runtime unavailable
   identifier_sweep: full-identifier-with-context      # never bare substring
+  session_store_provenance: record-linked-current-audit-evidence-required  # else unverified
   evidence_tiers:
     code_present: identifier hit in bundle, archive, or installed package
     scheduling_cache_artifact: timestamp or marker written by the scheduler
@@ -119,6 +127,7 @@ static_detection_audit:
 - Application-level execution or network records reported separately from component-specific evidence.
 - An explicit list of items that could not be checked and why: network traffic, encrypted files, full-disk scans, and logs whose source paths are redacted.
 - Zero false-positive hits counted as real component hits.
+- Each session-store classification names its investigator evidence domain and marks investigator provenance as independently verified or unverified.
 - A zero-hit result carries its scan-validation evidence (control query found; true exit status clean), or it is reported as inconclusive with the scanner limitation named.
 
 ## Verified On
@@ -127,6 +136,7 @@ static_detection_audit:
 | --------- | --------- | --------- |
 | An internal read-only audit session | A static-detection presence/execution sweep, 2026-12-30 | Validated locally: the corpus validator ran over the flat skill files. The sweep required no new network traffic and no decryption; the app data was absent, so the scheduling/cache tier could not be exercised on a live install. The historical runtime executable did not match the inspected installers, so the runtime artifact was unavailable. |
 | An internal read-only audit session | A static-detection sweep over compiled native binaries and multi-gigabyte state trees on shared storage, 2026-12-31 | Validated locally: control-query and true-exit-status checks preceded every absence verdict; the sweep covered binaries, configs, logs, caches, and session traces, and the target binary was never executed. No new network traffic was generated. |
+| An internal read-only audit session | Session-store false-positive classification, 2026-12-31 | An independent current-audit marker did not support a path-based self-generation claim. The report corrected the provenance to unverified and did not count the investigator's store as target-native evidence. |
 
 ## References
 

@@ -66,6 +66,21 @@ the pattern, not the app or the paths.
   identity came from static install records. No network requests were
   generated, and no key or grant material was read.
 
+## Session-store provenance (third source audit)
+
+- The only content-search hit outside the target locations was in the audit
+  tool's live session-store write-ahead log. One exact search identifier
+  appeared eight times.
+- The analyst first called the hit self-generated from the store's path and
+  the audit terms. An independent query for a unique current-audit prompt
+  marker returned no match. This negative check did not prove that the store
+  lacked current tool records. It showed that the initial provenance claim was
+  unverified.
+- The report corrected the claim to "session-store hit; investigator
+  provenance unverified." It did not count the store as target-native evidence
+  because it belonged to the investigator, not the audited application.
+  The classification supported no inference about target presence or absence.
+
 ## Privacy note
 
 Do not copy machine-specific paths, app names, account details, or trace
