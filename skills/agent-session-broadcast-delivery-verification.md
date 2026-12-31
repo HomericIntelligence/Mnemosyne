@@ -1,11 +1,11 @@
 ---
 name: agent-session-broadcast-delivery-verification
-description: "Resume many stopped or completed agent sessions with a continuation prompt — one blanket prompt or a per-session tailored prompt — and prove each session accepted it. Use when a directive requires a batch continuation, a batch send reports success but delivery is unproven, a repeated coordinator must gate readiness, bound concurrency, and stop on a failing host, or a completion check reports success while a host is circuit-blocked."
+description: "Resume many stopped or completed agent sessions with a continuation prompt — one blanket prompt or a per-session tailored prompt — and prove each session accepted it. Use when a directive requires a batch continuation, a batch send reports success but delivery is unproven, a repeated coordinator must gate readiness, bound concurrency, and stop on a failing host, a completion check reports success while a host is circuit-blocked, or a staggered launch must re-check running state at launch time and a resume prompt must stop on a stale recorded target."
 category: tooling
 date: 2026-12-18
-version: "1.3.0"
+version: "1.4.0"
 user-invocable: false
-tags: [agent-sessions, broadcast, resume, delivery, verification, batch, orchestration, targeted, readiness-gate, queue-control]
+tags: [agent-sessions, broadcast, resume, delivery, verification, batch, orchestration, targeted, readiness-gate, queue-control, launch-recheck, stale-target]
 ---
 
 # Agent Session Broadcast Delivery Verification
@@ -53,6 +53,9 @@ Use this skill for these conditions:
 | Serialize the ledger and reload it inside the lock | A scheduled pass that loaded old state can overwrite a manual unblock when it saves |
 | Verify the host-local service on the node that owns its listener | A loopback URL in a shared service record can belong to a server inside a scheduler allocation on a compute node; a login-node check finds no process or listener |
 | Treat a circuit-blocked item as resumable, not terminal | An infrastructure outage blocks queued items; a completion check that counts `blocked` as terminal sends a false all-done notice |
+| Re-check the running state at launch time inside the launcher | The gap between candidate selection and a staggered launch is a race window; a target resumed in the gap gets a duplicate worker |
+| Make every launcher guard fail closed, and test it on a known row before fan-out | A guard expression can resolve to a wrong value through an operator-precedence bug; a fail-closed guard skips the send instead of acting on bad data |
+| Give every resume prompt a stop-and-report branch for stale or terminal targets | A pre-send check can go stale before the agent acts; without the branch, the session reworks a merged or moved target |
 
 ### Suggested Approach
 
@@ -69,8 +72,8 @@ Use this skill for these conditions:
    - a background resume command that returns immediately and starts the session as a background agent;
    - a one-shot scheduled prompt that targets a session ID and delivers the prompt when the trigger fires.
    Pass a stable client-supplied message ID when the API supports it: a retry with the same ID returns the original item instead of adding a second. Do not use an interactive attach, resume picker, or terminal UI for a batch.
-9. Tailor the prompt per session when the directive is tailored. Name the session's recorded task, ask for verification of the current state, and forbid redoing completed work.
-10. Check the running state before you resume a session. A resume of a session that is still running starts a copy with a new session identifier. If a copy starts, record the original-to-copy mapping, treat the copy as the resumed worker, and prevent the original and the copy from writing the same files. Check both the server active set and the session lifecycle row (`time_busy > time_idle`): a running session can be absent from a transient active listing. If the user or another coordinator already continued the session, mark it skipped and do not queue a second prompt.
+9. Tailor the prompt per session when the directive is tailored. Name the session's recorded task, ask for verification of the current state, and forbid redoing completed work. Give every resume prompt an explicit stop-and-report branch: if the recorded target is stale or terminal when the session acts — a review head has moved, a pull request merged, the worktree changed — report the current state and stop. Do not rework or re-review a stale target. A pre-send state check can go stale before the agent acts, especially in a staggered batch where sends lag candidate selection.
+10. Check the running state before you resume a session. A resume of a session that is still running starts a copy with a new session identifier. If a copy starts, record the original-to-copy mapping, treat the copy as the resumed worker, and prevent the original and the copy from writing the same files. Check both the server active set and the session lifecycle row (`time_busy > time_idle`): a running session can be absent from a transient active listing. If the user or another coordinator already continued the session, mark it skipped and do not queue a second prompt. Re-check the running state at launch time inside the launcher, not only at candidate selection. A staggered launch has a gap between the two; a target that the user or another coordinator resumed in that gap must be skipped at launch, or a duplicate worker starts.
 11. Confirm delivery for each target in the durable session store, using the lifecycle row together with the transcript:
     - a session row with `time_busy > time_idle` after the send means running;
     - an idle timestamp after the send with outcome `succeeded` or `failed` means the turn ended with that outcome;
@@ -86,6 +89,7 @@ Use this skill for these conditions:
 18. Run the batch as a bounded queue. Cap concurrent turns for each host. Harvest outstanding sends and update their outcomes before you compare the running count with the cap; a cap check before harvest leaves finished sessions marked `sent` and stops all progress. Refill freed slots. After three consecutive send failures on one host, stop that host and continue the other hosts; use a longer block when the failure names storage damage. Do not spend a target's retry budget on a pre-send failure such as a model-switch error; reset the retry count after the host is repaired. Retry only outage-shaped turn failures; stop on a non-outage failure.
 19. Serialize the shared ledger. Hold an exclusive lock around each coordinator pass and reload the state after you acquire it. A scheduled pass that loads state before a manual unblock can save the old state at the end and restore the block. Send an owner notification only for a durable milestone: ready, all terminal, or a new blocker class.
 20. Define the completion condition from explicit terminal outcomes only. Completed turns, intentional skips, and failures that cannot be retried are terminal. `pending`, `sent`, `running`, and circuit-blocked or outage-blocked items are not terminal. A completion check that includes `blocked` sends a false all-done notice while a repaired host can still resume work. If a host is repaired, reset the blocked items to pending, reset their attempt counts, remove the completion marker, and resume the coordinator. Send the all-done notification only when no item remains in a non-terminal state and the counts agree with the ledger.
+21. Harden the launcher guards before fan-out. Make every guard fail closed: when a guard cannot resolve its inputs, skip the send instead of delivering into an unverified state. Test each guard expression on a known row before the batch. An operator-precedence bug in a guard query silently resolved a directory field to a comparison result; an independent fail-closed guard turned that defect into a skip instead of a bad send.
 
 ## Failed Attempts
 
@@ -103,6 +107,9 @@ Use this skill for these conditions:
 | 10 | Let a scheduled pass and a manual run share state without a lock | The scheduled pass loaded the old blocked state, then restored the block when it saved after the manual unblock | Hold an exclusive lock and reload the state inside it |
 | 11 | Called the loopback prompt API through SSH to the login host | The server ran inside a scheduler allocation on a compute node; the login host had no process or listener, so every call returned connection refused and the host circuit opened | Confirm the process and listener on the node that owns the allocation; execute the API call inside that allocation |
 | 12 | Counted circuit-blocked targets as terminal in the all-done check | The unreachable API marked 142 targets as blocked and the coordinator sent a false completion notice | Keep blocked states resumable; exclude them from the completion check and reset them after the host repair |
+| 13 | Trusted a selection-time running-state check across a staggered launch | A target was resumed externally between candidate selection and fan-out; the launch-time re-check inside the launcher caught the race and skipped it | Re-check busy state at launch time; skip targets that became busy |
+| 14 | Wrote a launcher guard query without testing it on a known row | An operator-precedence bug in the guard expression silently resolved the directory field to a comparison result; an independent fail-closed directory guard absorbed the defect and skipped the send | Probe the launcher's own guards on a known row before fan-out; a guard that cannot resolve its inputs must skip, not send |
+| 15 | Relied on pre-send forge checks to keep resume targets current across a staggered batch | A pull request head moved during the outage window, between the pre-send check and the review subagent's action; the recorded exact head was stale | Carry the verify-then-stop rule inside each resume prompt; a stale-target stop turns the session into a state reporter that names the current head or merge state |
 
 ## Results & Parameters
 
@@ -123,8 +130,10 @@ batch_rules:
   state_classes: [running, completed, auth_discard, prompt_absent]
   running_session_resume: forks_copy
   per_session_tailored_prompt: true
-  pre_send_checks: [directory_exists, terminal_state_verified, project_scope_checked]
+  pre_send_checks: [directory_exists, terminal_state_verified, project_scope_checked, running_state_rechecked_at_launch]
   refusal_handling: [project_boundary_refusal_terminal, directory_missing_stops_delivery]
+  guard_fail_closed: true
+  stale_target_action: report_and_stop
   queue_control:
     harvest_before_cap: true
     host_circuit_failures: 3
@@ -148,6 +157,7 @@ A per-host table with the candidate count, the delivered count, and the count fo
 | Session batch | 22 interrupted sessions in a 48-hour window | 8 delivered and proved; 8 rejected because the recorded directory was missing and the work was already merged; 6 blocked by a project-scope boundary. See [notes](agent-session-broadcast-delivery-verification.notes.md). |
 | Session batch (outage recovery) | About 160 queued sessions across five stores and three hosts after a multi-cluster outage | One host store was corrupt and repaired; readiness waited for three consecutive completion probes; the bounded queue used per-host caps, a three-failure circuit, and session-row delivery proof. See [notes](agent-session-broadcast-delivery-verification.notes.md). |
 | Session batch (outage recovery continuation) | About 140 queued sessions on one host after the same outage batch | The service ran in a scheduler allocation on a compute node; the login-node API path returned connection refused and blocked the host. The completion check treated blocked as terminal. After the API path moved into the owning allocation and 141 items were reset to pending, the queue resumed. See [notes](agent-session-broadcast-delivery-verification.notes.md). |
+| Session batch (certificate-expiry recovery) | 11 targeted sessions interrupted mid-work by a cluster certificate expiry, resumed in a staggered 45-second launch | 5 turns running at sweep and 5 completed; 1 skipped by a launch-time busy re-check after an external resume. Four stale-target reviewers stopped and reported current heads or merge states. See [notes](agent-session-broadcast-delivery-verification.notes.md). |
 
 ## References
 
