@@ -48,3 +48,24 @@ every requirement and every review fix. The plan was then below the observed
 12,000-character canonical-plan context limit, so the size check no longer requested
 decomposition. Re-run planning and plan review; planning fast-forwards when a canonical
 plan exists.
+
+## Mid-flight edit invalidation (2026-12-30)
+
+A planning session was amending the canonical plan by direct re-posting the canonical
+plan comment on a lane whose plan-review panel was already running. The pipeline detected
+the canonical plan changed mid-flight and rejected the round:
+
+- Pipeline log: `canonical plan changed during the review panel; rejecting the round`
+- Pipeline log after rejection: `forced revision entry; add ['state:plan-no-go'], remove
+  ['state:plan-go', 'state:needs-plan']`
+- The lane then re-ran the full path (advise job, planner job, publication of a re-planned
+  revision, a fresh review panel) before a verdict was reached on the amended plan.
+
+The lesson is operational, not a new code path: the canonical plan may not be changed while
+a review panel is in flight. The pipeline treats the canonical plan as the round's sealed
+window. Do the amendment between rounds, and let the pipeline own the plan-revision path.
+
+The scenario is general: any side mutation of the artifact a review panel is judging (a
+plan comment, a review record, or similar) trips the same guard. The same lane also
+demonstrated the failure mode's honest recovery: the pipeline rejects the round and forces
+a revision instead of mixing two plans into one verdict.
