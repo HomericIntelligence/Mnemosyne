@@ -75,3 +75,19 @@ stat -c '%a %U %G %n' PATH  # exact octal mode for a mode check
 - Verification: `find` over both trees counted zero service-owned entries without the
   intended access after the repair; `ls -ld` confirmed the tops. User-owned scratch
   entries in the same trees were deliberately left private.
+
+## Exact-mode seal amendment evidence (v1.4.0)
+
+- Source operation: a shared artifact publication store sealed its image directory
+  at mode `0555`. During publication the script opened the directory to active
+  mode `2755` with setgid, then restored the sealed mode.
+- Observation: `chmod 0555` alone left the setgid bit set on the platform that
+  ran the publication tests. The directory read back with `stat -c '%a'` as
+  `2555`, not `555`, so the exact-mode seal check refused publication even when
+  every other step succeeded.
+- Repair: the restore path runs `chmod g-s` on the directory before `chmod 0555`,
+  and then verifies the exact octal mode `555`. The publication tests passed
+  after the explicit clear.
+- Limit: the exact mode behavior can vary by platform, kernel, or filesystem.
+  Do not assume a numeric `chmod` clears a special bit that an active mode set.
+  Verify `stat -c '%a'` on the target system before you rely on the restore.
