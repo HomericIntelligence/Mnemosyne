@@ -42,6 +42,30 @@ the pattern, not the app or the paths.
   unknowable without that removed app's data; the OS records do not carry a
   removal timestamp.
 
+## Negative-sweep validation (second source audit)
+
+- The second audit ran over roughly 300 MB compiled native binaries with
+  embedded minified JavaScript, and over multi-gigabyte state and log trees on
+  shared storage. Identifier-only zeros were treated as untrusted until two
+  checks passed in the same target and scope: a control query for strings any
+  build of the artifact class must contain was found (hundreds of hits), and
+  the scanner's true exit status was captured with stderr visible.
+- An early status check read the exit code after a pipe to `head`; the value
+  was the pager's, not the scanner's. Re-running with the pipeline status
+  captured and stderr unredirected confirmed a clean no-match result before
+  the absence verdict was kept.
+- The only files on the host that contained the audit's search terms were the
+  audit's own shell-capture logs. Their content — the audit's own command
+  output quoting the identifiers — identified them as self-referential, and
+  they were excluded from evidence.
+- The task checklist named paths for two desktop operating systems while the
+  host was a headless Linux node. Each check was mapped to the host platform's
+  equivalents, the mapping was reported with the verdict, and absence was
+  concluded only from the mapped checks.
+- The target binary was never executed to obtain its version; version and
+  identity came from static install records. No network requests were
+  generated, and no key or grant material was read.
+
 ## Privacy note
 
 Do not copy machine-specific paths, app names, account details, or trace
