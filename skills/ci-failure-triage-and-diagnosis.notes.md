@@ -22,8 +22,10 @@ SHA-256 `dbfeed396bb4cb23d547fc0d9077a6e5756b9f71b820cda2b4e2ee6acd83e592`.
 | Confirmed merge-conflict suppression of PR runs | CI drive-green session, 2026-10 (public project; identifiers withheld) | verified-ci | Empty per-head run list plus the conflict state at the same head plus `git merge-tree` isolation plus an immediate post-resolution wave establishes the cause; the conflict-resolving push is the supported trigger |
 | Run-gated job logs | Promotion-lane validation, 2026-11 (public project; identifiers withheld) | verified-local | A concluded failing job still refuses its log until every sibling job finishes; gate on run status |
 | Stale tested source and incomplete open-PR fix | Promotion-lane validation, 2026-11 (public project; identifiers withheld) | verified-local plus a merged correction | Test fix ancestry before attribution, and read an open diff against every failing condition instead of trusting the open state |
+| Tested-source input and superseded attempt | CI triage sessions, 2026-11 to 2026-12 (public project; identifiers withheld) | verified-local and verified-ci | Read the tested commit from the job log, resolve it to its pull request, and treat an old-attempt job URL as history when the newest run on the fixed head passed |
 | Gated promotion across reruns | Promotion-tier validation, 2026-12 (public project; identifiers withheld) | verified-local; the gate was still pending at capture time | A repeated red required-checks gate is a defect signal, not a retry trigger: classify the failure mode, repair each mode with exactly one pull request to the default branch, and never merge past a red gate |
 | Changed-test budget from one manifest | Test-budget triage, 2026-12 (public project; identifiers withheld) | verified-local | Read every shard manifest and all changed definitions; mark every over-budget slow test, one signed delta, and fresh delta review before auto-merge |
+| Execution-level platform block | CI delivery session, 2026-12 (public project; identifiers withheld) | verified-local | A run that completes in seconds with storage-not-found logs and zero repo-wide recent successes is an execution-level block, not a source defect; record it, wait for the owner-side lift, then rerun |
 
 ## Detailed Case Notes
 
@@ -179,6 +181,33 @@ The source case identifiers and operational details are intentionally omitted. T
 ancestry and per-condition checks are verified-local; the merged pair was later confirmed by
 a successful run of the full profile.
 
+### Tested-source input and superseded attempt
+
+Two CI triage cases added the same evidence-bound rule from different directions.
+
+**Explicit source input.** A sharded workflow dispatch reported its run head as the default-branch
+commit, while each job log named a different tested-source commit from a feature branch. The
+failing shards changed between dispatches and all failed the same assertion. Checking each tested
+commit against the repository's pull-request history showed that the commits belonged to two
+already-merged pull requests, not to the default branch. Resolving the tested commit to its pull
+request before ancestry checks prevented a false main-regression report. A run's `headSha` names
+the workflow revision when the workflow checks out an explicit source input; read the tested
+commit from the job log and use that commit for the ancestry test.
+
+**Superseded attempt URL.** A promotion pull request failed on one shard because a test fixture
+did not supply a new dashboard variable. The gate, the aggregate shard check, and a downstream
+lint/type job failed because of that one shard. A fix added the missing selection, the pull
+request head moved to the fixed commit, and a new run at that head passed every job, including
+the shard and the gate. The original job URLs remain red because they belong to the earlier
+attempt and head; GitHub does not rewrite a failed attempt. Bind a job URL to its run, head,
+and attempt, and compare it with the pull request's current head and newest run before you call
+it current failure evidence. A red attempt URL after a fixed-head pass is history, not a
+defect.
+
+Both cases are verified: the branch-run resolution used the CI logs and pull-request history;
+the fixed-head promotion run passed all affected jobs and the promotion merged with that head.
+Source names and identifiers are intentionally omitted.
+
 ### Changed-test budget from one manifest
 
 A mechanical import/module move marked every test in the touched modules changed. A duration gate
@@ -233,3 +262,23 @@ The reusable rules are to list every failing job and re-list at run completion, 
 one before a dispatch, and to try the per-job REST log before waiting for the run. The REST
 behavior was observed once on one `gh` version, so it is recorded as observed, not guaranteed.
 Source names and operational details are intentionally omitted. The checks are verified-local.
+
+### Execution-level platform block
+
+A delivery session met CI where every check failed in under ten seconds. Log retrieval for the
+failing jobs returned a not-found response from the log storage backend instead of a log, and a
+repo-wide run listing showed no successful runs in the recent window — across branches and pull
+requests, not only the one under delivery. The recency is the discriminator: a run minutes old
+cannot have lost its logs to retention, so a missing log means the job never ran. The platform
+recorded the runs and refused to schedule the jobs — a billing, spending-limit, or quota state
+on the owner account — and the red said nothing about the diff. The absent-run distinction
+completes it: a run record exists here, so this is not the merge-conflict or event-delivery
+shape where no run exists.
+
+The response: stop log triage and rerun churn (each rerun dies identically while the block is
+active), record the blocked state with its evidence window, and wait for the owner-side lift.
+Delivery proceeded by owner decision with the block on record; CI re-verification was queued
+for after the lift. Verification: verified-local — the signature, the repo-wide scope, and the
+log-not-found retrieval were observed directly; the specific billing, quota, or policy cause is
+a class attributed from the signature, not proved per case. Source names and identifiers are
+intentionally omitted.
