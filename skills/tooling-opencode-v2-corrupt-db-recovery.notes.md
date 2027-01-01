@@ -356,3 +356,40 @@ Evidence for steps 3, 4, and 12 of the main file, and for the backup scheduling 
 - Post-swap log: zero `malformed` entries and zero plugin-load failures after the start time. The stale `models-dev:v9:catalog` cache value logged `Invalid JSON in KV entry` once, then the owning plugin refetched a fresh valid catalog (about 836 KB) and the warning stopped. No manual KV edit was needed.
 - Backup automation: the host denied user crontab (empty root-owned `cron.allow`) but ran a systemd user bus. A oneshot user service wrapping `.backup` + `quick_check` + prune-to-seven was paired with a timer (`OnCalendar=*-*-* 04:30:00`, `Persistent=true`). `loginctl enable-linger` succeeded (`Linger=no` to `Linger=yes`), so the timer fires without an active login. Three successful backups verified the chain, including one run through systemd itself. `.backup` left empty `-wal`/`-shm` sidecars beside each backup; rotation removes them with the main file.
 - Process note: cross-host orchestration through nested remote quoting broke twice. Staging the stop-and-swap script on shared storage and invoking it with `bash <script>` was the reliable pattern.
+
+## Instruction-blob recovery after an integrity-clean swap (v2.6.4)
+
+Evidence for steps 3, 12, and 14 of the main file. Hosts, session identifiers,
+paths, and other installation details are generalized.
+
+- The rebuilt database passed `integrity_check`, had no low event counters, and
+  served existing history. The first continuation of a restored parent session
+  nevertheless failed with `Instruction blob not found`. The initial checks had
+  not followed the JSON hash references in `instruction_state`.
+- The reference audit found required hashes with no `instruction_blob` row.
+  `PRAGMA foreign_key_check` could not find this defect because the references
+  are JSON values, not SQLite foreign keys.
+- The first candidate validator hashed the raw stored text and then the decoded
+  JSON string. It accepted no authentic list or object values. The public V2
+  source showed that the key is SHA-256 of canonical JSON. A canonical JSON
+  validator then matched every known-good 64-lowercase-hex blob row with zero
+  mismatches. This known-good control preceded trust in any recovered value.
+- Two-field `lost_and_found*` rows held authentic `(hash, value)` blob records.
+  Their values included JSON lists, so field count alone could not classify them
+  as index debris. Canonical-hash validation supplied the content check.
+- Salvage-row scans did not find every required value. Direct primary-key reads
+  against preserved source databases supplied the remaining authentic values
+  even though those sources were not safe for unbounded scans. Every installed
+  candidate passed the same hash check; no missing value was synthesized.
+- The first continuation had already written new messages. The follow-up repair
+  therefore used a new stopped copy of the current database rather than the
+  older staged rebuild. The replaced database stayed preserved. The installed
+  copy passed `integrity_check`, had no missing instruction references and no
+  low counters, and retained the new messages. Child rows whose authentic
+  parent sessions remained unavailable stayed as a documented recovery limit.
+- After restart, one resumed session completed successfully. Other sessions
+  advanced through assistant tool calls and then failed with provider transport
+  timeouts. The post-restart log had no new missing-blob, `malformed`, missing
+  table, or database-lock errors. These results prove the instruction-loading
+  repair; they do not prove provider availability or completion of every
+  resumed task. Prompt HTTP acceptance alone was not used as the success gate.
