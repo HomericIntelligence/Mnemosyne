@@ -32,6 +32,14 @@ Supporting detail for the isolation, check, and classification rules in the main
 - Node durations vary near the threshold. One CI run named one over-budget node in a changed parametrized definition. After that definition was marked, a later run named several other over-budget parameter nodes in other changed definitions. Per-definition markers made every node valid and the budget check passed.
 - Group the reported node IDs by definition name before editing. Review every changed parametrized definition in the budget report instead of editing the single node named by the first failure.
 
+## Cross-run variance diagnosis
+
+- Per-test durations include host and runner load. One run can shift uniformly across unrelated modules, and definitions that sit near the threshold cross the line in that run.
+- Measured case: one run failed the budget with three unmarked violations at 2.21 s, 2.23 s, and 2.70 s against a 2.0 s threshold. The violations named definitions in two unrelated modules. A comparison run of the same suite showed sixteen changed violations ranging from 2.01 to 3.74 s across seven modules. The suite-wide shift between the runs was about 0.3 to 1.1 s, uniform across modules. The tests had not changed cost; the runner had.
+- Diagnostic rule: compare the named durations with a comparison run. A uniform shift across unrelated modules is runner variance. A spike localized to one definition, with its module siblings stable, is a real cost change.
+- Recovery after a variance attribution: apply the normal classification to the named tests and to the near-threshold tests in the same pass. In the measured case, four more changed tests sat at 1.83 to 1.98 s, below the threshold, in the same environment. Seven tests drove real infrastructure, such as a threaded socket server, real key pairs, a database preparation CLI, a host bridge, and a full request schema. Per-test markers with measured durations passed the check.
+- A variance failure does not license raising the threshold, suppressing the check, or marking a test that is not over budget.
+
 ## Verification recipe
 
 1. Run the module with the execution-evidence plugin and write a manifest.
