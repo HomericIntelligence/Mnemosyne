@@ -1,10 +1,10 @@
 ---
 name: ci-transient-flake-and-environment-failures
 license: BSD-3-Clause
-description: "Use when: (1) a CI job fails non-deterministically and re-running resolves it, (2) a provider-side 5xx makes a supported rerun unavailable, (3) CI passes locally but fails in GitHub Actions, (4) a CI health check wrongly requires developer-local resources, (5) dependency installation hangs before tests start, or a stuck run ignores a normal cancel, (6) a test that asserts rendered CLI help flips between green and red on the same commit because it inherits the terminal width, (7) a test fixture reads a real host path or host record as input, so the result changes between hosts, between runs, or when unrelated work changes that path, or (8) a test node in a single-process tier job is guarded only by a cooperative async timeout such as asyncio.wait_for, so a blocking hang can hold the job until the platform default timeout and a job-level timeout cannot be sized from run history."
+description: "Use when: (1) a CI job fails non-deterministically and re-running resolves it, (2) a provider-side 5xx makes a supported rerun unavailable, (3) CI passes locally but fails in GitHub Actions, (4) a CI health check wrongly requires developer-local resources, (5) dependency installation hangs before tests start, or a stuck run ignores a normal cancel, (6) a test that asserts rendered CLI help flips between green and red on the same commit because it inherits the terminal width, (7) a test fixture reads a real host path, host record, or live process table as input, so the result changes between hosts, between runs on the same commit, or when unrelated work changes that state, or (8) a test node in a single-process tier job is guarded only by a cooperative async timeout such as asyncio.wait_for, so a blocking hang can hold the job until the platform default timeout and a job-level timeout cannot be sized from run history."
 category: ci-cd
 date: 2026-06-17
-version: "1.7.0"
+version: "1.8.0"
 user-invocable: false
 verification: verified-ci
 tags:
@@ -32,6 +32,8 @@ tags:
   - pytest-timeout
   - process-deadline
   - hang-bound
+  - process-table
+  - live-host-state
   - gh-run-rerun
   - terminal-width
   - columns
@@ -72,6 +74,10 @@ history-cleanup-date: "2026-09-20"
   fails again with the same message. A test fixture likely reads a path or a record
   that only that host has, so the input is host state instead of test state. Use
   **C3** below.
+- The same commit is green in one CI run and red in a later run with no push
+  between them, and the red node scans the process table for a command shape.
+  A neighboring workload created or ended a matching process between the runs.
+  Use the **C3** live-state variant.
 - A test node in a single-process tier job is guarded only by an in-test cooperative
   timeout such as `asyncio.wait_for`, and a blocking hang can hold the job until the
   platform default timeout. Use **F** below.
@@ -300,6 +306,34 @@ fix it. This is a wrong input, not a flake.
 
 > **C2** is the same rule for terminal width: pin the input in the test.
 
+**Live-state variant: a scan of the process table.** A fixture, or the code it
+exercises, can match processes by command shape, for example to confirm that a
+batch driver has ended. The verdict then depends on which processes happen to
+run on the host at that moment. Two runs on the same commit can diverge, one
+green and one red with no push between them. A noisy shared host fails while a
+quiet container passes, and the change under test did not introduce it.
+
+1. **Confirm the flip before you blame the change.** Compare two runs of the
+   same commit, the **C2** technique: same SHA with opposite conclusions on one
+   node is environment, not regression. Then run the node at the pre-change
+   commit on the noisy host: an identical failure is not introduced. The
+   base-control and failure-set comparison machinery lives in
+   `pr-ci-failure-triage-preexisting-vs-introduced`. When you diff the base and
+   head failure sets, explain every membership delta first: a test the change
+   renamed appears as two node identities, one failing on each side, and that
+   delta is an artifact, not a new failure.
+2. **Do not rerun until green.** A rerun samples a different slice of host
+   noise: one green run is not stability evidence, and one red run is not a
+   regression signal. Classify the node as live-state dependent and fix the
+   input.
+3. **Fix the scan, not the assertion.** Staging a file (steps 2-3) does not
+   apply to live state. Narrow the match to identifiers the test owns, for
+   example a unique file name the test created, instead of a generic command
+   shape. Then freeze the competing process for the critical window, for
+   example `SIGSTOP` and later `SIGCONT`, or otherwise make the scanned state
+   test-owned, so ambient work cannot flip the verdict mid-assertion. Wait for
+   the specific stopped set, not for the absence of any match.
+
 #### D. Doctor/health-check script CI guard
 
 1. **Identify the failing `check_*()` function** referencing developer-local artifacts (`.git/hooks/`, `~/.ssh/`, pre-commit install state).
@@ -449,6 +483,7 @@ merged or CI-verified at capture time.
 | Rely on the default job timeout for an install step | Left the step and the job without a timeout | A stuck package install held the job for hours and blocked required checks | Add a step timeout, a bounded retry loop, and a job timeout from the run history |
 | Create an empty commit when a provider-managed job cannot rerun | Tried to force a new analysis without a source change | It changes implementation-branch history without fixing the provider outage, and some provider-managed scans reject reruns entirely | Preserve the SHA; use only supported reruns, then wait for recovery or a legitimate update |
 | Filter an unexpected event in the assertion when a fixture reads host state | Kept the host path and ignored the event kind it produced | The next release run failed the same node, because the host record changed again | Fix the input, not the assertion: stage the record under the test root (C3) |
+| Read a same-commit green-then-red flip as a regression, or reran the node until it passed | Treated the second red run as a new failure and chased a green rerun | The verdict tracks the host process table; every rerun samples different neighboring noise, and the node failed again on the next run | Confirm the flip with two runs of the same commit, prove it is not introduced at the pre-change commit, and fix the scan: narrow the match to test-owned identifiers and freeze the competing process for the critical window (C3 live-state variant) |
 | Treat an in-test cooperative `asyncio.wait_for` as a process deadline | Relied on a 5 s `wait_for` for the node | `wait_for` interrupts awaited suspensions only; a non-yielding block or a synchronous `finally` holds the job to the platform default | Add a signal-based per-test deadline for blocking hangs (F) |
 | Size a job `timeout-minutes` from a history with a degraded-run outlier | Used two-to-three times the longest real run | The ceiling exceeded the platform default and bounded nothing; a smaller bound truncates legitimate slow runs | Bound the hung node in-process when the ceiling exceeds the platform default (F) |
 
@@ -529,3 +564,4 @@ if [[ "${CI:-}" == "true" ]]; then ...  # skip developer-local checks
 | Metrics Service | PRs #897/#904, 2026-06-17 | Playwright `--with-deps` install hang resolved by browser-only install; Python dependency-install hangs cleared by cancel/rerun after API step-state polling showed tests had not started |
 | Comet | Two consecutive release runs, 2026-10-28 and 2026-10-29, same node | A warns-once render test read an artifact path in the real production data tree. The record there loaded on the author host and raised on the runner, so the node failed with an unexpected extra event (`assert 2 == 1`). A first fix filtered the unexpected event kind in the assertion; the next release run failed the same node again. Local proof: the fixture path resolved outside the test root and its record loaded correctly at that moment. Fix: stage a sealed tree under the test root. |
 | A Python repository with tiered nightly and promotion test profiles | Planning capture, 2026-12-29, at a pinned base commit | Inspection found one nightly/promotion node guarded only by a 5 s cooperative async timeout, no `pytest-timeout` dependency, and no job `timeout-minutes` on the two tier workflows. Recent job durations were 44-67 min typical against 283 min in one broadly red run, with a 360 min platform default. The rule was captured in a published plan; not merged or CI-verified at capture time. |
+| A shared serving-cluster repository | Two CI runs on the same commit about 25 minutes apart | A test that scanned the process table for a command shape went green then red with no push between runs; it also failed at the pre-change commit on a noisy host and passed in a quiet container. The fix narrowed the reader match to a test-owned file name and froze the competing reader for the retry window, then resumed it |
