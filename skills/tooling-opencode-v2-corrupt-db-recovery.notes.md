@@ -393,3 +393,26 @@ paths, and other installation details are generalized.
   table, or database-lock errors. These results prove the instruction-loading
   repair; they do not prove provider availability or completion of every
   resumed task. Prompt HTTP acceptance alone was not used as the success gate.
+
+## Foreground shell exit with a supervised replacement (v2.6.4)
+
+Evidence for step 4 of the main file. Process, job, host, and installation
+identifiers are generalized.
+
+- A foreground command shell that launched the recovered service reported
+  completion. This established the end of the observation path, not the end of
+  the service.
+- The scheduler allocation remained `RUNNING`. The service registration had a
+  new modification time and named a different pid. The authenticated
+  `/api/info` response matched that pid and reported the expected public
+  product version on the same loopback URL.
+- Process inspection found one exact `serve --service` writer and one
+  supervisor wrapper. Their cgroup records placed both in the allocation's
+  durable batch step, not in the completed temporary command step.
+- No second start command ran. The single registered writer stayed healthy and
+  later read-only checks found no new database or instruction-blob errors.
+- The shell notification alone would have supported the wrong restart
+  decision. Registration, API identity, exact process shape, and scheduler
+  ownership together separated a live supervised replacement from a stopped
+  service. These checks do not prove provider availability or session
+  completion.
