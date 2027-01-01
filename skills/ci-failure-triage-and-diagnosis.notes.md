@@ -25,6 +25,7 @@ SHA-256 `dbfeed396bb4cb23d547fc0d9077a6e5756b9f71b820cda2b4e2ee6acd83e592`.
 | Tested-source input and superseded attempt | CI triage sessions, 2026-11 to 2026-12 (public project; identifiers withheld) | verified-local and verified-ci | Read the tested commit from the job log, resolve it to its pull request, and treat an old-attempt job URL as history when the newest run on the fixed head passed |
 | Gated promotion across reruns | Promotion-tier validation, 2026-12 (public project; identifiers withheld) | verified-local; the gate was still pending at capture time | A repeated red required-checks gate is a defect signal, not a retry trigger: classify the failure mode, repair each mode with exactly one pull request to the default branch, and never merge past a red gate |
 | Changed-test budget from one manifest | Test-budget triage, 2026-12 (public project; identifiers withheld) | verified-local | Read every shard manifest and all changed definitions; mark every over-budget slow test, one signed delta, and fresh delta review before auto-merge |
+| Execution-level platform block | CI delivery session, 2026-12 (public project; identifiers withheld) | verified-local | A run that completes in seconds with storage-not-found logs and zero repo-wide recent successes is an execution-level block, not a source defect; record it, wait for the owner-side lift, then rerun |
 
 ## Detailed Case Notes
 
@@ -261,3 +262,23 @@ The reusable rules are to list every failing job and re-list at run completion, 
 one before a dispatch, and to try the per-job REST log before waiting for the run. The REST
 behavior was observed once on one `gh` version, so it is recorded as observed, not guaranteed.
 Source names and operational details are intentionally omitted. The checks are verified-local.
+
+### Execution-level platform block
+
+A delivery session met CI where every check failed in under ten seconds. Log retrieval for the
+failing jobs returned a not-found response from the log storage backend instead of a log, and a
+repo-wide run listing showed no successful runs in the recent window — across branches and pull
+requests, not only the one under delivery. The recency is the discriminator: a run minutes old
+cannot have lost its logs to retention, so a missing log means the job never ran. The platform
+recorded the runs and refused to schedule the jobs — a billing, spending-limit, or quota state
+on the owner account — and the red said nothing about the diff. The absent-run distinction
+completes it: a run record exists here, so this is not the merge-conflict or event-delivery
+shape where no run exists.
+
+The response: stop log triage and rerun churn (each rerun dies identically while the block is
+active), record the blocked state with its evidence window, and wait for the owner-side lift.
+Delivery proceeded by owner decision with the block on record; CI re-verification was queued
+for after the lift. Verification: verified-local — the signature, the repo-wide scope, and the
+log-not-found retrieval were observed directly; the specific billing, quota, or policy cause is
+a class attributed from the signature, not proved per case. Source names and identifiers are
+intentionally omitted.
