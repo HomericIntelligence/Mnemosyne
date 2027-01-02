@@ -106,3 +106,11 @@ python3 -I -c 'import os,struct,sys; p=sys.argv[1]; h=open(p,"rb").read(48); pri
 # Newest file time in a candidate
 find <candidate> -type f -printf '%TY-%Tm-%Td %TH:%TM %p\n' | sort | tail -3
 ```
+
+## Scope-boundary and file-count quota pass (v1.4.0)
+
+- Source operation: an owner-approved cleanup of several large build, run, and temporary trees across two shared home directories.
+- The owner named several trees and asked to remove all data related to one component. A bounded name scan found related paths in hidden, temporary, project, and service trees outside the component's main directory. The pass listed the extra paths and got scope confirmation before deletion.
+- One candidate directory contained a symbolic link to a large tree outside the candidate. Deleting the candidate removed the link only. The target stayed, and the report named it as retained without counting its bytes as reclaimed.
+- Both hosts passed a process-path check before deletion. The parent directories were writable by the executing identity. Every approved target was removed with an explicit path, and the verification found no remaining target.
+- One filesystem reported both a byte quota and a file count. The report recorded both before and after. Both byte use and file count decreased.

@@ -1,13 +1,13 @@
 ---
 name: shared-storage-cleanup-candidate-triage
 license: BSD-3-Clause
-description: "Decide which data under a shared deployment root is removable without breaking the component that owns it, then delete only the approved set and report the space change. Use when: (1) a cleanup request asks which files under a shared storage root are unused, (2) a versioned directory looks stale because it is not the current pointer, (3) a toolchain cache or interpreter has no repository references, (4) an analysis proposes deletion but the executing identity cannot write the parent directory, (5) a cache tree holds the executable or current directory of a running process, (6) the owner approves only part of a cleanup inventory, (7) the storage is used by a scheduler cluster and the check runs on a login node, (8) a report must attribute a quota change after deletion, (9) writes fail with ENOSPC although the mount reports free space and the full allocation is unknown, or (10) a candidate is a retained build workspace or a recovery copy of a database."
+description: "Decide which data under a shared deployment root is removable without breaking the component that owns it, then delete only the approved set and report the space change. Use when: (1) a cleanup request asks which files under a shared storage root are unused, (2) a versioned directory looks stale because it is not the current pointer, (3) a toolchain cache or interpreter has no repository references, (4) an analysis proposes deletion but the executing identity cannot write the parent directory, (5) a cache tree holds the executable or current directory of a running process, (6) the owner approves only part of a cleanup inventory, (7) the storage is used by a scheduler cluster and the check runs on a login node, (8) a report must attribute a quota change after deletion, (9) writes fail with ENOSPC although the mount reports free space and the full allocation is unknown, (10) a candidate is a retained build workspace or a recovery copy of a database, (11) a candidate contains a symbolic link to a tree outside the approved set, or (12) the storage limits file count or the owner asks to remove everything related to a component."
 category: tooling
-date: "2026-12-30"
-version: "1.3.0"
+date: "2027-01-01"
+version: "1.4.0"
 verification: verified-local
 user-invocable: false
-tags: [shared-storage, cleanup, retention, artifact-retirement, atime, permissions, rollback, deployment-root, process-activity, owner-scope, scheduler-activity, quota, enospc, truncation, build-workspace, database-copies]
+tags: [shared-storage, cleanup, retention, artifact-retirement, atime, permissions, rollback, deployment-root, process-activity, owner-scope, scheduler-activity, quota, enospc, truncation, build-workspace, database-copies, symlink, scope-boundary, file-count]
 ---
 
 # Shared-Storage Cleanup Candidate Triage
@@ -33,6 +33,8 @@ tags: [shared-storage, cleanup, retention, artifact-retirement, atime, permissio
 - A report must state how much space a deletion reclaimed.
 - Writes fail with `ENOSPC`, the mount reports free space, and you do not know which allocation is full.
 - A candidate is a retained build workspace, or a recovery copy of a database.
+- A candidate directory contains a symbolic link to a tree outside the approved set.
+- The owner asks to remove everything related to a component, or the storage limits file count.
 
 Do not use this skill for a repository file with a resolver fallback. Use
 [layered-artifact-removal-verify-fallback-content](layered-artifact-removal-verify-fallback-content.md).
@@ -79,6 +81,7 @@ Core rule: a repository search and a current-pointer check do not prove disuse.
 ### 3. Find every live pointer
 
 - Follow symbolic links such as `current`.
+- A symbolic link inside a candidate can point to a tree outside the candidate. Deleting the candidate removes the link only. The target stays and its bytes are not part of the candidate size. Name the target, report it as retained, and ask for separate approval to remove it.
 - Read the status, gateway, manifest, and release records.
 - A record that names an older revision keeps it live for migration, audit, or rollback.
 - Re-read the records immediately before the verdict. A release can move a pointer while you analyze.
@@ -132,12 +135,13 @@ Use these verdicts:
 
 - Use explicit paths. Do not use globs for destructive commands.
 - Do not expand the remove set beyond the owner's approved categories. When the inventory contains several large candidate groups, list their sizes and ask the owner to select the groups before deletion. Report every unapproved group as retained.
+- When the owner asks to remove everything related to a component, find matching names in hidden, temporary, and project trees as well as the main data tree. Present the complete list for scope approval. Do not treat the largest path as the full set.
 - Before you delete a temporary version-control checkout, inspect it with `git status` and `git diff`. Save each uncommitted diff and modified file in a backup directory outside the delete set. Report the backup path. Keep the checkout if the backup fails.
 - Remove the smallest entry that satisfies the request. Prefer one command for each entry.
 - When the approved set is large, run the deletion as a background command. Record the start and end time of each target and its result.
 - After the command completes, confirm that each target is absent.
 - If a target is already absent before you delete it, report that. Do not report it as your deletion.
-- Compare the storage quota before and after. Do not attribute the full quota change to the deletion: other processes can write or delete on the same shared storage at the same time. Report the size of the deleted set and any concurrent space change separately.
+- Compare the storage quota before and after. When the storage limits file count or inodes, record the file count before and after with the byte quota. Do not attribute the full quota change to the deletion: other processes can write or delete on the same shared storage at the same time. Report the size of the deleted set and any concurrent space change separately.
 - Report the blocked set with the owner command. State the space that the executing identity can and cannot reclaim.
 
 ## Failed Attempts
@@ -150,6 +154,7 @@ Use these verdicts:
 | 4 | Used an earlier directory listing and status record. | A new release changed the current pointer and pruned one candidate during the analysis. | Re-read pointers and listings immediately before the verdict. |
 | 5 | Called a build workspace left over because its top directory was a day old. | Files deeper in it were written hours before, by a job that had just failed. | Use the newest file time and the job state. |
 | 6 | Named some database copies and offered them as the complete set. | A later, deeper scan found more copies in sibling repair directories. | Search the whole tree for database files before you report the set. |
+| 7 | Treated the named component directory as the complete scope of "everything related". | A bounded name scan found related state in hidden, temporary, project, and service trees. | Present every matching path to the owner before you delete. |
 
 ## Results & Parameters
 
@@ -178,10 +183,11 @@ verdict: keep | remove | blocked | unverified
 - A report of the scheduler job records checked and any candidate kept for a live job path.
 - The backup path for local edits from a deleted checkout.
 - A list of owner-approved categories and retained categories.
+- The targets of symbolic links that point outside the approved set, reported as retained.
 - The exact owner commands for blocked items.
 - When writes failed, the failing tree, or a statement that it is not known.
 - No deletion of a retention-window entry, a live-pointer target, or a recently read or executed input.
-- A deletion log with one result for each target, and the quota change with its attribution limit.
+- A deletion log with one result for each target, and the quota change (bytes, and file count when limited) with its attribution limit.
 - A clear statement of the space that the executing identity can and cannot reclaim.
 
 ## Verified On
@@ -192,6 +198,7 @@ verdict: keep | remove | blocked | unverified
 | Shared home-storage cleanup pass | Owner-approved category cleanup; active cache executable retained | Approved categories deleted; active process executable subtree and unapproved categories stayed. See [notes](shared-storage-cleanup-candidate-triage.notes.md). |
 | Shared quota cleanup pass | Owner-approved deletion of build trees, logs, run outputs, and temporary checkouts | Live scheduler job records and old modification times supported deletion. Two dirty temporary checkouts were backed up before deletion. Each target was verified absent; concurrent cleanup explained a quota change larger than the deleted set. See [notes](shared-storage-cleanup-candidate-triage.notes.md). |
 | Shared home quota write failures | Diagnosis, then owner-approved deletion of a build workspace and database copies | A truncated image showed a failed write; the full allocation as its cause is an inference, because no error text was logged. Rows found only in old copies were exported first. See [notes](shared-storage-cleanup-candidate-triage.notes.md). |
+| Shared home multi-host cleanup | Owner-approved deletion of build, run, and temporary trees, with related paths found by name | All approved paths were verified absent. Symbolic links left their out-of-scope targets in place. The report recorded byte quota and file count before and after. See [notes](shared-storage-cleanup-candidate-triage.notes.md). |
 
 ## References
 
